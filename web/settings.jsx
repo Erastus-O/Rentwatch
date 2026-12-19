@@ -6,9 +6,9 @@ import { fT } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues, trim, KeyVals } from './ui.jsx';
-import { Billing } from './owner.jsx';
+import { Billing, Guide } from './owner.jsx';
 
-const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription']];
+const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription'], ['guide', 'Landlord guide']];
 
 // A settings form: fields, a save button, an error line. Saving refreshes the app's state.
 function SettingsForm({ fields, save, label = 'Save changes', done = 'Saved', cols = 1, after, resetOnSave = false }) {
@@ -168,12 +168,12 @@ function Security() {
 
 export function Settings() {
   const { ui, setUI } = useApp();
-  const tab = ui.view === 'billing' ? 'subscription' : (ui.stab || 'profile');
+  const tab = ui.view === 'billing' ? 'subscription' : ui.view === 'guide' ? 'guide' : (ui.stab || 'profile');
   const i = Math.max(0, TABS.findIndex(([k]) => k === tab));
-  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, security: Security, subscription: () => <Billing embedded /> }[TABS[i][0]];
+  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, security: Security, subscription: () => <Billing embedded />, guide: Guide }[TABS[i][0]];
   return (
     <>
-      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, and your account.</Note></div></div>
+      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, your account, and the landlord guide.</Note></div></div>
       <div className="tabs">
         <TabGroup activeIndex={i} onActiveIndexChange={n => setUI({ view: 'settings', stab: TABS[n][0] })} role="tablist" aria-label="Settings sections">
           {TABS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === i} />)}

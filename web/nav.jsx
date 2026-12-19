@@ -15,7 +15,6 @@ export const PAGES = [
   ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
-  ['guide', 'Landlord guide', 'FileText'],
 ];
 export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
