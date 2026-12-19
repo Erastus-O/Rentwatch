@@ -415,9 +415,9 @@ main.signed-out { max-width: 500px; padding-top: var(--nok-space-10); }
 
 /* Signed-out background: a soft pink gradient behind the sign-in and sign-up screens. */
 .layout.signed-out-bg { background-color: #fff0f4; background-size: cover; background-position: left center; background-repeat: no-repeat; min-height: 100vh; }
-.signed-out-bg .topbar { background: transparent !important; border-bottom-color: rgba(0, 0, 0, .06) !important; }
 .signed-out-bg .foot { border-top-color: rgba(0, 0, 0, .06); }
 /* The form sits on a frosted white card so text keeps its contrast over the gradient. */
 .signed-out-bg .auth { background: rgba(255, 255, 255, .86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, .9); border-radius: 24px; padding: var(--nok-space-8) var(--nok-space-6); box-shadow: 0 12px 40px rgba(180, 40, 90, .12); }
 .signed-out-bg .foot { color: #4a4a4a; }
 @media (max-width: 480px) { .signed-out-bg .auth { padding: var(--nok-space-6) var(--nok-space-4); border-radius: 20px; } }
+.signed-out-bg .topbar { background: var(--nok-color-background-surface, #fff) !important; }
