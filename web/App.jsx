@@ -6,7 +6,6 @@ import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
 import { Btn, Banner, Dialog } from './ui.jsx';
 import { Access, AccessSwitch } from './access.jsx';
-import authBg from './assets/auth-bg.jpg';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
@@ -125,7 +124,7 @@ export function App() {
   return (
     <Ctx.Provider value={ctx}>
       <a className="skip" href="#main">Skip to content</a>
-      <div className={'layout' + (signedIn ? ' with-nav' : ' signed-out-bg')} style={signedIn ? undefined : { backgroundImage: `url(${authBg})` }}>
+      <div className={'layout' + (signedIn ? ' with-nav' : '')}>
         {signedIn && <SideNav />}
         <div className="content">
           {/* Signed out: a plain brand bar. Signed in: shown only on narrow screens, with the menu button. */}
