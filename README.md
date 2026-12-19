@@ -64,6 +64,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   App.jsx          shell, dialogs, toasts, polling
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
   inventory.jsx    landlord inventories: book check-in and check-out, record reports
+  tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
   homes.jsx        tenant home search, viewing requests and enquiries
   listing.jsx      listing card, photo and key facts shared by both sides

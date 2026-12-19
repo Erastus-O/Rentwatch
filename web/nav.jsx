@@ -8,19 +8,17 @@ import { SidebarFooter } from '@nokgridcore/ui/sidebar-footer';
 import { MenuItem } from '@nokgridcore/ui/menu-item';
 import { Drawer } from '@nokgridcore/ui/drawer';
 import { Button } from '@nokgridcore/ui/button';
-import { gbp, bal, urgency } from '../src/shared/domain.js';
+import { bal } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
+  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
   ['guide', 'Landlord guide', 'FileText'],
 ];
 export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
-// "Flat 4, 88 Kirkstall Road, Leeds" -> "Flat 4 · 88 Kirkstall Road"; a whole house -> its first line.
-const shortAddress = t => { const parts = String(t.address || 'New tenancy').split(',').map(x => x.trim()); return t.unit ? `${t.unit} · ${parts[1] || ''}` : parts[0]; };
 
 // A link-style menu item: a real <a href="#…"> for keyboards and screen readers, handled in the page.
 // The sidebar group sizes its direct children when collapsed, so pass its props through (...rest last).
@@ -36,7 +34,8 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
   const { S, ui, go, me, org, signout } = useApp();
   const owner = me.role === 'owner';
   const nav = (view, extra = {}) => { go(view, { preview: false, ...extra }); onNavigate?.(); };
-  const tenancies = owner ? S.tenancies.filter(t => t.status !== 'archived').slice().sort((a, b) => urgency(a) - urgency(b)) : [];
+  // Tenants who owe rent, shown as a count on the Tenants link.
+  const owing = owner ? S.tenancies.filter(t => t.status === 'active' && bal(t) > 0).length : 0;
   const page = ['tenancy', 'setup'].includes(ui.view) ? null : ui.view;
   return (
     <Sidebar className="sidebar" collapsed={collapsed} onCollapsedChange={onCollapsedChange} showBorder={false} aria-label="Main">
@@ -44,25 +43,14 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon} active={page === k || (k === 'portfolio' && !page && !ui.tid)} onSelect={() => nav(k, { lid: null })} />)}
+            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={page === k || (k === 'portfolio' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
+              badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null })} />)}
           </SidebarGroup>
         ) : (
           <SidebarGroup label="Your tenancy" showLabel>
             {TENANT_PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
               active={k === 'homes' ? ui.view === 'homes' : ui.view !== 'homes'} onSelect={() => nav(k, { home: null })} />)}
-          </SidebarGroup>
-        )}
-        {owner && tenancies.length > 0 && (
-          <SidebarGroup label="Tenancies" showLabel showDivider>
-            {tenancies.map(t => {
-              const b = t.status === 'active' ? bal(t) : 0;
-              return (
-                <Item collapsed={collapsed} key={t.id} href="#portfolio" label={shortAddress(t)} icon={t.status === 'draft' ? 'FilePlus' : 'Building2'}
-                  active={!page && ui.tid === t.id}
-                  badge={t.status === 'draft' ? 'Setup' : b > 0 ? gbp(b) : undefined} badgeVariant={t.status === 'draft' ? 'warning' : 'error'}
-                  onSelect={() => nav('tenancy', { tid: t.id, tab: 'account', step: null })} />
-              );
-            })}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

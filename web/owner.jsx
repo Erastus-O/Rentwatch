@@ -58,6 +58,26 @@ export function propertyDialog(ctx, p) {
   });
 }
 
+// Adding a tenant always starts from a property that already exists: choose it, or add one first.
+export function startAddTenant(ctx, preselect) {
+  const { S, act, refresh, go, setUI } = ctx;
+  const props = S.properties || [];
+  const add = pid => act(async () => { const r = await api('POST', '/api/tenancies', { propertyId: pid }); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
+  if (!props.length) return ctx.openDialog({
+    title: 'Add a property first', ok: 'Add property',
+    intro: <p>Tenants are added to a property. Add the building or house first, then add the tenant to it.</p>,
+    submit: async () => { setTimeout(() => propertyDialog(ctx), 0); },
+  });
+  ctx.openDialog({
+    title: 'Add a tenant', ok: 'Continue',
+    intro: <p>Choose the property the new tenant is joining. You'll add the flat or room next.</p>,
+    fields: [{ name: 'propertyId', label: 'Property', type: 'select', required: true, value: props.some(p => p.id === preselect) ? preselect : props[0].id,
+      options: props.map(p => [p.id, `${p.name || p.address}, ${p.postcode}`]) }],
+    extra: () => <Note>Not listed? Cancel, choose <b>Add property</b> on the Portfolio page, then add the tenant to it.</Note>,
+    submit: async v => { setTimeout(() => add(v.propertyId), 0); },
+  });
+}
+
 const MONTH = { paid: ['Paid', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };
 
 function HomesTable({ list, label, multi, monthStatus, open }) {
@@ -103,22 +123,8 @@ export function Portfolio() {
   const inView = pf === 'all' ? all : all.filter(t => t.propertyId === pf);
   const viewOwed = inView.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
   const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', { propertyId: pid }); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
-  // A tenant is always added to a property that already exists: choose it first, or add one.
-  const chooseProperty = () => {
-    if (!props.length) return ctx.openDialog({
-      title: 'Add a property first', ok: 'Add property',
-      intro: <p>Tenants are added to a property. Add the building or house first, then add the tenant to it.</p>,
-      submit: async () => { setTimeout(() => propertyDialog(ctx), 0); },
-    });
-    ctx.openDialog({
-      title: 'Add a tenant', ok: 'Continue',
-      intro: <p>Choose the property the new tenant is joining. You'll add the flat or room next.</p>,
-      fields: [{ name: 'propertyId', label: 'Property', type: 'select', required: true, value: pf !== 'all' ? pf : sorted[0]?.id || props[0].id,
-        options: props.map(p => [p.id, `${label(p)}, ${p.postcode}`]) }],
-      extra: () => <Note>Not listed? Cancel, choose <b>Add property</b>, then add the tenant to it.</Note>,
-      submit: async v => { setTimeout(() => addTenancy(v.propertyId), 0); },
-    });
-  };
+  const chooseProperty = () => startAddTenant(ctx, pf !== 'all' ? pf : sorted[0]?.id);
+
   const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
   const full = blocked || active.length >= LIMIT;
 

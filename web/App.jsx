@@ -15,6 +15,7 @@ import { Marketplace } from './market.jsx';
 import { Inventories } from './inventory.jsx';
 import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
+import { Tenants } from './tenants.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -115,7 +116,7 @@ export function App() {
   else if (!S) body = <Access />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
+    const View = { portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;
