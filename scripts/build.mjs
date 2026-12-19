@@ -12,6 +12,7 @@ const options = {
   target: ['es2022'],
   define: { 'process.env.NODE_ENV': JSON.stringify(process.argv.includes('--dev') ? 'development' : 'production') },
   logLevel: 'info',
+  loader: { '.jpg': 'dataurl' },
 };
 
 if (process.argv.includes('--watch')) {

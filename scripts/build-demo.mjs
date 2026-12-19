@@ -8,7 +8,7 @@ const shim = p => fileURLToPath(new URL('../web/demo/shims/' + p, import.meta.ur
 const node = shim('node.js'), crypto = shim('crypto.js');
 const r = await esbuild.build({
   entryPoints: ['web/demo/main.jsx'], bundle: true, write: false, outdir: 'out', format: 'iife', jsx: 'automatic',
-  minify: true, target: ['es2022'], platform: 'browser', logLevel: 'warning',
+  minify: true, target: ['es2022'], platform: 'browser', logLevel: 'warning', loader: { '.jpg': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': '"file:///demo/src/server/app.js"', __RW_BROWSER_DEMO__: 'true' },
   alias: {
     'node:sqlite': shim('sqlite.js'), 'node:crypto': crypto, crypto,
