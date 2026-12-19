@@ -131,7 +131,6 @@ export function Portfolio() {
         <div className="pfilter" role="search" aria-label="Filter properties">
           <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
             value={pf} onChange={v => setUI({ pf: v })} />
-          {pf !== 'all' && <Btn kind="link" onClick={() => setUI({ pf: 'all' })}>Show all properties</Btn>}
         </div>
       )}
       {sorted.map(p => {
