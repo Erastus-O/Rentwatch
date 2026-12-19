@@ -69,7 +69,8 @@ export function App() {
   const act = useCallback(async (fn, done) => { const err = await run(fn, done); if (err) toast(err); }, [run, toast]);
 
   const go = useCallback((view, extra = {}) => {
-    setUI({ view, ...extra });
+    // Opening a tenancy remembers the page it was opened from, for its Back button.
+    setUI(o => ({ view, ...(view === 'tenancy' && o.view !== 'tenancy' && o.view !== 'setup' ? { back: o.view } : {}), ...extra }));
     if (NAV.some(([k]) => k === view) && location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
     scrollTo(0, 0);
     setTimeout(() => mainRef.current?.focus({ preventScroll: true }), 0);

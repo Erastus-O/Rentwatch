@@ -41,7 +41,7 @@ export function Tenancy() {
     <>
       <div className="top">
         <div>
-          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('portfolio')}>{prop ? `Portfolio · ${prop.name || prop.address}` : 'Portfolio'}</Btn>
+          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go(ui.back || 'portfolio')}>Back</Btn>
           <h1>{t.address}</h1>
           <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month, due day {t.dueDay} · ref {t.ref} · {t.status} · tenant {invLabel}</p>
         </div>
