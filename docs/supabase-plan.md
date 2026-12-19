@@ -45,6 +45,7 @@ Each phase ends with a check that must pass before the next one starts.
 ### Phase 0: Decisions and setup (you, about half a day)
 - Create a Supabase project in the **London (eu-west-2) specific region**. Supabase's docs warn that its general "Europe" region can land outside the UK, and that the region can't be changed later.
 - Create a Fly.io account and organisation for the Node server (section 6).
+- Set up Amazon SES and SMS in London: sending domain, production access, sender ID and send-only keys (section 6a).
 - Give me a database connection string and a scoped access token, through this environment's credential form, never in chat.
 - Allow this environment to reach your project's hosts (`<project-ref>.supabase.co` and the pooler host shown in the dashboard), so I can run migrations and tests from here.
 
@@ -153,6 +154,30 @@ Setup, in Phase 0 and Phase 2:
 - **Stay on one machine at first.** A second machine is safe only once the outbox claims jobs with `SKIP LOCKED` (Phase 2). The hourly rent job is already safe to run twice, because a unique index stops duplicate charges.
 - Demo mode (seeded fictional data, codes shown on screen) is **off** in production: set `DEMO_MODE=false`.
 
+## 6a. Email and SMS: Amazon SES and AWS SMS, London
+
+**Recommendation:** send email with **Amazon SES** and text messages with **AWS End User Messaging SMS**, both in the London region (eu-west-2). I confirmed from this environment that both services answer at their London endpoints.
+
+Why:
+- **UK data region.** Message content and recipient details are processed in London, next to the database and the server, which keeps the UK GDPR picture simple.
+- **One account and one bill** for email and SMS, paid per message, which suits a pilot's low volume.
+- **Fits the outbox.** The outbox already queues every message and re-checks the rules before sending. Each provider becomes a small sender behind it, and delivery and bounce events come back to update each message's status.
+- **Buildable and testable from here.** This environment can reach Amazon's endpoints, but not most other providers' APIs.
+
+What it takes (Phase 0, mostly you):
+- **A sending domain you own** (for example `rentwatch.co.uk`), with the SPF, DKIM and DMARC records SES gives you added to its DNS.
+- **SES production access.** New SES accounts start in a sandbox that only sends to verified addresses. You request production access in the AWS console.
+- **An SMS sender.** An alphanumeric sender ID such as "RentWatch" for the UK, plus a monthly SMS spending limit. Confirm the current UK sender ID rules in the AWS console when you set it up.
+- **Least-privilege keys.** An IAM user or role that can only send email and SMS, with its keys stored as Fly.io secrets.
+
+How it's built (Phase 2):
+- The outbox gets three senders: **log** (development, tests and the in-browser demo: nothing leaves the machine), **SES** for email, and **SMS** for text.
+- Each tenant's chosen channel decides the sender. **Post** creates a print-and-send task for the landlord instead.
+- Delivery, bounce and complaint events come back through Amazon SNS to a new route. The route **verifies each event's signature** before marking the message delivered or failed. A failure creates the same "check contact details" task the outbox already creates.
+- Sign-in codes and links are never written to logs.
+
+**Alternative if you'd rather have the simplest setup:** Postmark for email and Twilio for SMS. Both are easier to start with and have excellent developer tools, but they process data in the US, so you'd rely on their UK GDPR transfer terms. Confirm each provider's current data-residency options before choosing.
+
 ## 7. The clickable demo stays in the browser
 
 **Decision:** keep the demo running entirely inside the page, as today. It needs no server, costs nothing to run, can't leak real data, and the existing demo link keeps working.
@@ -177,10 +202,10 @@ Cost: about 1 to 2 extra days inside Phase 2.
 
 ## 8. Decisions still open
 
-1. **Email and SMS provider** for sign-in codes, verification and reset links, invitations and supportive messages. It should handle data in the UK or EU. Pick one you have an account with, or let me recommend one.
-2. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
+1. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase, Fly.io and AWS pricing before choosing.
+2. **A sending domain** for email, if you don't already have one.
 
-Already decided: Fly.io in London, Supabase Postgres in London, the demo stays in the browser, RentWatch's own sign-in for now with Supabase Auth later.
+Already decided: Fly.io in London, Supabase Postgres in London, Amazon SES and SMS in London, the demo stays in the browser, RentWatch's own sign-in for now with Supabase Auth later.
 
 ## 9. Risks
 
