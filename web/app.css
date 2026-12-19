@@ -412,3 +412,31 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .auth-creds { margin-top: var(--nok-space-5); background: var(--nok-color-background-sunken); border-radius: 12px; padding: var(--nok-space-3) var(--nok-space-4); font-size: 13px; color: var(--nok-color-text-secondary); }
 .auth-creds p { margin: 2px 0; overflow-wrap: anywhere; }
 .auth-creds b { font-weight: 500; color: var(--nok-color-text-primary); margin-right: 6px; }
+
+/* Analytics risk map: bubble chart beside a card per tenancy. */
+.riskmap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--nok-space-4); margin: var(--nok-space-3) 0 var(--nok-space-4); align-items: start; }
+.riskmap-chart .an-h3 { margin-top: 0; }
+.riskmap-chart > .note { margin: 2px 0 var(--nok-space-2); }
+.riskmap-plot { position: relative; }
+.riskmap-plot svg { width: 100%; height: auto; display: block; overflow: visible; }
+.rm-grid { stroke: #ececec; stroke-dasharray: 3 4; }
+.rm-axis { stroke: #d6d6d6; }
+.rm-line { stroke: #555; stroke-dasharray: 5 4; stroke-width: 1.5; }
+.rm-tick { font-size: 12px; fill: var(--nok-color-text-secondary); }
+.rm-title { font-size: 12px; fill: var(--nok-color-text-secondary); }
+.rm-num { font-size: 15px; font-weight: 600; fill: var(--nok-color-text-primary); pointer-events: none; }
+.rm-label { font-size: 13px; font-weight: 500; fill: var(--nok-color-text-primary); }
+.rm-sub { font-size: 12px; fill: var(--nok-color-text-secondary); }
+.rm-dot { cursor: pointer; outline: none; }
+.rm-dot:focus-visible circle:nth-of-type(2) { stroke-width: 3; }
+.rm-tip { position: absolute; transform: translate(-50%, -100%); background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.08); padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; white-space: nowrap; z-index: 2; }
+.rm-tip b { font-weight: 500; font-size: 13px; }
+.rm-foot { margin-top: var(--nok-space-2); }
+.riskmap-cards { display: flex; flex-direction: column; gap: var(--nok-space-3); }
+.rm-card { background: var(--nok-color-background-sunken); border-radius: 16px; padding: var(--nok-space-4); }
+.rm-kicker { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--nok-color-text-secondary); }
+.rm-dotkey { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.rm-head { margin: 6px 0 4px; font-weight: 500; font-size: 15px; }
+.rm-body { margin: 0 0 8px; font-size: 13px; color: var(--nok-color-text-secondary); }
+.rm-go { font-size: 13px; }
+@media (max-width: 960px) { .riskmap { grid-template-columns: 1fr; } }

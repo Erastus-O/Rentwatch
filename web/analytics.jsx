@@ -4,7 +4,8 @@ import { ChartFrame } from '@nokgridcore/ui/chart-frame';
 import { Chip } from '@nokgridcore/ui/chip';
 import { portfolioAnalytics, gbp, fD, T0, insuranceView, notifyDue, dueText, CLAIM_STATUS } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
-import { Btn, Tag, Gate, Figs, Panel, Note, DataTable } from './ui.jsx';
+import { useState } from 'react';
+import { Btn, Tag, Gate, Figs, Panel, Note, DataTable, Details } from './ui.jsx';
 
 const pounds = v => '£' + Math.round(v).toLocaleString('en-GB');
 // The six questions, in the order the switcher shows them: [key, chip label, full question].
@@ -146,11 +147,13 @@ export function Analytics() {
         )}
       </>}
         {q === 'risk' && <>
+        <RiskMap rows={A.risk} active={T.active} go={go} />
         <Gate tone="info" title="A ranking of facts, not a recommendation">Risk comes from how much is owed, how long, how often rent has been short and how a plan is going. Possession is a last resort: a tenancy with an active hold, such as Breathing Space, cannot move forward, and a solicitor decides whether to proceed.</Gate>
-        <h3 className="an-h3">Risk of arrears growing</h3>
-        <DataTable label="Risk by tenancy" empty="No one owes money."
-          cols={[{ label: 'Home', grow: 1.6 }, { label: 'Risk' }, { label: 'Score', num: true }, { label: 'Why', grow: 3 }]}
-          rows={A.risk.map(r => ({ key: r.id, cells: [home(r), <Tag c={RISK[r.risk.level][1]}>{RISK[r.risk.level][0]}</Tag>, `${r.risk.score}/100`, cap(r.risk.factors.join('; '))] }))} />
+        <Details summary="Show the risk scores as a table">
+          <DataTable label="Risk by tenancy" empty="No one owes money."
+            cols={[{ label: 'Home', grow: 1.6 }, { label: 'Risk' }, { label: 'Score', num: true }, { label: 'Owed', num: true }, { label: 'Why', grow: 3 }]}
+            rows={A.risk.map(r => ({ key: r.id, cells: [home(r), <Tag c={RISK[r.risk.level][1]}>{RISK[r.risk.level][0]}</Tag>, `${r.risk.score}/100`, gbp(r.balance), cap(r.risk.factors.join('; '))] }))} />
+        </Details>
         <h3 className="an-h3">Closest to possession</h3>
         <DataTable label="Possession order" empty="No tenancy owes money."
           cols={[{ label: 'Order', num: true }, { label: 'Home', grow: 1.6 }, { label: 'Owed', num: true }, { label: 'Position', grow: 2.4 }, { label: '' }]}
@@ -173,3 +176,74 @@ export function Analytics() {
 
 const short = a => (a || 'New tenancy').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ---------- risk map: each tenancy that owes money as a bubble ----------
+   Across: risk score (0 to 100), with the high-risk line at 60. Up: amount owed. Bubble size: months of rent
+   owed, up to the 3-month Ground 8 level. Colour and the label both carry the risk level. */
+const LEVEL = {
+  high: { label: 'High risk', ink: '#d92d4a', fill: '#fbd5dc' },
+  medium: { label: 'Medium risk', ink: '#c98a00', fill: '#f8e9b8' },
+  low: { label: 'Low risk', ink: '#3b6fd8', fill: '#d4e0fa' },
+};
+const W = 640, H = 340, M = { l: 64, r: 24, t: 24, b: 44 };
+const niceMax = v => { const steps = [500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000]; const raw = Math.max(v * 1.2, 100000) / 4; const st = steps.find(x => x * 100 >= raw) || 100000; return st * 400; };
+function RiskMap({ rows, active, go }) {
+  const [hover, setHover] = useState(null);
+  const yMax = niceMax(Math.max(0, ...rows.map(r => r.balance))); // pence
+  const x = sc => M.l + (sc / 100) * (W - M.l - M.r), y = p => H - M.b - (p / yMax) * (H - M.t - M.b);
+  const rad = r => 12 + 20 * Math.min(r.monthsOwed, 3) / 3;
+  const high = rows.filter(r => r.risk.level === 'high').length;
+  const open = (r, tab) => go('tenancy', { tid: r.id, tab, preview: false, step: null });
+  const shown = hover && rows.find(r => r.id === hover);
+  if (!rows.length) return <p className="an-big">No one owes money, so no tenancy is at risk.</p>;
+  return (
+    <div className="riskmap">
+      <div className="riskmap-chart">
+        <h3 className="an-h3">Risk map</h3>
+        <p className="note">Tenancies that owe money. Bubble size is months of rent owed.</p>
+        <div className="riskmap-plot">
+          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Risk map: ${rows.map(r => `${short(r.address)}, risk ${r.risk.score} of 100, ${gbp(r.balance)} owed`).join('; ')}`}>
+            {[0, 1, 2, 3, 4].map(i => { const v = yMax * i / 4; return <g key={'y' + i}>
+              <line x1={M.l} x2={W - M.r} y1={y(v)} y2={y(v)} className={i ? 'rm-grid' : 'rm-axis'} />
+              <text x={M.l - 10} y={y(v) + 4} textAnchor="end" className="rm-tick">{'£' + (v >= 100000 ? Math.round(v / 100000) + 'k' : Math.round(v / 100))}</text></g>; })}
+            {[0, 25, 50, 75, 100].map(v => <g key={'x' + v}>
+              {v > 0 && <line x1={x(v)} x2={x(v)} y1={M.t} y2={H - M.b} className="rm-grid" />}
+              <text x={x(v)} y={H - M.b + 20} textAnchor="middle" className="rm-tick">{v}</text></g>)}
+            <line x1={x(60)} x2={x(60)} y1={M.t - 6} y2={H - M.b} className="rm-line" />
+            <text x={x(60) + 6} y={M.t + 4} className="rm-tick">High risk (60+)</text>
+            <text x={(M.l + W - M.r) / 2} y={H - 6} textAnchor="middle" className="rm-title">Risk score</text>
+            <text transform={`translate(14 ${(M.t + H - M.b) / 2}) rotate(-90)`} textAnchor="middle" className="rm-title">Amount owed</text>
+            {rows.map(r => {
+              const L = LEVEL[r.risk.level] || LEVEL.low, cx = x(r.risk.score), cy = y(r.balance), R = rad(r), left = cx > W - 150;
+              return <g key={r.id} className="rm-dot" tabIndex={0} role="button" aria-label={`${short(r.address)}: ${L.label.toLowerCase()}, score ${r.risk.score}, ${gbp(r.balance)} owed. Open recovery.`}
+                onMouseEnter={() => setHover(r.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(r.id)} onBlur={() => setHover(null)}
+                onClick={() => open(r, 'recovery')} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(r, 'recovery'))}>
+                <circle cx={cx} cy={cy} r={R + 8} fill="transparent" />
+                <circle cx={cx} cy={cy} r={R} fill={L.fill} stroke={L.ink} strokeWidth={hover === r.id ? 2.5 : 1.5} />
+                <text x={cx} y={cy + 5} textAnchor="middle" className="rm-num">{r.monthsOwed.toFixed(1)}</text>
+                <text x={left ? cx - R - 8 : cx + R + 8} y={cy - 3} textAnchor={left ? 'end' : 'start'} className="rm-label">{short(r.address)}</text>
+                <text x={left ? cx - R - 8 : cx + R + 8} y={cy + 13} textAnchor={left ? 'end' : 'start'} className="rm-sub">{`Score ${r.risk.score} · ${gbp(r.balance)}`}</text>
+              </g>;
+            })}
+          </svg>
+          {shown && <div className="rm-tip" role="status" style={{ left: `${x(shown.risk.score) / W * 100}%`, top: `${(y(shown.balance) - rad(shown) - 10) / H * 100}%` }}>
+            <b>{short(shown.address)}</b><span>{shown.tenant}</span><span>{LEVEL[shown.risk.level]?.label}, score {shown.risk.score}/100</span><span>{gbp(shown.balance)} owed · {shown.monthsOwed.toFixed(1)} months</span>
+          </div>}
+        </div>
+        <p className="note rm-foot">{rows.length} of {active} tenanc{active === 1 ? 'y owes' : 'ies owe'} money{high ? `; ${high} ${high === 1 ? 'is' : 'are'} high risk` : ''}. The number in each bubble is months of rent owed.</p>
+      </div>
+      <div className="riskmap-cards">
+        {rows.map(r => {
+          const L = LEVEL[r.risk.level] || LEVEL.low;
+          const reasons = r.risk.factors.slice(1).join('; ');
+          return <div key={r.id} className="rm-card">
+            <p className="rm-kicker"><span className="rm-dotkey" style={{ background: L.ink }} aria-hidden="true" />{L.label} · {r.risk.score}/100</p>
+            <p className="rm-head">{short(r.address)} owes {gbp(r.balance)}</p>
+            <p className="rm-body">{r.monthsOwed.toFixed(1)} months of rent{reasons ? `; ${reasons}` : ''}.{r.position ? ` ${r.position.label}.` : ''}</p>
+            <button type="button" className="an-link rm-go" onClick={() => open(r, r.risk.level === 'high' ? 'possession' : 'recovery')}>{r.risk.level === 'high' ? 'Review possession readiness' : 'Review recovery'}</button>
+          </div>;
+        })}
+      </div>
+    </div>
+  );
+}
