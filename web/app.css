@@ -338,3 +338,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .setup-doc { margin-top: var(--nok-space-5); border-top: 1px solid #f0f0f0; padding-top: var(--nok-space-4); }
 .setup-doc h3, .doc-h, .tinv-doc h3 { font-size: 16px; font-weight: 500; margin: var(--nok-space-3) 0 0; }
 .tinv-doc + .tinv { border-top: 1px solid #f0f0f0; padding-top: var(--nok-space-4); margin-top: var(--nok-space-2); }
+
+/* Badges: long labels wrap inside the badge rather than spilling out of it. */
+.tag > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+/* Buttons in table rows keep their label on one line. */
+.tbl button:not(.an-link) { white-space: nowrap; flex-shrink: 0; }

@@ -272,9 +272,9 @@ export function tags(t) {
   if (t.status === 'returned') return [['Possession returned', 't-mute']];
   if (t.status === 'archived') return [['Archived', 't-mute']];
   const iv = t.insurance ? insuranceView(t) : null, nd = iv && notifyDue(iv);
-  if (nd) out.push([nd.daysLeft < 0 ? 'Insurer notice overdue' : `Insurer notice due in ${nd.daysLeft}d`, 't-red']);
+  if (nd) out.push([nd.daysLeft < 0 ? 'Insurer notice overdue' : `Notify insurer in ${nd.daysLeft}d`, 't-red']);
   if (activeHolds(t).length) out.push(['Hold: contact paused', 't-red']);
-  if (iv?.renewals.length) out.push([`Insurance ends in ${iv.renewals[0].days}d`, 't-warn']);
+  if (iv?.renewals.length) out.push([`Cover ends in ${iv.renewals[0].days}d`, 't-warn']);
   if (t.rec.state !== 'none' && t.rec.state !== 'cleared') out.push([RECS[t.rec.state], 't-red']);
   if (bal(t) < 0) out.push(['Unallocated credit', 't-warn']);
   const bad = evBad(t).length;

@@ -62,7 +62,7 @@ test('notifying the insurer opens a claim; insurer money never changes what the 
   let f4 = await tenancyByAddress(o, 'Flat 4');
   const v = insuranceView(f4);
   assert.equal(v.state, 'to_notify');
-  assert.ok(tags(f4).some(([l]) => l.startsWith('Insurer notice')));
+  assert.ok(tags(f4).some(([l]) => /^(Notify insurer|Insurer notice)/.test(l)));
   assert.match(nextAction(f4), /^Notify Aire Rent Protect/);
   const C = `/api/tenancies/${f4.id}/claims`;
   assert.equal((await o.post(C, { date: addDays(T0(), 1), method: 'email', reference: 'X' })).status, 400, 'not in the future');

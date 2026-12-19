@@ -33,7 +33,10 @@ export const Row = ({ children, className = '', ...p }) => <div className={'row 
 
 /* ---------- status ---------- */
 const TAG = { 't-red': 'error', 't-warn': 'warning', 't-ok': 'success', 't-mute': 'neutral', 't-info': 'info' };
-export const Tag = ({ c, children }) => <Badge variant={TAG[c] || 'neutral'} appearance="tinted" size="small" label={String(children)} />;
+// The design system's badge has a fixed one-line height, so a long label that wraps in a narrow table
+// cell spills out of it. Let the badge grow with its text instead.
+const TAG_STYLE = { height: 'auto', minHeight: 'var(--nok-size-icon-md)', paddingBlock: '2px', maxWidth: '100%' };
+export const Tag = ({ c, children }) => <Badge className="tag" style={TAG_STYLE} variant={TAG[c] || 'neutral'} appearance="tinted" size="small" label={String(children)} />;
 
 // Gate: a check result. tone: block (default), wait, ok, info.
 const TONE = { block: 'error', wait: 'warning', ok: 'success', info: 'info' };
