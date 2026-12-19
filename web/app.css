@@ -354,3 +354,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .panel.collapsible > details > summary:focus-visible { outline: 2px solid var(--nok-color-border-focus, currentColor); outline-offset: 4px; }
 .panel.collapsible .panel-body { margin-top: var(--nok-space-3); }
 .panel.collapsible .panel-body > :last-child { margin-bottom: 0; }
+
+/* Figure cards in a row share a height; the label stays at the top and the value sits on the same
+   baseline in every card, however many lines the label takes. */
+.figs > * > div { flex: 1 1 auto; align-self: stretch; justify-content: space-between; }
