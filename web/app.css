@@ -300,3 +300,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .pfilter { display: flex; align-items: flex-end; gap: var(--nok-space-3); flex-wrap: wrap; margin-top: var(--nok-space-4); max-width: 520px; }
 .pfilter > :first-child { flex: 1 1 280px; }
 .pfilter .note-link { margin-bottom: 8px; }
+/* dialogs: 8px between the title and the content */
+.dlg form > div:first-child > div { padding-bottom: 0 !important; }
+.dlg form > div:nth-child(2) { padding-top: 3px !important; } /* the close button makes the header 5px taller than the title, so 3px here gives 8px */
+.dlg-body > :first-child { margin-top: 0 !important; }
