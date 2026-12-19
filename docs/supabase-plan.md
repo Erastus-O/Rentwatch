@@ -166,12 +166,12 @@ How it fits the move:
 
 Cost: about 1 to 2 extra days inside Phase 2.
 
-## Decisions still open
+## 8. Decisions still open
 
 1. **Supabase Auth now or later.** My suggestion is later (Phase 6).
 2. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
 
-## 8. Risks
+## 9. Risks
 
 | Risk | How the plan handles it |
 |---|---|
@@ -181,6 +181,6 @@ Cost: about 1 to 2 extra days inside Phase 2.
 | Secrets leaking | Server-only secrets, unexposed schema, RLS deny-all. |
 | Supabase features change | Check Supabase's changelog and docs at the start of each phase. This environment can't reach supabase.com, so this plan used Supabase's docs from its official GitHub repository. |
 
-## 9. Effort
+## 10. Effort
 
 About **10 to 14 working days** for Phases 1 to 4, including keeping the in-browser demo. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
