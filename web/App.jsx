@@ -1,0 +1,156 @@
+// App shell: holds the server state, navigation, dialogs and toasts.
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { TopBar } from '@nokgridcore/ui/top-bar';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
+import { Toast } from '@nokgridcore/ui/toast';
+import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
+import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
+import { Btn, Banner, Dialog } from './ui.jsx';
+import { Access } from './access.jsx';
+import { Portfolio, Setup, Evidence, Billing, Guide } from './owner.jsx';
+import { Tenancy } from './tenancy.jsx';
+import { TenantHome } from './tenant.jsx';
+
+const Ctx = createContext(null);
+export const useApp = () => useContext(Ctx);
+
+const NAV = [['portfolio', 'Portfolio'], ['evidence', 'Evidence'], ['billing', 'Billing'], ['guide', 'Landlord guide']];
+const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
+
+export function App() {
+  const [S, setS] = useState(undefined);          // undefined: loading; null: signed out
+  const [ui, setUIState] = useState(() => ({ ...DEFAULT_UI, ...loadUI() }));
+  const [dialog, setDialog] = useState(null);
+  const [toastMsg, setToastMsg] = useState(null);
+  const [demo, setDemo] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const toastTimer = useRef(null);
+  const mainRef = useRef(null);
+
+  const setUI = useCallback(patch => setUIState(o => { const n = { ...o, ...(typeof patch === 'function' ? patch(o) : patch) }; saveUI(n); return n; }), []);
+  const toast = useCallback(msg => {
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3500);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const r = await fetch('/api/state', { credentials: 'same-origin' });
+    if (r.status === 401) { setS(null); return null; }
+    if (!r.ok) { setLoadError(true); return null; }
+    const t0 = Date.now();
+    const s = await r.json();
+    setNow(() => Date.now() + (s.serverNow - t0));
+    setLoadError(false);
+    setS(s);
+    return s;
+  }, []);
+
+  // Runs an API call, then refreshes. Returns an error message (for dialogs) or undefined.
+  const run = useCallback(async (fn, done) => {
+    try {
+      const r = await fn();
+      await refresh();
+      if (done) toast(typeof done === 'function' ? done(r) : done);
+      return undefined;
+    } catch (e) {
+      if (e.status === 409) await refresh();
+      return e.message;
+    }
+  }, [refresh, toast]);
+  const act = useCallback(async (fn, done) => { const err = await run(fn, done); if (err) toast(err); }, [run, toast]);
+
+  const go = useCallback((view, extra = {}) => {
+    setUI({ view, ...extra });
+    if (NAV.some(([k]) => k === view) && location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
+    scrollTo(0, 0);
+    setTimeout(() => mainRef.current?.focus({ preventScroll: true }), 0);
+  }, [setUI]);
+
+  const openDialog = useCallback(spec => setDialog(spec), []);
+
+  useEffect(() => {
+    setUnauthorisedHandler(() => setS(null));
+    (async () => {
+      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); } catch { /* offline */ }
+      const v = location.hash.slice(1);
+      if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      await refresh();
+    })();
+    const onHash = () => { const v = location.hash.slice(1); if (NAV.some(([k]) => k === v)) setUI({ view: v, preview: false }); };
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Keep queued-message status and new charges current without interrupting typing or dialogs.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!S || dialog || document.hidden) return;
+      if (document.activeElement?.matches('input,textarea,select,[aria-haspopup]')) return;
+      refresh();
+    }, 15000);
+    return () => clearInterval(id);
+  }, [S, dialog, refresh]);
+
+  const ctx = { S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
+
+  const signout = () => act(async () => { await api('POST', '/api/auth/signout'); setS(null); setUI({ access: 'signin', preview: false }); });
+
+  let header = null, body;
+  if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
+  else if (!S) body = <Access />;
+  else if (S.user.role === 'tenant') {
+    header = <span className="who">{S.user.name} · tenant</span>;
+    body = S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
+  } else {
+    header = <span className="who">{S.user.name} · {S.org.name}</span>;
+    const View = { portfolio: Portfolio, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Billing, guide: Guide }[ui.view] || Portfolio;
+    body = <><OwnerBanners /><View /></>;
+  }
+  const navIndex = NAV.findIndex(([k]) => k === (['tenancy', 'setup'].includes(ui.view) ? 'portfolio' : ui.view));
+
+  return (
+    <Ctx.Provider value={ctx}>
+      <a className="skip" href="#main">Skip to content</a>
+      <TopBar className="topbar" showSidebarToggle={false} showSearch={false} logo="Home" productName="RentWatch"
+        showLeading={false}
+        actions={S ? <div className="actions">{header}<Btn kind="tertiary" size="sm" icon="LogOut" iconPosition="left" onClick={signout}>Sign out</Btn></div> : null}
+        showActions={!!S} />
+      {S && S.user.role === 'owner' && (
+        <nav className="mainnav" aria-label="Main">
+          <TabGroup activeIndex={navIndex} onActiveIndexChange={i => go(NAV[i][0], { preview: false })}>
+            {NAV.map(([k, l], i) => <Tab key={k} label={l} aria-current={i === navIndex ? 'page' : undefined} />)}
+          </TabGroup>
+        </nav>
+      )}
+      <main id="main" ref={mainRef} tabIndex={-1}>{body}</main>
+      <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no bank connection, DWP integration or court submission; dates and references are self-reported.</footer>
+      {dialog && <Dialog key={dialog.title + (dialog.k || '')} spec={dialog} onClose={() => setDialog(null)} />}
+      <div className="toasts" role="status" aria-live="polite">
+        {toastMsg && <Toast color="neutral" text={toastMsg} showTitle={false} showClose onClose={() => setToastMsg(null)} />}
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+function OwnerBanners() {
+  const { S, me, org, blocked, act, openDialog, refresh, toast, go } = useApp();
+  const b = org.billing;
+  const resend = () => act(async () => {
+    const r = await api('POST', '/api/auth/resend-verification');
+    if (r.demo?.verifyToken) openDialog({
+      title: 'Verification link sent', ok: 'Open link (demo)',
+      intro: <p>We sent a new link to {me.email}. Earlier links no longer work.</p>,
+      submit: async () => { try { await api('POST', '/api/auth/verify', { token: r.demo.verifyToken }); await refresh(); toast('Email verified'); } catch (e) { return e.message; } },
+    });
+  });
+  return (
+    <>
+      {!me.verified && <Banner tone="wait">Verify your email to invite tenants. <Btn kind="link" onClick={resend}>Resend link</Btn></Banner>}
+      {b.state === 'trial' && b.trialEnds >= T0() && <Banner tone="info">Free trial: {dayDiff(T0(), b.trialEnds)} days left. <Btn kind="link" onClick={() => go('billing')}>Choose a plan</Btn></Banner>}
+      {b.state === 'past_due' && <Banner>Your last payment failed. Grace period ends {fD(b.graceEnds)}. <Btn kind="link" onClick={() => go('billing')}>Update payment</Btn></Banner>}
+      {blocked && <Banner>Subscription inactive. New tenancies and invitations are paused. Safety actions, plan responses and export still work.</Banner>}
+    </>
+  );
+}

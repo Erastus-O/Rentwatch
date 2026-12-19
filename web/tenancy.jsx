@@ -1,0 +1,316 @@
+// One tenancy: account, recovery, evidence, possession and activity tabs.
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
+import {
+  EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
+  activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
+  nextAction, agreementText, ucWorksheet,
+} from '../src/shared/domain.js';
+import { api, tPath, newKey } from './core.js';
+import { useApp } from './App.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft } from './ui.jsx';
+import { inviteDialog, evidenceDialog } from './owner.jsx';
+import { Possession } from './possession.jsx';
+import { TenantHome } from './tenant.jsx';
+
+const TABS = [['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['activity', 'Activity']];
+
+export function Tenancy() {
+  const ctx = useApp();
+  const { S, ui, setUI, go, me, blocked, act } = ctx;
+  const t = S.tenancies.find(x => x.id === ui.tid);
+  if (!t) { setTimeout(() => go('portfolio')); return null; }
+  if (t.status === 'draft') { setTimeout(() => setUI({ view: 'setup' })); return null; }
+  const togglePreview = () => { setUI({ preview: !ui.preview }); scrollTo(0, 0); };
+  if (ui.preview) {
+    const pv = { ...t, holdActive: activeHolds(t).length > 0, audit: (t.audit || []).filter(a => a.vis === 'shared') };
+    return <>
+      <Banner tone="info">Tenant preview: this is roughly what {t.tenant.name} sees. Internal notes, hold reasons and legal drafts are hidden. <Btn kind="link" onClick={togglePreview}>Back to landlord view</Btn></Banner>
+      <TenantHome t={pv} preview />
+    </>;
+  }
+  const tab = ui.tab || 'account', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
+  const iv = t.inviteStatus || { state: 'none' };
+  const invLabel = { joined: 'has joined', invited: 'invited', expired: 'invite expired', none: 'not invited' }[iv.state];
+  const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });
+  const Body = { account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, activity: Activity }[tab];
+  return (
+    <>
+      <div className="top">
+        <div>
+          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('portfolio')}>Portfolio</Btn>
+          <h1>{t.address}</h1>
+          <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month, due day {t.dueDay} · ref {t.ref} · {t.status} · tenant {invLabel}</p>
+        </div>
+        <Row className="tight">
+          <Btn icon="Eye" iconPosition="left" onClick={togglePreview}>Tenant preview</Btn>
+          <a className="dl" href={tPath(t, '/statement.csv')}>Export statement (CSV)</a>
+          {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
+        </Row>
+      </div>
+      {activeHolds(t).length > 0 && <Banner title="Hold active">All tenant contact and legal progress is paused: {activeHolds(t).map(x => holdLabel(x.type).toLowerCase()).join('; ')}. <Btn kind="link" onClick={() => setUI({ tab: 'recovery' })}>Review hold</Btn></Banner>}
+      <Figs items={[
+        [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
+        [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],
+        [RECS[t.rec.state] || t.rec.state, 'Recovery'],
+        [legalStage(t), 'Possession'],
+      ]} />
+      <div className="tabs">
+        <TabGroup activeIndex={tabIndex} onActiveIndexChange={i => setUI({ tab: TABS[i][0] })} role="tablist" aria-label="Tenancy sections">
+          {TABS.map(([k, l], i) => <Tab key={k} label={l} role="tab" aria-selected={i === tabIndex} />)}
+        </TabGroup>
+      </div>
+      <div role="tabpanel" aria-label={TABS[tabIndex]?.[1]}><Body t={t} /></div>
+    </>
+  );
+}
+
+/* ---------- account ---------- */
+const LBL = { charge: 'Rent charge', receipt: 'Receipt', reversal: 'Correction', opening: 'Opening arrears' };
+const SOURCES = ['Owner-confirmed bank statement', 'DWP managed payment', 'DWP arrears deduction', 'Cash with receipt'].map(x => [x, x]);
+const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
+
+function Account({ t }) {
+  const { act, run, openDialog } = useApp();
+  const rows = ledgerRows(t), ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t);
+  const receipt = () => {
+    const key = newKey();   // one key per dialog, so a double submit is recorded once
+    openDialog({
+      title: 'Record a receipt', k: key,
+      fields: [
+        { name: 'amount', label: 'Amount (£)', type: 'number', required: true, attrs: { min: 0.01, step: '0.01' } },
+        { name: 'date', label: 'Date cleared', type: 'date', value: T0(), required: true },
+        { name: 'ref', label: 'Bank reference', value: t.ref },
+        { name: 'source', label: 'Source', type: 'select', options: SOURCES, value: SOURCES[0][0] },
+      ],
+      extra: () => <Note>Match by tenancy, amount, reference and date. If you are not sure a payment belongs to this tenancy, do not record it here.</Note>,
+      submit: v => run(() => api('POST', tPath(t, '/entries'), v, { 'Idempotency-Key': key }), 'Receipt recorded'),
+    });
+  };
+  const reverse = e => openDialog({
+    title: 'Correct this entry', k: e.id, ok: 'Add correction',
+    intro: <><p>{fD(e.d)} · {gbp(Math.abs(e.p))} · {e.src}</p><p>A linked correction reverses it. The original stays visible.</p></>,
+    fields: [{ name: 'reason', label: 'Reason', required: true }],
+    submit: v => run(() => api('POST', tPath(t, `/entries/${e.id}/reverse`), v), 'Correction added'),
+  });
+  const live = t.status === 'active';
+  return (
+    <Panel title="Account">
+      <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
+      <p>Last reconciliation: <b>{fT(t.lastRecon)}</b>{!fresh(t) && <> <Tag c="t-warn">Stale: tenant contact is disabled until you reconcile</Tag></>}. Next action: <b>{nextAction(t)}</b></p>
+      <Row>
+        <Btn kind="primary" icon="Plus" iconPosition="left" onClick={receipt} disabled={!live}>Record receipt</Btn>
+        <Btn icon="CheckCircle" iconPosition="left" onClick={() => act(() => api('POST', tPath(t, '/reconcile')), 'Reconciled')} disabled={!live}>Mark reconciled with bank statement</Btn>
+      </Row>
+      <DataTable label="Rent account"
+        cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 2 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.8 }, { label: 'Actions', grow: 0.6 }]}
+        rows={[
+          ...(live ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', ''] }] : []),
+          ...rows.map(e => ({
+            key: e.id, cls: e.reversed ? 'rev' : '',
+            cells: [
+              fD(e.d), LBL[e.type] + (e.reversed ? ' (reversed)' : ''),
+              <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
+              signed(e.p), gbp(e.run),
+              ['receipt', 'charge', 'opening'].includes(e.type) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
+            ],
+          })),
+        ]} />
+      <Note>One charge per rental period, created from the agreement. Corrections are added as linked entries and the original stays visible. Plan instalments are never added to the debt.</Note>
+    </Panel>
+  );
+}
+
+/* ---------- recovery ---------- */
+function Recovery({ t }) {
+  const { act, run, openDialog, me, toast } = useApp();
+  const b = bal(t), holds = activeHolds(t), block = sendBlocks(t), sent = t.rec.msgs.some(m => m.status === 'sent' || m.status === 'queued');
+  const openHold = () => openDialog({
+    title: 'Open a hold', ok: 'Open hold',
+    fields: [{ name: 'type', label: 'Reason', type: 'select', options: HOLDS, value: 'dispute' }, { name: 'reason', label: 'Details', type: 'textarea', required: true }],
+    submit: v => run(() => api('POST', tPath(t, '/holds'), v), 'Hold opened. Queued contact cancelled.'),
+  });
+  const clearHold = x => openDialog({
+    title: 'Clear this hold', ok: 'Clear hold', k: x.id,
+    intro: <p>{holdLabel(x.type)}: {x.reason}</p>,
+    fields: [{ name: 'reason', label: 'Reason for clearing', required: true }, { name: 'evidence', label: 'Evidence reference', required: true }, { name: 'reviewer', label: 'Authorised reviewer', value: me.name, required: true }],
+    submit: v => run(() => api('POST', tPath(t, `/holds/${x.id}/clear`), v), 'Hold cleared'),
+  });
+  const allowRepeat = () => openDialog({
+    title: 'Allow one more message',
+    fields: [{ name: 'reason', label: 'Why another message is appropriate', required: true }],
+    submit: v => run(() => api('POST', tPath(t, '/messages/allow-repeat'), v)),
+  });
+  const status = s => act(() => api('POST', tPath(t, '/messages/status'), { status: s }));
+  return (
+    <>
+      <Panel title="Holds" intro="A dispute, a reported payment, unsafe contact or debt protection opens a hold. It cancels anything queued and pauses legal steps. Only an authorised review with a reason and evidence clears it. It never restarts on a timer.">
+        <Log empty="No holds." items={t.holds.slice().reverse().map(x => (
+          <li key={x.id}><b>{holdLabel(x.type)}</b> · opened {fT(x.opened)} by {x.by}<br />{x.reason}
+            {x.cleared ? <><br /><span className="ok">Cleared {fT(x.cleared.t)} by {x.cleared.by}: {x.cleared.reason} (evidence: {x.cleared.ev})</span></>
+              : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
+          </li>
+        ))} />
+        <Row><Btn icon="Pause" iconPosition="left" onClick={openHold}>Open a hold</Btn></Row>
+      </Panel>
+      <Panel title="Shortfall and first contact">
+        <p>Status: <b>{RECS[t.rec.state] || t.rec.state}</b>. {t.rec.state === 'unmatched' && 'RentWatch has alerted you. Nothing has been sent to the tenant.'}</p>
+        {t.rec.state === 'unmatched' && <>
+          <Gate tone="wait">Check your bank for pending or unmatched transfers, record any receipts, then confirm. A missing bank entry alone must never lead to an accusation.</Gate>
+          <Row><Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, '/shortfall/confirm')))} disabled={!fresh(t) || holds.length > 0}>Confirm shortfall of {gbp(b)}</Btn></Row>
+          {!fresh(t) && <Note>Reconcile on the Account tab first.</Note>}
+          {holds.length > 0 && <Note>Clear the hold first.</Note>}
+        </>}
+        {b > 0 && t.rec.state !== 'unmatched' && <>
+          <h3>Supportive message</h3>
+          <Draft label="Message draft" text={supportiveMessage(t)} height={170} toast={toast} />
+          {block.length ? <Gate title="Cannot send now"><ul>{block.map(x => <li key={x}>{x}</li>)}</ul></Gate>
+            : <Gate tone="ok">Checks passed: reconciled, no holds, safe hours, contact allowed. They run again immediately before dispatch.</Gate>}
+          <Row>
+            <Btn kind="primary" icon="Send" iconPosition="left" onClick={() => act(() => api('POST', tPath(t, '/messages')), 'Message queued. It is checked again before it goes.')} disabled={block.length > 0}>Send by {t.tenant.channel}</Btn>
+            {sent && !t.rec.allowRepeat && <Btn kind="tertiary" onClick={allowRepeat}>Record review to allow one more</Btn>}
+          </Row>
+          <Note>Messages wait briefly in a queue. Opening a hold, a payment that clears the balance or leaving safe hours cancels a queued message. Sent, delivered, failed and replied are recorded separately.</Note>
+        </>}
+        {t.rec.msgs.length > 0 && <>
+          <Log items={t.rec.msgs.map((m, i) => <li key={i}><time>{fT(m.t)}</time>{m.status}</li>)} />
+          {t.rec.msgs.some(m => m.status === 'sent') && <Row>
+            <Btn kind="tertiary" onClick={() => status('delivered')}>Record delivered</Btn>
+            <Btn kind="tertiary" onClick={() => status('failed')}>Record failed</Btn>
+            <Btn kind="tertiary" onClick={() => status('replied')}>Record reply</Btn>
+          </Row>}
+        </>}
+      </Panel>
+      <Panel title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
+        <PlanPanel t={t} side="owner" />
+      </Panel>
+      <Panel title="Universal Credit"><UCPanel t={t} /></Panel>
+    </>
+  );
+}
+
+function PlanPreview({ t, base, extra, first }) {
+  const s = schedule(base, extra, first);
+  if (!s.length) return null;
+  const last = s[s.length - 1], full = s.filter(i => i.amt === extra).length, odd = last && last.amt !== extra;
+  return <p>Baseline {gbp(base)}: <b>{full} × {gbp(extra)}</b>{odd && <> and <b>one {gbp(last.amt)}</b></>}. Monthly commitment <b>{gbp(t.rent + extra)}</b>{odd && `, then ${gbp(t.rent + last.amt)} in the final month`}, then {gbp(t.rent)}. Completes <b>{fD(last?.d)}</b> if ongoing rent is paid.</p>;
+}
+
+export function PlanPanel({ t, side, readOnly = false }) {
+  const { act, run, openDialog, toast } = useApp();
+  const p = curPlan(t), b = bal(t);
+  const propose = () => {
+    const base = Math.max(0, b);
+    openDialog({
+      title: side === 'tenant' ? 'Suggest a repayment plan' : 'Propose a repayment plan', ok: 'Send proposal',
+      intro: <p>Arrears today: <b>{gbp(base)}</b>. Ongoing rent of {gbp(t.rent)} continues.</p>,
+      fields: [
+        { name: 'extra', label: 'Monthly extra towards arrears (£)', type: 'number', required: true, attrs: { min: 1, step: '1' } },
+        { name: 'first', label: 'First instalment', type: 'date', value: addDays(T0(), 14), required: true },
+        { name: 'review', label: 'Review date', type: 'date', value: addMonths(T0(), 3), required: true },
+      ],
+      extra: v => { const x = pence(v.extra); return <div className="note" aria-live="polite">{x > 0 && <PlanPreview t={t} base={base} extra={x} first={v.first || T0()} />}</div>; },
+      submit: v => run(() => api('POST', tPath(t, '/plans'), { ...v, expectedVersion: p ? p.v : null }), 'Proposal sent'),
+    });
+  };
+  const out = [];
+  if (p) {
+    const other = p.by !== side;
+    out.push(<Gate key="g" tone={['accepted', 'completed'].includes(p.status) ? 'ok' : 'wait'}>Version {p.v}, proposed by the {p.by === 'owner' ? 'landlord' : 'tenant'}: <b>{gbp(p.extra)} a month extra</b> from {fD(p.first)}, review {fD(p.review)}. Status: <b>{p.status}</b>.</Gate>);
+    if (p.status === 'proposed') {
+      out.push(<PlanPreview key="pv" t={t} base={Math.max(0, b)} extra={p.extra} first={p.first} />);
+      if (!readOnly) out.push(
+        <Row key="r">
+          {other ? <Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, `/plans/${p.v}/accept`)), 'Agreement made')}>Accept version {p.v}</Btn> : <span className="note">Waiting for the other party.</span>}
+          <Btn onClick={propose}>{other ? 'Counteroffer' : 'Change my proposal'}</Btn>
+          {!other && <Btn kind="tertiary" onClick={() => act(() => api('POST', tPath(t, `/plans/${p.v}/withdraw`)), 'Proposal withdrawn')}>Withdraw</Btn>}
+        </Row>);
+    }
+    if (p.status === 'accepted') {
+      const g = planProgress(t, p);
+      out.push(<p key="ac">Agreed {fD(p.acceptedAt)} on a baseline of {gbp(p.baseline)}. Paid towards the plan: <b>{gbp(g.toPlan)}</b>. Remaining: <b>{gbp(g.remaining)}</b>. Expected by today: {gbp(g.expected)}.{g.newUnpaid > 0 && <> <span className="bad">New unpaid rent since agreement: {gbp(g.newUnpaid)}. Review the schedule.</span></>}</p>);
+      if (g.behind) {
+        out.push(<Gate key="bh">An instalment is behind. Open a review and offer revised terms.</Gate>);
+        if (side === 'owner' && !readOnly && t.rec.state !== 'review') out.push(<Row key="rv"><Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, '/plans/review')))}>Open review</Btn></Row>);
+      }
+      out.push(<Details key="at" summary="Agreement text (both parties get a copy)"><Draft label="Agreement text" text={agreementText(t, p)} toast={toast} /></Details>);
+    }
+    if (p.status === 'completed') out.push(<p key="c" className="ok">Plan completed. Arrears cleared.</p>);
+  }
+  if (!readOnly && (!p || p.status === 'completed' || (p.status === 'accepted' && t.rec.state === 'review')) && b > 0 && t.status === 'active') {
+    out.push(<Row key="np"><Btn kind="primary" onClick={propose}>{p ? 'Propose revised terms' : 'Propose a plan'}</Btn></Row>);
+  }
+  if (!p && b <= 0) out.push(<Note key="nn">No arrears, so no plan is needed.</Note>);
+  const old = t.plans.filter(x => x !== p);
+  if (old.length) out.push(
+    <Details key="old" summary={`Earlier versions (${old.length})`}>
+      <Log items={old.map(x => <li key={x.v}>v{x.v} by {x.by === 'owner' ? 'landlord' : 'tenant'}: {gbp(x.extra)} a month from {fD(x.first)} · {x.status}</li>)} />
+    </Details>);
+  return <>{out}</>;
+}
+
+function UCPanel({ t }) {
+  const { act, run, openDialog, toast } = useApp();
+  const u = t.uc || {}, b = bal(t), two = b >= t.rent * 2;
+  const dwp = -t.entries.filter(e => e.type === 'receipt' && /DWP/i.test(e.src)).reduce((a, e) => a + e.p, 0);
+  const set = relevant => act(() => api('PUT', tPath(t, '/uc'), { relevant }));
+  if (!u.relevant) return <><p>Not marked as relevant. If the tenant claims Universal Credit, DWP can pay housing costs to you (managed payment) and deduct for existing arrears.</p><Row><Btn onClick={() => set(true)}>Mark Universal Credit as relevant</Btn></Row></>;
+  const record = () => openDialog({
+    title: 'Universal Credit request',
+    fields: [
+      { name: 'type', label: 'Request type', type: 'select', options: [['managed', 'Managed payment of housing costs'], ['deduction', 'Deduction for existing arrears'], ['both', 'Both']], value: u.type },
+      { name: 'submitted', label: 'Submitted on', type: 'date', value: u.submitted || '' },
+      { name: 'ref', label: 'DWP reference', value: u.ref || '' },
+      { name: 'further', label: 'Further evidence requested', value: u.further || '' },
+      { name: 'decision', label: 'Decision', type: 'select', options: [['none', 'Not submitted'], ['pending', 'Pending'], ['approved', 'Approved'], ['declined', 'Declined']], value: u.decision || 'none' },
+      { name: 'expected', label: 'Expected monthly amount (£)', type: 'number', value: u.expected ? String(u.expected / 100) : '', attrs: { min: 0, step: '0.01' } },
+    ],
+    extra: () => <Note>Record actual DWP money as receipts on the Account tab. A request never counts as a payment.</Note>,
+    submit: v => run(() => api('PUT', tPath(t, '/uc'), { relevant: true, record: true, ...v })),
+  });
+  return (
+    <>
+      <p>Managed payments cover ongoing housing costs. Deductions recover existing arrears. They are separate requests. Two months' arrears is one DWP request route. Check the other criteria in current DWP guidance.</p>
+      {two ? <Gate tone="ok">Arrears are {gbp(b)}, at least 2 months' rent. The two-month route is available.</Gate>
+        : <Gate tone="wait">Arrears are {gbp(Math.max(0, b))}. The two-month route opens at {gbp(t.rent * 2)}.</Gate>}
+      <Draft label="DWP worksheet" text={ucWorksheet(t)} height={220} toast={toast} />
+      <Row><Btn kind="primary" onClick={record}>Record request and decision</Btn><Btn kind="tertiary" onClick={() => set(false)}>Not relevant</Btn></Row>
+      <p>Submitted: <b>{fD(u.submitted)}</b>{u.ref && ' · ref ' + u.ref} · Decision: <b>{u.decision || 'none'}</b>{u.expected ? ' · expected ' + gbp(u.expected) + ' a month' : ''}</p>
+      <p>Actual DWP receipts recorded: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>
+      {u.decision === 'declined' && <Gate>DWP declined. Return to support: talk to the tenant about a plan and independent advice.</Gate>}
+    </>
+  );
+}
+
+/* ---------- evidence ---------- */
+function EvidenceTab({ t }) {
+  const ctx = useApp();
+  return (
+    <Panel title="Evidence" intro="Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
+      {EVID.map(([k, l, kind, why]) => {
+        const e = t.evidence[k] || {}, st = evStatus(t, k);
+        return (
+          <Details key={k} summary={<><b>{l}</b> <Tag c={evTag[st][1]}>{evTag[st][0]}</Tag> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag></>}>
+            <Note>{why}</Note>
+            <p>{e.applies === false ? 'Not applicable: ' + e.basis : <>Reference: <b>{e.ref || 'none'}</b> · given {fD(e.delivered)} · review {fD(e.review)} · checked by {e.verifier || 'nobody'} · responsible: {e.owner || 'owner'}</>}</p>
+            {e.review && e.applies !== false && <Note>Reminders: {[30, 7, 1].map(n => fD(addDays(e.review, -n))).join(', ')}.</Note>}
+            {e.history?.length > 0 && <Note>Superseded proof kept: {e.history.map(x => x.ref + ' (review ' + fD(x.review) + ')').join('; ')}</Note>}
+            <Row><Btn icon="Pencil" iconPosition="left" onClick={() => evidenceDialog(ctx, t, k)}>Update</Btn></Row>
+          </Details>
+        );
+      })}
+    </Panel>
+  );
+}
+
+/* ---------- activity ---------- */
+function Activity({ t }) {
+  const list = (t.audit || []).slice().reverse();
+  return (
+    <Panel title="Activity" intro="Every action with who did it and when. Internal entries never reach the tenant.">
+      <Log empty="No activity." items={list.map((a, i) => (
+        <li key={i}><time>{fT(a.t)}</time><b>{a.actor}</b>: {a.text} <Tag c={a.vis === 'shared' ? 't-ok' : 't-mute'}>{a.vis === 'shared' ? 'Shared with tenant' : 'Internal'}</Tag></li>
+      ))} />
+    </Panel>
+  );
+}

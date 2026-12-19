@@ -1,0 +1,170 @@
+// Sign in, sign up, recovery and tenant invitation screens.
+import { useState } from 'react';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
+import { gbp } from '../src/shared/domain.js';
+import { api } from './core.js';
+import { useApp } from './App.jsx';
+import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
+
+const TABS = [['signin', 'Sign in'], ['signup', 'Create account'], ['invite', 'I have a tenant invite']];
+const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', reset: 'signin', verify: 'signup', 'invite-confirm': 'invite' };
+
+// Working data for the access flow lives in memory only, never in storage.
+const A_ = {};
+
+function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) {
+  const [v, set] = useValues(fields);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { await onSubmit(trim(v), v); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={submit} noValidate className="access-form">
+      <h2>{title}</h2>
+      {intro}
+      <Fields fields={fields} values={v} set={set} />
+      <p className="err" role="alert">{err}</p>
+      <Row><Btn kind="primary" size="md" type="submit" disabled={busy}>{submitLabel}</Btn>{children}</Row>
+      {after}
+    </form>
+  );
+}
+
+export function Access() {
+  const { ui, setUI, refresh, toast, demo, openDialog } = useApp();
+  const a = ui.access || 'signin';
+  const to = access => setUI({ access });
+  const group = GROUP[a] || a;
+  const tabIndex = TABS.findIndex(([k]) => k === group);
+  let form;
+
+  if (a === 'signin') form = (
+    <Form key="signin" title="Sign in" submitLabel="Sign in"
+      intro={demo && <Note>Demo landlord: demo@rentwatch.example / leeds-demo-2026. Demo tenant: jordan.ellis@example.com / tenant-demo-2026.</Note>}
+      fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
+      onSubmit={async (v, raw) => {
+        const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
+        if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; to('mfa'); return; }
+        setUI({ view: 'portfolio', preview: false }); await refresh();
+      }}>
+      <Btn kind="link" onClick={() => to('recover')}>Forgotten password?</Btn>
+    </Form>
+  );
+  if (a === 'mfa') form = (
+    <Form key="mfa" title="Enter your sign-in code" submitLabel="Continue"
+      intro={<><p>Landlord accounts use two-step sign-in. We have emailed you a 6-digit code. It expires in 5 minutes.</p>{A_.mfaCode && <Note>Demo code: <b>{A_.mfaCode}</b></Note>}</>}
+      fields={[{ name: 'code', label: '6-digit code', required: true, attrs: { inputMode: 'numeric', autoComplete: 'one-time-code' } }]}
+      onSubmit={async v => {
+        await api('POST', '/api/auth/mfa', { pending: A_.pending, code: v.code });
+        A_.pending = A_.mfaCode = null; setUI({ view: 'portfolio', preview: false }); await refresh();
+      }}>
+      <Btn kind="link" onClick={() => to('signin')}>Back</Btn>
+    </Form>
+  );
+  if (a === 'signup') form = (
+    <Form key="signup" title="Create your landlord account" submitLabel="Create account"
+      intro={<Note>14-day free trial, then £15 a month for up to 5 tenancies. Tenants never pay.</Note>}
+      fields={[
+        { name: 'name', label: 'Your name', required: true, attrs: { autoComplete: 'name' } },
+        { name: 'org', label: 'Business or trading name (optional)' },
+        { name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'email' } },
+        { name: 'password', label: 'Password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+        { name: 'terms', label: 'I accept the RentWatch terms (v0.1, 18 December 2026).', type: 'checkbox' },
+        { name: 'privacy', label: 'I have read how RentWatch uses personal information.', type: 'checkbox' },
+      ]}
+      onSubmit={async (v, raw) => {
+        const r = await api('POST', '/api/auth/signup', { name: v.name, org: v.org, email: v.email, password: raw.password, terms: v.terms, privacy: v.privacy });
+        A_.email = r.email; A_.verifyToken = r.demo?.verifyToken || null; to('verify');
+      }} />
+  );
+  if (a === 'verify') form = (
+    <div className="access-form">
+      <h2>Check your email</h2>
+      <p>If this is a new account, we have sent a verification link to <b>{A_.email || ''}</b>. It expires in 24 hours and works once.</p>
+      {A_.verifyToken && <><Note>Demo: no email is really sent. Use the button to open the link.</Note>
+        <Row><Btn kind="primary" onClick={async () => {
+          try { await api('POST', '/api/auth/verify', { token: A_.verifyToken }); A_.verifyToken = null; to('signin'); toast('Email verified. Sign in to continue.'); } catch (e) { toast(e.message); }
+        }}>Open verification link</Btn></Row></>}
+      <Row><Btn kind="link" onClick={() => to('signin')}>Go to sign in</Btn></Row>
+    </div>
+  );
+  if (a === 'recover') form = (
+    <Form key="recover" title="Reset your password" submitLabel="Send reset link"
+      fields={[{ name: 'email', label: 'Email', type: 'email', required: true }]}
+      onSubmit={async v => { const r = await api('POST', '/api/auth/recover', { email: v.email }); A_.resetToken = r.demo?.resetToken || null; to('recover-sent'); }}>
+      <Btn kind="link" onClick={() => to('signin')}>Back</Btn>
+    </Form>
+  );
+  if (a === 'recover-sent') form = (
+    <div className="access-form">
+      <h2>Check your email</h2>
+      <p>If an account exists for that address, we have sent a reset link. It expires in 1 hour.</p>
+      {A_.resetToken && <><Note>Demo: open the link here.</Note><Row><Btn kind="primary" onClick={() => to('reset')}>Open reset link</Btn></Row></>}
+      <Row><Btn kind="link" onClick={() => to('signin')}>Back</Btn></Row>
+    </div>
+  );
+  if (a === 'reset') form = (
+    <Form key="reset" title="Choose a new password" submitLabel="Save password"
+      intro={<Note>This signs you out on every device.</Note>}
+      fields={[{ name: 'password', label: 'New password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } }]}
+      onSubmit={async (v, raw) => { await api('POST', '/api/auth/reset', { token: A_.resetToken, password: raw.password }); A_.resetToken = null; to('signin'); toast('Password changed. All sessions signed out.'); }} />
+  );
+  if (a === 'invite') form = (
+    <Form key="invite" title="Accept your tenant invitation" submitLabel="Check invitation"
+      intro={<p>Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
+      fields={[{ name: 'code', label: 'Invitation code', required: true, attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
+      onSubmit={async v => { const r = await api('POST', '/api/invites/check', { code: v.code, postcode: v.postcode }); Object.assign(A_, { invite: r.invite, code: v.code, postcode: v.postcode }); to('invite-confirm'); }}
+      after={demo && <Note>Demo: code MRGN-4567 for Morgan Reid, postcode LS3 1HS. If it has expired, the landlord can reissue it from the tenancy page.</Note>} />
+  );
+  if (a === 'invite-confirm') {
+    const iv = A_.invite;
+    if (!iv) { setTimeout(() => to('invite')); return null; }
+    form = (
+      <Form key="tc" title="Is this you?" submitLabel="This is me, create my account"
+        intro={<div className="whois"><p><b>{iv.name}</b><br />{iv.address}, {iv.postcode}</p><p>Rent {gbp(iv.rent)} a month. Landlord: {iv.landlord}.</p></div>}
+        fields={[
+          { name: 'email', label: 'Your email', type: 'email', value: iv.email || '', required: true, attrs: { autoComplete: 'email' } },
+          { name: 'password', label: 'Create a password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+          { name: 'terms', label: 'I accept the tenant terms. RentWatch is free for tenants.', type: 'checkbox' },
+        ]}
+        onSubmit={async (v, raw) => {
+          try {
+            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, terms: v.terms });
+            for (const k of Object.keys(A_)) delete A_[k];
+            await refresh();
+          } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
+        }}>
+        <Btn kind="tertiary" onClick={async () => {
+          try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; to('invite'); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
+        }}>This isn't me</Btn>
+      </Form>
+    );
+  }
+
+  const resetDemo = () => openDialog({
+    title: 'Reset the demo?', ok: 'Reset',
+    intro: <p>This deletes everything on this demo server and restores the fictional Leeds account.</p>,
+    submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'portfolio' }); toast('Demo reset'); } catch (e) { return e.message; } },
+  });
+
+  return (
+    <div className="access">
+      <div className="hero">
+        <h1>Know if rent has arrived, what you agreed, and what to do next.</h1>
+        <p>RentWatch keeps one rent account that you and your tenant both see. It spots a shortfall the day after rent is due, helps you agree an affordable plan, prepares a Universal Credit request, keeps your compliance evidence current and, if it comes to it, prepares Section 8, court and enforcement working notes for a solicitor to review. England only.</p>
+        <ol className="steps-list"><li>Create your account and add a tenancy</li><li>Invite your tenant</li><li>Reconcile rent each month</li><li>Act early on any shortfall</li></ol>
+        {demo && <><Row><Btn kind="tertiary" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn></Row><Note>Demo server: fictional data only. Do not enter real records.</Note></>}
+      </div>
+      <div className="box">
+        <TabGroup appearance="elevated" width="fixed" activeIndex={tabIndex} onActiveIndexChange={i => to(TABS[i][0])} aria-label="Access">
+          {TABS.map(([k, l]) => <Tab key={k} label={l} size="small" />)}
+        </TabGroup>
+        {form}
+      </div>
+    </div>
+  );
+}

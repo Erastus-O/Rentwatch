@@ -15,9 +15,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
-  '/app.js': ['public/app.js', 'text/javascript; charset=utf-8'],
-  '/styles.css': ['public/styles.css', 'text/css; charset=utf-8'],
-  '/shared/domain.js': ['src/shared/domain.js', 'text/javascript; charset=utf-8'],
+  '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
+  '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
 };
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -306,7 +305,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     if (req.method === 'GET' && STATIC[url.pathname]) {
       const [file, type] = STATIC[url.pathname];
-      const data = await readFile(join(ROOT, file));
+      let data;
+      try { data = await readFile(join(ROOT, file)); }
+      catch { res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('The client has not been built. Run npm run build.'); }
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
       return res.end(data);
     }

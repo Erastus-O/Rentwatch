@@ -6,11 +6,14 @@ It is built from three documents: the product requirements, the functional requi
 
 ## Run it
 
-You need Node.js 22.5 or later. There are no npm dependencies.
+You need Node.js 22.5 or later.
 
 ```bash
+npm install
 npm start
 ```
+
+`npm start` builds the browser client first (`npm run build`), then starts the server. For development, `npm run dev` rebuilds the client and restarts the server when files change.
 
 Open http://localhost:3000. The first start seeds a fictional Leeds account:
 
@@ -37,10 +40,20 @@ npm test
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
 
+## Design system
+
+The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcore/ui) (React 19) for buttons, fields, selects, checkboxes, alerts, badges, KPI figures, cards, tabs, chips, tables, modals, progress and toasts. Its stylesheet supplies the tokens; `web/app.css` only lays out pages and styles plain content, using those tokens. Two small fixes for the library live at the end of `app.css`: visually hidden labels are kept at 1px (the library's `w-full` otherwise widens the page), and read-only drafts are shown as readable text instead of a disabled field.
+
 ## Architecture
 
 ```
-public/            browser client (plain ES modules, no build step)
+web/               React client built on the NokGridCore design system (@nokgridcore/ui)
+  App.jsx          shell, navigation, dialogs, toasts, polling
+  ui.jsx           wrappers mapping RentWatch patterns onto design-system components
+  access.jsx owner.jsx tenancy.jsx possession.jsx tenant.jsx   screens
+  app.css          page layout using the design-system tokens
+scripts/build.mjs  esbuild bundle into public/build (not committed)
+public/index.html  page shell that loads public/build/app.js and app.css
 src/shared/        domain.js: money, scheduling, evidence, plan and Ground 8 rules (used by both sides)
 src/server/
   app.js           HTTP routes, role-scoped views, access checks, idempotency

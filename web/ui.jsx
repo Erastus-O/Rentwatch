@@ -1,0 +1,210 @@
+// Thin wrappers that map RentWatch's screen patterns onto NokGridCore components.
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@nokgridcore/ui/button';
+import { Input } from '@nokgridcore/ui/input';
+import { TextArea } from '@nokgridcore/ui/textarea';
+import { Select } from '@nokgridcore/ui/select';
+import { Option } from '@nokgridcore/ui/option';
+import { Checkbox } from '@nokgridcore/ui/checkbox';
+import { Alert } from '@nokgridcore/ui/alert';
+import { Badge } from '@nokgridcore/ui/badge';
+import { Kpi } from '@nokgridcore/ui/kpi';
+import { Table } from '@nokgridcore/ui/table';
+import { TableRow } from '@nokgridcore/ui/table-row';
+import { TableCell } from '@nokgridcore/ui/table-cell';
+import { TableHeaderCell } from '@nokgridcore/ui/table-header-cell';
+import { Modal } from '@nokgridcore/ui/modal';
+import { ModalHeader } from '@nokgridcore/ui/modal-header';
+import { ModalBody } from '@nokgridcore/ui/modal-body';
+import { ModalFooter } from '@nokgridcore/ui/modal-footer';
+
+/* ---------- buttons ---------- */
+// kind: primary (main action), secondary (normal), tertiary (quiet), link (inline, small)
+export function Btn({ kind = 'secondary', size, disabled, type = 'button', children, ...p }) {
+  const variant = kind === 'link' ? 'tertiary' : kind;
+  return (
+    <Button variant={variant} size={size || (kind === 'link' ? 'xs' : 'sm')} type={type}
+      state={disabled ? 'disabled' : 'default'} aria-disabled={disabled || undefined} {...p}>
+      {children}
+    </Button>
+  );
+}
+export const Row = ({ children, className = '', ...p }) => <div className={'row ' + className} {...p}>{children}</div>;
+
+/* ---------- status ---------- */
+const TAG = { 't-red': 'error', 't-warn': 'warning', 't-ok': 'success', 't-mute': 'neutral', 't-info': 'info' };
+export const Tag = ({ c, children }) => <Badge variant={TAG[c] || 'neutral'} appearance="tinted" size="small" label={String(children)} />;
+
+// Gate: a check result. tone: block (default), wait, ok, info.
+const TONE = { block: 'error', wait: 'warning', ok: 'success', info: 'info' };
+export function Gate({ tone = 'block', title, children, className = '' }) {
+  return <Alert className={'gate ' + className} style={{ maxWidth: 'none' }} variant={TONE[tone]} inline title={title} showTitle={!!title} description={children} />;
+}
+export const Banner = ({ tone = 'block', children, title }) => <Gate tone={tone} title={title} className="banner">{children}</Gate>;
+
+/* ---------- figures ---------- */
+export function Figs({ items }) {
+  return (
+    <div className="figs">
+      {items.filter(Boolean).map(([value, label, alert], i) => (
+        <Kpi key={i} className={alert ? 'kpi-alert' : ''} label={label} value={String(value)} showIcon={false}
+          style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+      ))}
+    </div>
+  );
+}
+
+/* ---------- panels ---------- */
+export function Panel({ title, children, off, intro }) {
+  return (
+    <section className={'panel' + (off ? ' off' : '')}>
+      {title && <h2>{title}</h2>}
+      {intro && <p className="intro">{intro}</p>}
+      {children}
+    </section>
+  );
+}
+export const Note = ({ children, ...p }) => <p className="note" {...p}>{children}</p>;
+export function Log({ items, empty = 'Nothing yet.' }) {
+  return <ul className="log">{items.length ? items : <li>{empty}</li>}</ul>;
+}
+export function Details({ summary, children, open }) {
+  return <details className="details" open={open}><summary>{summary}</summary><div className="details-body">{children}</div></details>;
+}
+
+/* ---------- tables ---------- */
+// cols: [{ label, num, grow }]. rows: [{ key, cls, cells: [node] }]
+const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: 0 });
+export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
+  return (
+    <div className="tbl" role="table" aria-label={label}>
+      <Table density="compact" header={
+        <div className="tbl-hrow" role="row">
+          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
+        </div>
+      }>
+        {rows.length ? rows.map((r, i) => (
+          <TableRow key={r.key ?? i} role="row" tabIndex={-1} className={r.cls || ''}>
+            {r.cells.map((cell, j) => (
+              <TableCell key={j} role="cell" data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
+            ))}
+          </TableRow>
+        )) : (
+          <TableRow role="row" tabIndex={-1}><TableCell role="cell" value={empty} style={{ flex: 1, width: 'auto' }} /></TableRow>
+        )}
+      </Table>
+    </div>
+  );
+}
+// Two-column key/value list, for summaries.
+export const KeyVals = ({ items, label }) => (
+  <dl className="kv" aria-label={label}>{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+);
+
+/* ---------- read-only drafts with copy ---------- */
+export function Draft({ label, text, height = 220, toast }) {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast?.('Copied'); } catch { toast?.('Select the text and press Ctrl+C or Cmd+C'); }
+  };
+  return (
+    <div className="draft">
+      <TextArea className="mono" leadingLabel={label} hideLabel value={text} state="readonly" height={height} showResize aria-label={label} onChange={() => {}} />
+      <Row><Btn size="xs" icon="Copy" iconPosition="left" onClick={copy}>Copy</Btn></Row>
+    </div>
+  );
+}
+
+/* ---------- form fields ---------- */
+// f: { name, label, type, value, options: [[value, label]], required, help, disabled, attrs }
+export function Field({ f, value, onChange }) {
+  const common = { label: f.label, required: f.required, 'aria-required': f.required || undefined };
+  if (f.type === 'select') {
+    return (
+      <Select {...common} size="md" value={value ?? ''} onValueChange={onChange} placeholder="Choose" disabled={f.disabled} helperText={f.help} belowSlot={f.help ? 'helperText' : 'none'}>
+        {f.options.map(([v, l]) => <Option key={v} value={v} label={l} size="md" />)}
+      </Select>
+    );
+  }
+  if (f.type === 'textarea') {
+    return <TextArea leadingLabel={f.label} required={f.required} value={value ?? ''} onChange={e => onChange(e.target.value)} height={f.height || 96} helperText={f.help} {...f.attrs} />;
+  }
+  if (f.type === 'checkbox') {
+    return <Checkbox label={f.label} checked={!!value} onChange={e => onChange(e.target.checked)} state={f.disabled ? 'disabled' : 'default'} helperText={f.help} {...f.attrs} />;
+  }
+  return (
+    <Input {...common} size="md" type={f.type || 'text'} value={value ?? ''} onChange={e => onChange(e.target.value)}
+      helperText={f.help} hideHelperText={!f.help} revealable={f.type === 'password'} state={f.disabled ? 'disabled' : 'default'} {...f.attrs} />
+  );
+}
+export const initValues = fields => Object.fromEntries(fields.filter(f => f.name).map(f => [f.name, f.value ?? (f.type === 'checkbox' ? false : '')]));
+export function useValues(fields) {
+  const [v, setV] = useState(() => initValues(fields));
+  const set = name => x => setV(o => ({ ...o, [name]: x }));
+  return [v, set, setV];
+}
+export function Fields({ fields, values, set, cols = 1 }) {
+  return (
+    <div className={cols === 2 ? 'grid2' : 'stackf'}>
+      {fields.map((f, i) => f.node ? <div key={i} className="full">{f.node}</div>
+        : <div key={f.name} className={f.type === 'checkbox' || f.type === 'textarea' || f.full ? 'full' : ''}><Field f={f} value={values[f.name]} onChange={set(f.name)} /></div>)}
+    </div>
+  );
+}
+export const trim = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
+
+/* ---------- dialog ---------- */
+// spec: { title, intro, fields, ok, submit(values) -> error string | undefined, extra(values), cancel }
+export function Dialog({ spec, onClose }) {
+  const [values, set] = useValues(spec.fields || []);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  const errId = useId();
+  useEffect(() => {
+    const last = document.activeElement;
+    const el = ref.current;
+    setTimeout(() => (el?.querySelector('input:not([type=checkbox]),textarea,button[aria-haspopup]') || el?.querySelector('button'))?.focus(), 30);
+    const onKey = e => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role=listbox][aria-hidden=false]')) onClose();
+      if (e.key === 'Tab' && el) { // keep focus inside the dialog
+        const f = [...el.querySelectorAll('button:not([disabled]),input:not([disabled]),textarea,[tabindex="0"]')].filter(x => x.offsetParent !== null);
+        if (!f.length) return;
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('modal-open');
+    return () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('modal-open'); last?.focus?.(); };
+  }, []);
+  const submit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr('');
+    const r = await spec.submit(trim(values), values);
+    setBusy(false);
+    if (typeof r === 'string') { setErr(r); return; }
+    onClose();
+  };
+  return (
+    <Modal ref={ref} size="small" aria-label={spec.title} className="dlg">
+      <form onSubmit={submit} className="dlg-form" noValidate>
+        <ModalHeader title={spec.title} showSubtitle={false} showArtwork={false} closeButtonPosition="inline" onClose={onClose} />
+        <ModalBody>
+          <div className="dlg-body">
+            {typeof spec.intro === 'function' ? spec.intro(values) : spec.intro}
+            {spec.fields?.length ? <Fields fields={spec.fields} values={values} set={set} /> : null}
+            {spec.extra?.(values)}
+            <p className="err" id={errId} role="alert">{err}</p>
+          </div>
+        </ModalBody>
+        <ModalFooter
+          primaryAction={<Btn kind="primary" type="submit" disabled={busy}>{spec.ok || 'Save'}</Btn>}
+          showSecondaryAction={spec.cancel !== false}
+          secondaryAction={<Btn kind="tertiary" onClick={onClose}>Cancel</Btn>}
+          showTertiaryAction={false}
+        />
+      </form>
+    </Modal>
+  );
+}

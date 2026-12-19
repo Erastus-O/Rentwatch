@@ -6,32 +6,13 @@
 <title>RentWatch</title>
 <meta name="description" content="RentWatch: one rent account that landlord and tenant both see, for small private landlords in England.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles.css">
-<script type="module" src="/app.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/build/app.css">
+<script type="module" src="/build/app.js"></script>
 </head>
 <body>
-<a class="skip" href="#app">Skip to content</a>
-<header>
-  <div class="brand">Rent<span>Watch</span></div>
-  <nav id="nav" aria-label="Main"></nav>
-  <div class="who" id="who"></div>
-</header>
-<main id="app" tabindex="-1"><p>Loading RentWatch…</p></main>
-<footer id="footer">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no bank connection, DWP integration or court submission; dates and references are self-reported.</footer>
-
-<dialog id="dlg" aria-labelledby="dlg-h">
-  <form id="dlg-form">
-    <h2 id="dlg-h"></h2>
-    <div id="dlg-body" style="margin-top:12px"></div>
-    <p class="note" id="dlg-err" role="alert" style="color:var(--red)"></p>
-    <div class="row">
-      <button class="pri" type="submit" id="dlg-ok">Save</button>
-      <button class="ghost" type="button" id="dlg-cancel">Cancel</button>
-    </div>
-  </form>
-</dialog>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="sr-only" id="live" role="status" aria-live="polite"></div>
+<div id="root"><p style="padding:24px;font-family:sans-serif">Loading RentWatch…</p></div>
+<noscript>RentWatch needs JavaScript turned on.</noscript>
 </body>
 </html>
