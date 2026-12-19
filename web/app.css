@@ -297,3 +297,6 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 /* settings */
 .set-form { display: flex; flex-direction: column; gap: var(--nok-space-2); }
 .set-form + .kv { margin-top: var(--nok-space-5); }
+.pfilter { display: flex; align-items: flex-end; gap: var(--nok-space-3); flex-wrap: wrap; margin-top: var(--nok-space-4); max-width: 520px; }
+.pfilter > :first-child { flex: 1 1 280px; }
+.pfilter .note-link { margin-bottom: 8px; }

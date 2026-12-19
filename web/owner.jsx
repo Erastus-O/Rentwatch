@@ -8,7 +8,7 @@ import {
 } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, useValues, trim } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
 
 /* ---------- shared dialogs ---------- */
 export function inviteDialog({ openDialog, S }, code, expires) {
@@ -87,8 +87,11 @@ function HomesTable({ list, label, multi, monthStatus, open }) {
 
 export function Portfolio() {
   const ctx = useApp();
-  const { S, org, blocked, act, refresh, go, setUI } = ctx;
+  const { S, ui, org, blocked, act, refresh, go, setUI } = ctx;
   const props = S.properties || [];
+  // Property filter: 'all' or one property's id. Falls back to all if that property is gone.
+  const pf = props.some(p => p.id === ui.pf) ? ui.pf : 'all';
+  const label = p => p.name || p.address;
   const all = S.tenancies.filter(t => t.status !== 'archived');
   const active = all.filter(t => t.status === 'active');
   const owed = active.reduce((a, t) => a + Math.max(0, bal(t)), 0);
@@ -96,7 +99,9 @@ export function Portfolio() {
   const monthStatus = Object.fromEntries(portfolioAnalytics(S.tenancies).rows.map(r => [r.id, r.status]));
   const homesOf = pid => all.filter(t => t.propertyId === pid).sort((a, b) => urgency(a) - urgency(b) || String(a.unit).localeCompare(String(b.unit), 'en', { numeric: true }));
   const unlinked = all.filter(t => !t.propertyId || !props.some(p => p.id === t.propertyId));
-  const sorted = props.slice().sort((a, b) => Math.min(...homesOf(a.id).map(urgency), 99) - Math.min(...homesOf(b.id).map(urgency), 99));
+  const sorted = props.filter(p => pf === 'all' || p.id === pf).sort((a, b) => Math.min(...homesOf(a.id).map(urgency), 99) - Math.min(...homesOf(b.id).map(urgency), 99));
+  const inView = pf === 'all' ? all : all.filter(t => t.propertyId === pf);
+  const viewOwed = inView.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
   const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', pid ? { propertyId: pid } : {}); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
   const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
   const full = blocked || active.length >= LIMIT;
@@ -110,13 +115,25 @@ export function Portfolio() {
           <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => addTenancy(null)} disabled={full}>Add tenancy</Btn>
         </Row>
       </div>
-      <Figs items={[
+      {props.length > 1 && (
+        <div className="pfilter" role="search" aria-label="Filter properties">
+          <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
+            value={pf} onChange={v => setUI({ pf: v })} />
+          {pf !== 'all' && <Btn kind="link" onClick={() => setUI({ pf: 'all' })}>Show all properties</Btn>}
+        </div>
+      )}
+      <Figs items={pf === 'all' ? [
         [props.length, 'Properties'],
         [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
         [gbp(owed), 'Rent outstanding across all homes', owed > 0],
         [all.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
+      ] : [
+        [inView.length, 'Homes in this property'],
+        [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
+        [gbp(viewOwed), 'Rent outstanding in this property', viewOwed > 0],
+        [inView.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
       ]} />
-      {invited.map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
+      {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
       {sorted.map(p => {
         const homes = homesOf(p.id), multi = multiUnit(p.kind);
         const due = homes.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
@@ -136,7 +153,7 @@ export function Portfolio() {
           </section>
         );
       })}
-      {unlinked.length > 0 && (
+      {pf === 'all' && unlinked.length > 0 && (
         <section className="panel prop">
           <div className="prop-head"><div><h2>Not linked to a property yet</h2><p className="note">Resume setup to choose the property.</p></div></div>
           <HomesTable list={unlinked} label="Tenancies without a property" multi monthStatus={monthStatus} open={open} />
