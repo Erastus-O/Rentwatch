@@ -84,6 +84,29 @@ export async function seed({ db, repo, billing }) {
       inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')] });
     finish(T3, t => { t.entries.filter(e => e.type === 'charge').forEach(c => pay(t, c, 0)); t.rec.state = 'none'; });
 
+    // 3b. A second flat in the same building as Flat 4. Pays in RentWatch; paid up.
+    const s5 = addMonths(t0, -11);
+    const T5 = make({ address: 'Flat 2, 88 Kirkstall Road, Leeds', postcode: 'LS3 1HS', tenant: { name: 'Leah Brooks', email: 'leah.b@example.com', phone: '07700 900321', channel: 'email' },
+      start: s5, firstDue: s5, dueDay: Number(s5.slice(8)), shortMonth: 'last', rent: 99000, ref: 'KR88-BROOKS', deposit: 114200, lastRecon: ts - 5 * 36e5,
+      evidence: full(i => addDays(t0, 150 + i * 60)), inventories: [checkin(s5, 'INV-KR88-0207', 'agreed')] });
+    finish(T5, t => {
+      const ch = t.entries.filter(e => e.type === 'charge');
+      ch.forEach((c, i) => {
+        const online = i >= ch.length - 3, pid = 'pay_' + uid();
+        const e = repo.addEntry(t, { type: 'receipt', p: -c.p, d: c.d, ref: t.ref, src: online ? 'Paid in RentWatch (pay by bank)' : 'Owner-confirmed bank statement', sourceEvent: online ? 'pay:' + pid : 'seed:' + uid() }, online ? 'RentWatch' : 'Sam Patel');
+        if (online) db.run(`INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, entry_id, created_at, updated_at) VALUES (?,?,?,NULL,?, 'bank', 'succeeded', 'demo', ?, ?, ?)`,
+          pid, orgId, t.id, c.p, e.id, Date.parse(c.d + 'T08:30:00Z'), Date.parse(c.d + 'T08:30:05Z'));
+      });
+      t.rec.state = 'none';
+    });
+
+    // Landlord settings: a demo payout account is connected, so tenants can pay in RentWatch.
+    db.run('INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?)', orgId, JSON.stringify({
+      profile: { phone: '0113 496 0123' },
+      business: { noticeAddress: '14 Park Row, Leeds LS1 5HD (fictional)', companyNumber: '', prsRegistration: '', redressScheme: '', icoNumber: 'ZB123456' },
+      payments: { payout: { holder: 'Patel Homes Ltd', last4: '4321', sortEnd: '12', provider: 'demo', connectedAt: ts - 40 * 864e5 }, methods: { bank: true, card: true }, reminders: { enabled: true, days: 3 }, receipts: true },
+    }), ts);
+
     // 4. Setup paused at the Rent step.
     const T4 = repo.create({ ...newTenancyDoc({ orgId, actorName: 'Sam Patel' }), status: 'draft', setupStep: 3, address: '21 Otley Road, Leeds', postcode: 'LS6 2AA', authority: 'Leeds City Council', licensing: 'selective',
       scope: { eng: true, type: true, single: true, monthly: true, auth: true },

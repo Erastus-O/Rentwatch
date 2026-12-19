@@ -2,6 +2,7 @@
 // A listing belongs to a landlord's organisation, not to a tenancy, so it lives in its own table.
 import { now, T0, pence, isISODate, gbp, listingProblems, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS } from '../shared/domain.js';
 import { uid, bad, notFound, conflict, HttpError } from './repo.js';
+import { notifyOwner } from './settings.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const PHOTO_MAX = 1_000_000; // characters of data URL, about 750 KB of image
@@ -134,8 +135,7 @@ export function makeMarket(db, { outbox } = {}) {
     const id = uid();
     db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?, 'new', ?)`,
       id, listingId, l.org_id, user.id, kind, user.name, user.email, str(body.phone, 30), message, preferred, now());
-    const owner = db.get('SELECT u.email FROM orgs o JOIN users u ON u.id = o.owner_id WHERE o.id = ?', l.org_id);
-    if (owner && outbox) outbox.enqueue({ orgId: l.org_id, kind: 'enquiry', channel: 'email', recipient: owner.email, subject: 'New enquiry about ' + JSON.parse(l.doc).title, body: 'Open RentWatch to read and reply.', dedupe: 'enquiry:' + id });
+    notifyOwner(db, outbox, l.org_id, 'enquiry', { subject: 'New enquiry about ' + JSON.parse(l.doc).title, body: 'Open RentWatch to read and reply.', dedupe: 'enquiry:' + id });
     return { id };
   }
 

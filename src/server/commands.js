@@ -5,10 +5,12 @@ import {
   EVID, EVID_KEYS, HOLD_TYPES, holdLabel, LIMIT, INVITE_HOURS,
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
-  canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, invLabel, currentInventory,
+  canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, invLabel, currentInventory, homeAddress, multiUnit,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
+import { cleanProperty } from './properties.js';
+import { notifyOwner } from './settings.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const need = (v, msg, max) => { const s = str(v, max); if (!s) throw bad(msg); return s; };
@@ -23,9 +25,9 @@ const money = (v, msg, { min = 1, optional = false } = {}) => {
 const oneOf = (v, list, msg) => { if (!list.includes(v)) throw bad(msg); return v; };
 const requireActive = t => { if (t.status !== 'active') throw bad('This tenancy is not active.'); };
 
-export function newTenancyDoc({ orgId, actorName }) {
+export function newTenancyDoc({ orgId, actorName, propertyId = null }) {
   return {
-    id: uid(), orgId, status: 'draft', rev: 1, setupStep: 0, scope: {}, address: '', postcode: '', authority: '', licensing: 'none',
+    id: uid(), orgId, propertyId, unit: '', status: 'draft', rev: 1, setupStep: 0, scope: {}, address: '', postcode: '', authority: '', licensing: 'none',
     tenant: { name: '', email: '', phone: '', channel: 'email', format: 'standard', safe: '' },
     start: T0(), firstDue: '', dueDay: 0, shortMonth: 'last', rent: 0, ref: '', deposit: 0, opening: null, lastRecon: null,
     evidence: {}, rec: { state: 'none', msgs: [], allowRepeat: false }, uc: { relevant: false },
@@ -64,11 +66,30 @@ export function setupStep(t, body, ctx) {
     }
   }
   if (s === 1) {
-    const address = need(d.address, 'Enter the address and postcode.', 200), postcode = need(d.postcode, 'Enter the address and postcode.', 12).toUpperCase();
+    // Either one of the landlord's properties, or a new one created here.
+    let p;
+    if (d.propertyId && d.propertyId !== 'new') {
+      const r = ctx.db.get('SELECT * FROM properties WHERE id = ? AND org_id = ?', str(d.propertyId, 40), t.orgId);
+      if (!r) throw bad('Choose one of your properties.');
+      p = { ...JSON.parse(r.doc), id: r.id };
+    } else {
+      const doc = cleanProperty(d);
+      const clash = ctx.db.all('SELECT id, doc FROM properties WHERE org_id = ?', t.orgId).map(r => ({ id: r.id, ...JSON.parse(r.doc) }))
+        .find(x => normPC(x.postcode) === normPC(doc.postcode) && x.address.toLowerCase() === doc.address.toLowerCase());
+      if (clash) p = clash;
+      else {
+        const id = uid();
+        ctx.db.run('INSERT INTO properties (id, org_id, doc, created_at, updated_at) VALUES (?,?,?,?,?)', id, t.orgId, JSON.stringify(doc), now(), now());
+        p = { ...doc, id };
+        ctx.audit(`Property added: ${doc.address}, ${doc.postcode}.`);
+      }
+    }
+    const unit = str(d.unit, 60);
+    if (multiUnit(p.kind) && !unit) throw bad('Enter the flat or room within the property, for example "Flat 2".');
     const dup = ctx.db.all(`SELECT doc FROM tenancies WHERE org_id = ? AND status = 'active' AND id <> ?`, t.orgId, t.id)
-      .map(r => JSON.parse(r.doc)).some(x => normPC(x.postcode) === normPC(postcode) && x.address.toLowerCase() === address.toLowerCase());
-    if (dup) throw bad('There is already an active tenancy at this address.');
-    Object.assign(t, { address, postcode, authority: str(d.authority, 120), licensing: oneOf(d.licensing || 'none', ['none', 'selective', 'additional', 'mandatory'], 'Choose a licensing option.') });
+      .map(r => JSON.parse(r.doc)).some(x => x.propertyId === p.id && String(x.unit || '').toLowerCase() === unit.toLowerCase());
+    if (dup) throw bad(unit ? `There is already an active tenancy for ${unit} at this property.` : 'There is already an active tenancy at this property.');
+    Object.assign(t, { propertyId: p.id, unit, address: homeAddress(unit, p.address), postcode: p.postcode, authority: p.authority, licensing: p.licensing });
   }
   if (s === 2) {
     const name = need(d.name, 'Enter the tenant name and start date.', 120), start = date(d.start, 'Enter the tenant name and start date.');
@@ -566,6 +587,7 @@ export function tenantInventoryAttendance(t, body, ctx) {
   const note = answer === 'change' ? need(body.note, 'Say which days or times would suit you.', 300) : '';
   i.attendance = { answer, note, t: now() };
   ctx.audit(answer === 'confirmed' ? `Tenant confirmed the ${invLabel(i.type).toLowerCase()} on ${whenText(i)}.` : `Tenant asked to move the ${invLabel(i.type).toLowerCase()}: ${note}`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Inventory: ${t.tenant.name} ${answer === 'confirmed' ? 'confirmed' : 'asked to move'} the appointment`, body: 'Open RentWatch to see the details.', dedupe: `invatt:${i.id}:${i.attendance.t}` });
 }
 
 export function tenantInventoryResponse(t, body, ctx) {
@@ -577,4 +599,5 @@ export function tenantInventoryResponse(t, body, ctx) {
   if (answer === 'comments' && text.length < 10) throw bad('Explain what you disagree with or want noted.');
   i.tenantResponse = { answer, text, t: now() };
   ctx.audit(answer === 'agreed' ? `Tenant agreed with the ${invLabel(i.type).toLowerCase()} report.` : `Tenant commented on the ${invLabel(i.type).toLowerCase()} report: ${text}`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Inventory report: ${t.tenant.name} ${answer === 'agreed' ? 'agreed' : 'added comments'}`, body: 'Open RentWatch to see the response.', dedupe: `invresp:${i.id}` });
 }

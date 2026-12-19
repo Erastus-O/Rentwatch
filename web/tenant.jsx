@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel } from '../src/shared/domain.js';
-import { api, tPath } from './core.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment } from '../src/shared/domain.js';
+import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
@@ -10,7 +10,7 @@ const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']
 const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['easy read', 'Easy read'], ['translated', 'Translated']];
 
 export function TenantHome({ t, preview = false }) {
-  const { run, openDialog, toast } = useApp();
+  const { run, openDialog, toast, refresh } = useApp();
   const b = bal(t), rows = ledgerRows(t), ended = t.status === 'returned' || t.status === 'archived';
   const shared = (t.audit || []).slice().reverse();
 
@@ -23,6 +23,45 @@ export function TenantHome({ t, preview = false }) {
     ],
     submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), 'Thanks. Your landlord will check, and reminders are paused.'),
   });
+  // Paying in RentWatch: choose the amount and method, then the provider's checkout (simulated in the demo).
+  const pay = t.pay || { enabled: false, methods: [] };
+  const payRent = () => {
+    const suggest = suggestedPayment(t);
+    openDialog({
+      title: 'Pay rent', ok: 'Continue to payment',
+      intro: <>
+        <p>Your payment goes straight to {t.orgName} through a regulated payment provider. There is no fee for you.</p>
+        {suggest > 0 && <Note>{b > 0 ? `Our statement shows ${gbp(b)} outstanding.` : `Your next rent of ${gbp(t.rent)} is due ${fD(nextDue(t))}.`}</Note>}
+      </>,
+      fields: [
+        { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: suggest ? (suggest / 100).toFixed(2) : '', attrs: { min: 1, step: '0.01', max: (maxPayment(t) / 100).toFixed(2) } },
+        { name: 'method', label: 'How you want to pay', type: 'select', value: pay.methods[0], options: PAY_METHODS.filter(([k]) => pay.methods.includes(k)) },
+      ],
+      submit: async v => {
+        try {
+          const r = await api('POST', tPath(t, '/payments'), v, { 'Idempotency-Key': newKey() });
+          setTimeout(() => checkout(r.payment), 0);
+        } catch (e) { return e.message; }
+      },
+    });
+  };
+  const checkout = p => {
+    let done = false;
+    openDialog({
+      title: 'Secure checkout', ok: `Pay ${gbp(p.amount)}`,
+      intro: <>
+        <div className="checkout"><span>{payLabel(p.method)}</span><b>{gbp(p.amount)}</b><span>to {t.orgName}</span></div>
+        <Note>Demo: in the live service this step is the payment provider's own secure page. RentWatch never sees your bank or card details.</Note>
+      </>,
+      fields: [{ name: 'outcome', label: 'Demo: what should happen', type: 'select', value: 'succeeded', options: [['succeeded', 'The payment goes through'], ['failed', 'The bank declines it']] }],
+      onDismiss: () => { if (!done) api('POST', `/api/payments/${p.id}/cancel`).catch(() => {}).finally(refresh); },
+      submit: async v => {
+        const err = await run(() => api('POST', `/api/payments/${p.id}/demo-complete`, { outcome: v.outcome }), r => r.status === 'succeeded' ? `Payment of ${gbp(p.amount)} received. Thank you.` : 'The payment did not go through. Nothing was taken.');
+        if (!err) done = true;
+        return err;
+      },
+    });
+  };
   const dispute = () => openDialog({
     title: 'Something looks wrong', ok: 'Send',
     fields: [{ name: 'text', label: 'What looks wrong?', type: 'textarea', required: true }],
@@ -61,7 +100,8 @@ export function TenantHome({ t, preview = false }) {
       ]} />
       {!ended && (
         <Row>
-          <Btn kind="primary" size="md" icon="Check" iconPosition="left" onClick={paid} disabled={preview}>I've paid</Btn>
+          {pay.enabled && <Btn kind="primary" size="md" icon="CreditCard" iconPosition="left" onClick={payRent} disabled={preview}>Pay rent</Btn>}
+          <Btn kind={pay.enabled ? 'secondary' : 'primary'} size="md" icon="Check" iconPosition="left" onClick={paid} disabled={preview}>{pay.enabled ? 'I paid another way' : "I've paid"}</Btn>
           <Btn size="md" onClick={dispute} disabled={preview}>Something looks wrong</Btn>
           <Btn size="md" icon="HelpCircle" iconPosition="left" onClick={help} disabled={preview}>Ask for help</Btn>
         </Row>
@@ -75,6 +115,10 @@ export function TenantHome({ t, preview = false }) {
           ]} />
         {rows.length > 24 && <Note>Showing the latest 24 entries. Download the statement for the full history.</Note>}
       </Panel>
+      {(t.payments || []).length > 0 && <Panel title="Your payments in RentWatch">
+        <DataTable label="Your payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
+          rows={t.payments.slice(0, 12).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} />
+      </Panel>}
       {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit."><TenantInventory t={t} preview={preview} /></Panel>}
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">

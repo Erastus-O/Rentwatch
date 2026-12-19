@@ -4,16 +4,16 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet,
+  nextAction, agreementText, ucWorksheet, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft, KeyVals } from './ui.jsx';
 import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
 
-const TABS = [['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['activity', 'Activity']];
+const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['activity', 'Activity']];
 
 export function Tenancy() {
   const ctx = useApp();
@@ -29,16 +29,17 @@ export function Tenancy() {
       <TenantHome t={pv} preview />
     </>;
   }
-  const tab = ui.tab || 'account', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
+  const tab = ui.tab || 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
+  const prop = (S.properties || []).find(p => p.id === t.propertyId);
   const iv = t.inviteStatus || { state: 'none' };
   const invLabel = { joined: 'has joined', invited: 'invited', expired: 'invite expired', none: 'not invited' }[iv.state];
   const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });
-  const Body = { account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, activity: Activity }[tab];
+  const Body = { details: TenancyDetails, account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, activity: Activity }[tab];
   return (
     <>
       <div className="top">
         <div>
-          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('portfolio')}>Portfolio</Btn>
+          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('portfolio')}>{prop ? `Portfolio · ${prop.name || prop.address}` : 'Portfolio'}</Btn>
           <h1>{t.address}</h1>
           <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month, due day {t.dueDay} · ref {t.ref} · {t.status} · tenant {invLabel}</p>
         </div>
@@ -61,6 +62,83 @@ export function Tenancy() {
         </TabGroup>
       </div>
       <div role="tabpanel" aria-label={TABS[tabIndex]?.[1]}><Body t={t} /></div>
+    </>
+  );
+}
+
+/* ---------- details: everything about this tenancy in one place ---------- */
+const SHORT = { last: 'last day of shorter months', next: '1st of the following month' };
+function TenancyDetails({ t }) {
+  const { S, setUI } = useApp();
+  const p = (S.properties || []).find(x => x.id === t.propertyId);
+  const b = bal(t), iv = t.inviteStatus || { state: 'none' };
+  const ci = currentInventory(t, 'checkin'), co = currentInventory(t, 'checkout');
+  const invText = i => !i ? 'Not booked' : i.status === 'booked' ? `Booked for ${fD(i.date)} at ${i.time}` : `Completed ${fD(i.completed)}${i.tenantResponse ? (i.tenantResponse.answer === 'agreed' ? ', tenant agreed' : ', tenant commented') : ', awaiting tenant'}`;
+  const paid = (t.payments || []).filter(x => x.status === 'succeeded');
+  const bad = evBad(t);
+  return (
+    <>
+      <div className="grid2 details-grid">
+        <Panel title="Home">
+          <KeyVals label="Home" items={[
+            ['Property', p ? (p.name ? `${p.name}, ${p.address}` : p.address) : 'Not linked'],
+            ['Flat or room', t.unit || 'Whole house'],
+            ['Full address', `${t.address}, ${t.postcode}`],
+            ['Type of property', p ? kindLabel(p.kind) : '—'],
+            ['Local council', t.authority || 'Not set'],
+            ['Licensing', t.licensing === 'none' ? 'None' : t.licensing],
+          ]} />
+        </Panel>
+        <Panel title="Tenant">
+          <KeyVals label="Tenant" items={[
+            ['Name', t.tenant.name],
+            ['Email', t.tenant.email || 'Not given'],
+            ['Phone', t.tenant.phone || 'Not given'],
+            ['Contact by', t.tenant.channel === 'text' ? 'Text message' : t.tenant.channel === 'post' ? 'Post' : 'Email'],
+            ['Format', t.tenant.format || 'standard'],
+            ['Contact restrictions', t.tenant.safe || 'None recorded'],
+            ['RentWatch account', { joined: 'Joined', invited: 'Invited', expired: 'Invitation expired', none: 'Not invited' }[iv.state]],
+          ]} />
+        </Panel>
+        <Panel title="Agreement">
+          <KeyVals label="Agreement" items={[
+            ['Start date', fD(t.start)],
+            ['Monthly rent', gbp(t.rent)],
+            ['Rent due', `Day ${t.dueDay} of each month${t.dueDay > 28 ? ` (${SHORT[t.shortMonth]})` : ''}`],
+            ['First rent due', fD(t.firstDue)],
+            ['Next rent due', fD(nextDue(t))],
+            ['Payment reference', t.ref],
+            ['Deposit', t.deposit ? gbp(t.deposit) : 'None'],
+            ['Opening arrears', t.opening ? `${gbp(t.opening.amt)} (${t.opening.prov})` : 'None'],
+          ]} />
+        </Panel>
+        <Panel title="Money">
+          <KeyVals label="Money" items={[
+            [b < 0 ? 'Credit' : 'Balance owed', <span className={b > 0 ? 'owed' : ''}>{gbp(Math.abs(b))}</span>],
+            ['Months of rent owed', (Math.max(0, b) / t.rent).toFixed(1)],
+            ['Received to date', gbp(received(t))],
+            ['Recovery stage', RECS[t.rec.state] || t.rec.state],
+            ['Paid in RentWatch', paid.length ? `${paid.length} payment${paid.length > 1 ? 's' : ''}, last ${fT(paid[0].t)}` : 'None yet'],
+            ['Universal Credit', t.uc?.relevant ? 'Relevant' + (t.uc.decision && t.uc.decision !== 'none' ? `, direct payment ${t.uc.decision}` : '') : 'Not relevant'],
+          ]} />
+          <Btn kind="link" onClick={() => setUI({ tab: 'account' })}>Open the rent account</Btn>
+        </Panel>
+        <Panel title="Compliance and inventory">
+          <KeyVals label="Compliance and inventory" items={[
+            ['Evidence', bad.length ? `${bad.length} item${bad.length > 1 ? 's' : ''} overdue or missing` : 'All current'],
+            ['Check-in inventory', invText(ci)],
+            ['Check-out inventory', invText(co)],
+            ['Legal reviewer', t.legal.reviewer ? `${t.legal.reviewer.name}, ${t.legal.reviewer.role}` : 'None assigned'],
+            ['Possession', legalStage(t)],
+          ]} />
+          <Btn kind="link" onClick={() => setUI({ tab: 'evidence' })}>Open evidence</Btn>
+        </Panel>
+        <Panel title="Payments in RentWatch">
+          <DataTable label="Payments in RentWatch" empty="No online payments yet."
+            cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
+            rows={(t.payments || []).slice(0, 8).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} />
+        </Panel>
+      </div>
     </>
   );
 }

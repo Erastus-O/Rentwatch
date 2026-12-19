@@ -6,7 +6,7 @@ import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
 import { Btn, Banner, Dialog } from './ui.jsx';
 import { Access } from './access.jsx';
-import { Portfolio, Setup, Evidence, Billing, Guide } from './owner.jsx';
+import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
 import { TenantHome } from './tenant.jsx';
@@ -14,6 +14,7 @@ import { SideNav, NavDrawer, PAGES, TENANT_PAGES } from './nav.jsx';
 import { Marketplace } from './market.jsx';
 import { Inventories } from './inventory.jsx';
 import { TenantHomes } from './homes.jsx';
+import { Settings } from './settings.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -81,6 +82,7 @@ export function App() {
       try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
       // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
       await refresh();
@@ -113,7 +115,7 @@ export function App() {
   else if (!S) body = <Access />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Billing, guide: Guide }[ui.view] || Portfolio;
+    const View = { portfolio: Portfolio, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;
@@ -128,7 +130,7 @@ export function App() {
           <TopBar className={'topbar' + (signedIn ? ' mobile-only' : '')} showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
             showSearch={false} logo="Home" productName="RentWatch" showLeading={false} showActions={false} />
           <main id="main" ref={mainRef} tabIndex={-1}>{body}</main>
-          <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no bank connection, DWP integration or court submission; dates and references are self-reported.</footer>
+          <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no DWP integration or court submission. Rent paid in RentWatch is recorded automatically; other payments, dates and references are self-reported.</footer>
         </div>
       </div>
       {signedIn && <NavDrawer open={drawer} onOpenChange={setDrawer} />}
@@ -154,8 +156,8 @@ function OwnerBanners() {
   return (
     <>
       {!me.verified && <Banner tone="wait">Verify your email to invite tenants. <Btn kind="link" onClick={resend}>Resend link</Btn></Banner>}
-      {b.state === 'trial' && b.trialEnds >= T0() && <Banner tone="info">Free trial: {dayDiff(T0(), b.trialEnds)} days left. <Btn kind="link" onClick={() => go('billing')}>Choose a plan</Btn></Banner>}
-      {b.state === 'past_due' && <Banner>Your last payment failed. Grace period ends {fD(b.graceEnds)}. <Btn kind="link" onClick={() => go('billing')}>Update payment</Btn></Banner>}
+      {b.state === 'trial' && b.trialEnds >= T0() && <Banner tone="info">Free trial: {dayDiff(T0(), b.trialEnds)} days left. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Choose a plan</Btn></Banner>}
+      {b.state === 'past_due' && <Banner>Your last payment failed. Grace period ends {fD(b.graceEnds)}. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Update payment</Btn></Banner>}
       {blocked && <Banner>Subscription inactive. New tenancies and invitations are paused. Safety actions, plan responses and export still work.</Banner>}
     </>
   );

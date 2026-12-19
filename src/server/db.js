@@ -110,6 +110,32 @@ CREATE TABLE IF NOT EXISTS invoices (
 CREATE TABLE IF NOT EXISTS billing_events (
   id TEXT PRIMARY KEY, org_id TEXT, type TEXT NOT NULL, created INTEGER NOT NULL, received_at INTEGER NOT NULL, outcome TEXT
 );
+CREATE TABLE IF NOT EXISTS properties (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id),
+  doc TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS properties_org ON properties(org_id);
+CREATE TABLE IF NOT EXISTS org_settings (
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id),
+  doc TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  user_id TEXT REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL CHECK (method IN ('bank','card')),
+  status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled')),
+  provider TEXT NOT NULL, provider_ref TEXT, failure TEXT, entry_id TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
+CREATE TABLE IF NOT EXISTS payment_events (
+  id TEXT PRIMARY KEY, payment_id TEXT, received_at INTEGER NOT NULL, outcome TEXT
+);
 CREATE TABLE IF NOT EXISTS listings (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL REFERENCES orgs(id),
@@ -169,6 +195,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

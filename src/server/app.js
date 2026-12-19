@@ -7,10 +7,13 @@ import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
 import { makeMarket } from './market.js';
+import { makeProperties } from './properties.js';
+import { makeSettings, notifyOwner } from './settings.js';
+import { makePayments } from './payments.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
-import { now, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows } from '../shared/domain.js';
+import { now, T0, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -23,6 +26,7 @@ const STATIC = {
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
 };
+const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook'];
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -35,14 +39,19 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', secureCookies = false, dispatchDelayMs = 30e3, log = () => {} } = {}) {
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {} } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
   const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });
   const billing = makeBilling(db, { secret: webhookSecret });
   const market = makeMarket(db, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market };
+  const properties = makeProperties(db, repo);
+  const settings = makeSettings(db, { demo });
+  const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings });
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments };
+  properties.migrate();
+  repo.hooks.onShortfall = (t, amount) => notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. Open RentWatch to check before contacting the tenant.`, dedupe: `shortfall:${t.id}:${T0()}` });
 
   /* ---------- views ---------- */
   function inviteStatus(t) {
@@ -51,16 +60,17 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!r) return { state: 'none' };
     return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
   }
-  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t) });
+  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id) });
   // Tenants never receive internal notes, contact restrictions, hold reasons, legal drafts or the internal audit.
   const tenantView = t => ({
-    id: t.id, address: t.address, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
+    id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
     shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
     tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
+    payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
@@ -108,6 +118,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
       serverNow: now(), demo, user: publicUser(user),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: LIMIT },
       tenancies: ids.map(id => ownerView(repo.load(id))),
+      properties: properties.list(user.org_id),
+      settings: settings.get(user.org_id),
       listings: market.forOwner(user),
     };
   });
@@ -233,13 +245,14 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   }, { auth: false });
 
   // Tenancies (owner)
-  route('POST', '/api/tenancies', ({ user }) => {
+  route('POST', '/api/tenancies', ({ user, body }) => {
     ownerOnly(user);
     if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New tenancies are paused.');
     const active = db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, user.org_id).n;
     if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
     const t = db.tx(() => {
-      const created = repo.create(C.newTenancyDoc({ orgId: user.org_id, actorName: user.name }));
+      const pid = body?.propertyId && properties.get(user.org_id, String(body.propertyId)) ? String(body.propertyId) : null;
+      const created = repo.create(C.newTenancyDoc({ orgId: user.org_id, actorName: user.name, propertyId: pid }));
       repo.audit({ orgId: user.org_id, tid: created.id, actor: user.name, text: 'Setup started.' });
       return created;
     });
@@ -294,6 +307,39 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
 
+  // Properties
+  route('POST', '/api/properties', ({ user, body }) => ({ ok: true, ...properties.create(user, body) }));
+  route('PUT', '/api/properties/:id', ({ user, params, body }) => properties.update(user, params.id, body));
+
+  // Rent payments
+  route('POST', '/api/tenancies/:id/payments', ({ user, params, body }) => ({ ok: true, payment: payments.create(user, params.id, body) }), { idempotent: true });
+  route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
+  route('POST', '/api/payments/:id/demo-complete', ({ user, params, body }) => ({ ok: true, ...payments.demoComplete(user, params.id, body.outcome) }));
+  route('POST', '/api/payments/webhook', ({ rawBody, req }) => ({ ok: true, ...payments.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });
+
+  // Landlord settings
+  route('PUT', '/api/settings/profile', ({ user, body }) => { ownerOnly(user); settings.updateProfile(user, body); return { ok: true }; });
+  route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); return { ok: true }; });
+  route('PUT', '/api/settings/payments', ({ user, body }) => { ownerOnly(user); settings.updatePayments(user, body); return { ok: true }; });
+  route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
+  route('POST', '/api/settings/payments/disconnect', ({ user }) => { ownerOnly(user); settings.disconnectPayout(user); return { ok: true }; });
+  route('PUT', '/api/settings/notifications', ({ user, body }) => { ownerOnly(user); settings.updateNotifications(user, body); return { ok: true }; });
+  // Changing the password signs out every other device; this one gets a fresh session.
+  route('POST', '/api/account/password', async ({ user, body, res }) => {
+    const u = db.get('SELECT pw_hash FROM users WHERE id = ?', user.id);
+    auth.checkRate('pw:' + user.id);
+    if (!(await verifyPassword(String(body.current || ''), u.pw_hash))) { auth.recordFail('pw:' + user.id); throw bad('Your current password is incorrect.'); }
+    const pw = String(body.password || '');
+    if (pw.length < 10) throw bad('Use at least 10 characters.');
+    checkConfirm(body, pw);
+    if (pw === String(body.current)) throw bad('Choose a password different from your current one.');
+    const hash = await hashPassword(pw);
+    db.run('UPDATE users SET pw_hash = ? WHERE id = ?', hash, user.id);
+    auth.endAllSessions(user.id);
+    setCookie(res, auth.createSession(user.id));
+    return { ok: true };
+  });
+
   // Inventories
   route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));
   route('PUT', '/api/tenancies/:id/inventories/:iid', ({ user, params, body }) => tcmd(C.rescheduleInventory)({ user, params, body: { ...body, invId: params.iid } }));
@@ -323,6 +369,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!demo) throw notFound();
     db.tx(() => wipe(db));
     await seed(deps);
+    properties.migrate();
     clearCookie(res);
     return { ok: true };
   }, { auth: false });
@@ -351,9 +398,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(url.pathname.match(r.re)[i + 1])]));
       const rawBody = req.method === 'GET' ? '' : await readBody(req, r.bodyLimit);
       // Cross-site request guard: browsers cannot add this header to a cross-origin request without CORS approval.
-      if (req.method !== 'GET' && url.pathname !== '/api/billing/webhook' && req.headers['x-rentwatch'] !== '1') throw new HttpError(403, 'Missing request header.');
+      if (req.method !== 'GET' && !WEBHOOKS.includes(url.pathname) && req.headers['x-rentwatch'] !== '1') throw new HttpError(403, 'Missing request header.');
       let body = {};
-      if (rawBody && url.pathname !== '/api/billing/webhook') { try { body = JSON.parse(rawBody); } catch { throw bad('Invalid JSON.'); } }
+      if (rawBody && !WEBHOOKS.includes(url.pathname)) { try { body = JSON.parse(rawBody); } catch { throw bad('Invalid JSON.'); } }
       const user = auth.userForSession(cookies(req).rw_session);
       if (r.auth && !user) throw new HttpError(401, 'Please sign in.');
       const ip = req.socket.remoteAddress || '';
@@ -394,7 +441,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   }
 
   const server = createServer((req, res) => { handle(req, res).catch(e => { log('error', e); if (!res.headersSent) send(res, 500, { error: 'Server error.' }); }); });
-  return { server, deps, seed: () => seed(deps), close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
+  return { server, deps, seed: async () => { await seed(deps); properties.migrate(); }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
 }
 
 function publicUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, verified: !!u.verified, tenancyId: u.tenancy_id || null }; }

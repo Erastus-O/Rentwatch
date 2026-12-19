@@ -154,8 +154,9 @@ export function Fields({ fields, values, set, cols = 1 }) {
 export const trim = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
 
 /* ---------- dialog ---------- */
-// spec: { title, intro, fields, ok, submit(values) -> error string | undefined, extra(values), cancel }
-export function Dialog({ spec, onClose }) {
+// spec: { title, intro, fields, ok, submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
+export function Dialog({ spec, onClose: close }) {
+  const onClose = () => { spec.onDismiss?.(); close(); };
   const [values, set] = useValues(spec.fields || []);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -185,7 +186,7 @@ export function Dialog({ spec, onClose }) {
     const r = await spec.submit(trim(values), values);
     setBusy(false);
     if (typeof r === 'string') { setErr(r); return; }
-    onClose();
+    close();
   };
   return (
     <Modal ref={ref} size="small" aria-label={spec.title} className="dlg">

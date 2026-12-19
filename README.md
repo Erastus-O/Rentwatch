@@ -37,6 +37,7 @@ npm test
 | `DB_FILE` | `data/rentwatch.db` | SQLite file |
 | `DEMO_MODE` | `true` | Seeds data, shows demo codes and links, and enables the simulated billing and reset endpoints. Set it to `false` for anything but a demo |
 | `WEBHOOK_SECRET` | dev value | HMAC secret for billing webhooks. Required when `DEMO_MODE=false` |
+| `PAYMENTS_WEBHOOK_SECRET` | dev value | HMAC secret for rent payment events from the payment provider. Required when `DEMO_MODE=false` |
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
 
@@ -63,6 +64,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   App.jsx          shell, dialogs, toasts, polling
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
   inventory.jsx    landlord inventories: book check-in and check-out, record reports
+  settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
   homes.jsx        tenant home search, viewing requests and enquiries
   listing.jsx      listing card, photo and key facts shared by both sides
   analytics.jsx    landlord analytics: who paid, who hasn't, amount owed, recovery, legal readiness, risk
@@ -80,6 +82,9 @@ src/server/
   app.js           HTTP routes, role-scoped views, access checks, idempotency
   commands.js      every state transition, validated on the server (including inventory bookings)
   market.js        listings and enquiries: drafts, advert rules before going live, photos, replies
+  properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
+  payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
+  settings.js      landlord settings and owner notifications
   repo.js          tenancy aggregate, append-only ledger, charge posting, audit
   auth.js          scrypt passwords, sessions, hashed single-use tokens, MFA, rate limits
   outbox.js        durable message queue with a recheck right before dispatch
@@ -101,7 +106,7 @@ How the spec's rules are enforced:
 
 ## What is simulated
 
-There is no real email or SMS, no bank feed, no payment provider, no DWP integration and no court submission. The outbox marks messages as delivered, and in demo mode verification links, reset links, invite codes and MFA codes appear on screen. Billing events are generated locally and then go through the same signature and deduplication path as a real webhook. Everything legal is a working note, never an official document.
+There is no real email or SMS, no bank feed, no payment provider, no DWP integration and no court submission. The outbox marks messages as delivered, and in demo mode verification links, reset links, invite codes and MFA codes appear on screen. Billing events are generated locally and then go through the same signature and deduplication path as a real webhook. Rent payments in demo mode use a simulated checkout and a simulated payout account; a real payment provider must be connected (landlord onboarding on the provider's page, then signed events to `/api/payments/webhook`) before tenants can pay outside the demo, and the server refuses online payments until then. Everything legal is a working note, never an official document.
 
 ## Before a live release
 

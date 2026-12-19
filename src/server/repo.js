@@ -15,6 +15,7 @@ export const conflict = (m, extra) => new HttpError(409, m, extra);
 const CORE = ['id', 'orgId', 'status', 'rev', 'entries', 'holds', 'plans', 'orgName', 'landlordName'];
 
 export function makeRepo(db) {
+  const hooks = {}; // set by the app, e.g. onShortfall(t, amount) to email the landlord
   const rowToEntry = r => ({ id: r.id, type: r.type, p: r.pence, d: r.effective_date, period: r.period || undefined, ref: r.ref || '', src: r.source || '', rev: r.reverses || undefined, note: r.note || undefined, sourceEvent: r.source_event || undefined });
   const rowToHold = r => ({ id: r.id, type: r.type, reason: r.reason, opened: r.opened_at, by: r.opened_by, cleared: r.cleared ? JSON.parse(r.cleared) : null });
   const rowToPlan = r => ({ id: r.id, v: r.version, by: r.originator, extra: r.extra, first: r.first_date, review: r.review_date, status: r.status, t: r.created_at, baseline: r.baseline ?? undefined, acceptedAt: r.accepted_at || undefined, acceptedBy: r.accepted_by || undefined });
@@ -89,6 +90,7 @@ export function makeRepo(db) {
     if (b > 0 && (t.rec.state === 'none' || t.rec.state === 'cleared') && o && o < T0()) {
       t.rec.state = 'unmatched'; t.rec.allowRepeat = false; changed = true;
       audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: `Shortfall of ${gbp(b)} detected after the due cut-off. Owner alerted. Nothing sent to the tenant.`, rev: t.rev });
+      hooks.onShortfall?.(t, b);
     }
     if (b <= 0 && !['none', 'cleared'].includes(t.rec.state)) {
       t.rec.state = 'cleared'; changed = true;
@@ -119,7 +121,7 @@ export function makeRepo(db) {
     for (const id of ids) db.tx(() => { const t = load(id); const r0 = t.rev; if (sync(t)) save(t, r0); });
   }
 
-  return { load, create, save, addEntry, audit, auditFor, sync, mutate, syncAll };
+  return { load, create, save, addEntry, audit, auditFor, sync, mutate, syncAll, hooks };
 }
 
 function docOf(t) {

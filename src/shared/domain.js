@@ -567,3 +567,33 @@ export function inventoryNotes(t) {
   if (co?.status === 'booked' && (!ci || ci.status !== 'completed')) r.push('The check-out has no completed check-in to compare against.');
   return r;
 }
+
+/* ---------------- properties ----------------
+   A property is a building or house; a tenancy is one home inside it (a flat, a room, or the whole house). */
+export const PROPERTY_KINDS = [['house', 'House (let as one home)'], ['flats', 'Building of flats'], ['conversion', 'House converted into flats'], ['hmo', 'House in multiple occupation']];
+export const kindLabel = k => (PROPERTY_KINDS.find(x => x[0] === k) || [k, k])[1];
+export const multiUnit = k => k !== 'house';
+export const homeAddress = (unit, address) => (unit ? `${unit}, ${address}` : address);
+// Splits "Flat 4, 88 Kirkstall Road, Leeds" into the unit and the building, for existing tenancies.
+export function splitAddress(address) {
+  const m = String(address || '').match(/^\s*((?:flat|apartment|apt|room|unit|studio|maisonette)\s*[\w-]+)\s*,\s*(.+)$/i);
+  return m ? { unit: m[1].trim(), building: m[2].trim() } : { unit: '', building: String(address || '').trim() };
+}
+export const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+
+/* ---------------- rent payments in RentWatch ----------------
+   Tenants pay through a regulated payment provider; the money goes straight to the landlord's account.
+   Fees are the landlord's: the Tenant Fees Act 2019 bans charging tenants for making a payment. */
+export const PAY_METHODS = [['bank', 'Pay by bank'], ['card', 'Debit card']];
+export const payLabel = k => (PAY_METHODS.find(x => x[0] === k) || [k, k])[1];
+export const PAY_STATUS = { pending: ['Processing', 't-info'], succeeded: ['Paid', 't-ok'], failed: ['Failed', 't-red'], cancelled: ['Cancelled', 't-mute'] };
+export const MIN_PAYMENT = 100; // £1
+// What to suggest: anything owed now, otherwise the next month's rent if it is due within a week.
+export function suggestedPayment(t) {
+  const b = bal(t);
+  if (b > 0) return b;
+  const due = nextDue(t);
+  return due && dayDiff(T0(), due) <= 7 ? Math.max(0, t.rent + b) : 0;
+}
+// Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.
+export const maxPayment = t => Math.max(0, bal(t)) + t.rent;

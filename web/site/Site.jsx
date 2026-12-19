@@ -358,7 +358,7 @@ function Principle() {
     <section className="wrap section" aria-label="Our approach">
       <div className="principle">
         <blockquote>
-          <p>RentWatch prepares working notes, never official documents. It has no bank connection, DWP integration or court submission, and a housing solicitor reviews anything before it is served or filed.</p>
+          <p>RentWatch prepares working notes, never official documents. It has no DWP integration or court submission, and a housing solicitor reviews anything before it is served or filed.</p>
         </blockquote>
         <div className="principle-side"><Icon name="ShieldCheck" size="lg" color="brand" aria-hidden="true" /><b>Our approach</b><span>Early, fair and on the record</span></div>
       </div>

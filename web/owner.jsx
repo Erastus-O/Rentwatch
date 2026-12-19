@@ -1,10 +1,10 @@
 // Landlord screens: portfolio, setup wizard, evidence overview, billing and guide.
 import { useState } from 'react';
-import { Card } from '@nokgridcore/ui/card';
 import { Chip } from '@nokgridcore/ui/chip';
 import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import {
   EVID, LIMIT, T0, gbp, fD, fT, bal, activeHolds, evStatus, evTag, urgency, tags, nextAction,
+  PROPERTY_KINDS, kindLabel, multiUnit, portfolioAnalytics,
 } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
@@ -39,49 +39,113 @@ export function evidenceDialog({ openDialog, run, me }, t, k) {
   });
 }
 
-/* ---------- portfolio ---------- */
+/* ---------- portfolio: properties and the homes in them ---------- */
+export function propertyDialog(ctx, p) {
+  ctx.openDialog({
+    title: p ? 'Edit property' : 'Add a property', ok: p ? 'Save' : 'Add property',
+    intro: p ? <Note>Changes to the address also update the homes in this property that are active or being set up.</Note>
+      : <Note>A property is a building or house. Add the flats, rooms or the whole house as tenancies inside it.</Note>,
+    fields: [
+      { name: 'address', label: 'Address (without the flat number)', required: true, value: p?.address || '', full: true, help: 'For example "88 Kirkstall Road, Leeds".' },
+      { name: 'postcode', label: 'Postcode', required: true, value: p?.postcode || '', attrs: { autoComplete: 'postal-code' } },
+      { name: 'kind', label: 'Type of property', type: 'select', value: p?.kind || 'house', options: PROPERTY_KINDS },
+      { name: 'authority', label: 'Local council', value: p?.authority || '' },
+      { name: 'licensing', label: 'Licensing scheme', type: 'select', value: p?.licensing || 'none', options: LICENSING },
+      { name: 'name', label: 'Name (optional)', value: p?.name || '', help: 'For example "Kirkstall Mill". Shown instead of the address.' },
+      { name: 'notes', label: 'Notes (optional)', type: 'textarea', height: 72, value: p?.notes || '', help: 'Private to you.' },
+    ],
+    submit: v => ctx.run(() => p ? api('PUT', `/api/properties/${p.id}`, v) : api('POST', '/api/properties', v), p ? 'Property updated' : 'Property added'),
+  });
+}
+
+const MONTH = { paid: ['Paid', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };
+
+function HomesTable({ list, label, multi, monthStatus, open }) {
+  return (
+    <DataTable label={label} empty="No tenancies yet."
+      cols={[{ label: multi ? 'Flat or room' : 'Home', grow: 1.1 }, { label: 'Tenant', grow: 1.3 }, { label: 'Rent', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.9 },
+        { label: 'This month', grow: 0.9 }, { label: 'Status', grow: 1.6 }, { label: 'Next step', grow: 2 }, { label: '', grow: 1 }]}
+      rows={list.map(t => {
+        const b = t.status === 'active' ? bal(t) : 0, draft = t.status === 'draft', m = monthStatus[t.id];
+        return {
+          key: t.id, cls: draft ? 'row-draft' : '',
+          cells: [
+            <button type="button" className="an-link" onClick={() => open(t)}>{t.unit || (draft && !t.address ? 'New home' : 'Whole house')}</button>,
+            t.tenant.name || 'Not added yet',
+            t.rent ? gbp(t.rent) : '—',
+            draft ? '—' : <span className={b > 0 ? 'owed' : ''}>{b < 0 ? gbp(-b) + ' credit' : gbp(b)}</span>,
+            draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH[m][1]}>{MONTH[m][0]}</Tag> : '—',
+            // "This month" already shows paid status, so the all-clear tag is left out here.
+            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant')).slice(0, 2)),
+            draft ? 'Resume setup to finish the details.' : nextAction(t),
+            <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => open(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.address || 'new tenancy'}`}>{draft ? 'Resume' : 'View'}</Btn>,
+          ],
+        };
+      })} />
+  );
+}
+
 export function Portfolio() {
-  const { S, org, blocked, act, refresh, go, setUI } = useApp();
-  const list = S.tenancies.slice().sort((a, b) => urgency(a) - urgency(b));
-  const active = list.filter(t => t.status === 'active');
+  const ctx = useApp();
+  const { S, org, blocked, act, refresh, go, setUI } = ctx;
+  const props = S.properties || [];
+  const all = S.tenancies.filter(t => t.status !== 'archived');
+  const active = all.filter(t => t.status === 'active');
   const owed = active.reduce((a, t) => a + Math.max(0, bal(t)), 0);
-  const invited = list.filter(t => t.inviteStatus?.state === 'invited');
-  const add = () => act(async () => { const r = await api('POST', '/api/tenancies'); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
-  const open = t => go('tenancy', { tid: t.id, tab: 'account', preview: false, step: null });
+  const invited = all.filter(t => t.inviteStatus?.state === 'invited');
+  const monthStatus = Object.fromEntries(portfolioAnalytics(S.tenancies).rows.map(r => [r.id, r.status]));
+  const homesOf = pid => all.filter(t => t.propertyId === pid).sort((a, b) => urgency(a) - urgency(b) || String(a.unit).localeCompare(String(b.unit), 'en', { numeric: true }));
+  const unlinked = all.filter(t => !t.propertyId || !props.some(p => p.id === t.propertyId));
+  const sorted = props.slice().sort((a, b) => Math.min(...homesOf(a.id).map(urgency), 99) - Math.min(...homesOf(b.id).map(urgency), 99));
+  const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', pid ? { propertyId: pid } : {}); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
+  const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
+  const full = blocked || active.length >= LIMIT;
+
   return (
     <>
       <div className="top">
-        <div><h1>Portfolio</h1><Note>Sorted by urgent holds, then reviews due, unmatched money and overdue evidence.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={add} disabled={blocked || active.length >= LIMIT}>Add tenancy</Btn>
+        <div><h1>Portfolio</h1><Note>Your properties and the homes let in each. Properties needing attention come first.</Note></div>
+        <Row>
+          <Btn kind="secondary" size="md" icon="Building2" iconPosition="left" onClick={() => propertyDialog(ctx)}>Add property</Btn>
+          <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => addTenancy(null)} disabled={full}>Add tenancy</Btn>
+        </Row>
       </div>
       <Figs items={[
+        [props.length, 'Properties'],
         [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
         [gbp(owed), 'Rent outstanding across all homes', owed > 0],
-        [list.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
+        [all.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
       ]} />
       {invited.map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
-      {list.length ? (
-        <div className="cards">
-          {list.map(t => {
-            const b = bal(t);
-            const tone = t.status === 'draft' ? 'draft' : t.status !== 'active' ? 'quiet' : activeHolds(t).length ? 'hold' : b > 0 ? 'owed' : 'ok';
-            return (
-              <Card key={t.id} size="md" showMedia={false} className={'tcard tone-' + tone} style={{ width: 'auto' }}
-                title={t.address || 'New tenancy'}
-                description={<span className="tcard-body">
-                  <span>{t.tenant.name || 'Tenant not added'}{t.rent ? ' · ' + gbp(t.rent) + ' a month' : ''}</span>
-                  {t.status === 'active' && <span className={'bal' + (b > 0 ? ' owed' : '')}>{b < 0 ? gbp(-b) + ' credit' : gbp(b) + ' owed'}</span>}
-                  <span className="tags">{tags(t).map(([s, c]) => <Tag key={s} c={c}>{s}</Tag>)}</span>
-                  <span className="next">{t.status === 'draft' ? `Step ${t.setupStep + 1} of 7. Open to resume.` : nextAction(t)}</span>
-                </span>}
-                actions={<Btn kind={t.status === 'draft' ? 'secondary' : 'tertiary'} icon="ArrowRight" iconPosition="right" onClick={() => open(t)} aria-label={`Open ${t.address || 'new tenancy'}`}>{t.status === 'draft' ? 'Resume setup' : 'Open'}</Btn>} />
-            );
-          })}
-        </div>
-      ) : (
-        <Panel title="Add your first tenancy">
-          <p>It takes about ten minutes: scope, property, agreement, rent, evidence and an invitation for your tenant.</p>
-          <Btn kind="primary" onClick={add} disabled={blocked}>Add tenancy</Btn>
+      {sorted.map(p => {
+        const homes = homesOf(p.id), multi = multiUnit(p.kind);
+        const due = homes.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
+        return (
+          <section key={p.id} className="panel prop" aria-labelledby={'prop-' + p.id}>
+            <div className="prop-head">
+              <div>
+                <h2 id={'prop-' + p.id}>{p.name || p.address}</h2>
+                <p className="note">{[p.name ? p.address : '', p.postcode, kindLabel(p.kind), `${homes.length} home${homes.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}{due > 0 && <> · <span className="owed">{gbp(due)} owed</span></>}</p>
+              </div>
+              <Row>
+                <Btn kind="tertiary" size="sm" icon="Pencil" iconPosition="left" onClick={() => propertyDialog(ctx, p)} aria-label={`Edit ${p.address}`}>Edit</Btn>
+                {(multi || !homes.some(t => t.status !== 'returned')) && <Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" disabled={full} onClick={() => addTenancy(p.id)}>{multi ? 'Add a flat or room' : 'Add tenancy'}</Btn>}
+              </Row>
+            </div>
+            <HomesTable list={homes} label={`Homes at ${p.address}`} multi={multi} monthStatus={monthStatus} open={open} />
+          </section>
+        );
+      })}
+      {unlinked.length > 0 && (
+        <section className="panel prop">
+          <div className="prop-head"><div><h2>Not linked to a property yet</h2><p className="note">Resume setup to choose the property.</p></div></div>
+          <HomesTable list={unlinked} label="Tenancies without a property" multi monthStatus={monthStatus} open={open} />
+        </section>
+      )}
+      {!props.length && !unlinked.length && (
+        <Panel title="Add your first property">
+          <p>Start with the building or house, then add each flat, room or the whole house as a tenancy.</p>
+          <Btn kind="primary" onClick={() => propertyDialog(ctx)}>Add property</Btn>
         </Panel>
       )}
       {S.demo && org.name === 'Patel Homes, Leeds' && <Note className="note foot-note">Fictional Leeds account for the demo. Names, addresses and references are made up.</Note>}
@@ -96,7 +160,7 @@ const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post (
 const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['easy read', 'Easy read'], ['translated', 'Translated']];
 const money = p => (p ? String(p / 100) : '');
 
-function stepFields(s, t, u) {
+function stepFields(s, t, u, props = []) {
   if (s === 0) return [
     { name: 'eng', type: 'checkbox', label: 'The property is in England.', value: !!t.scope.eng },
     { name: 'type', type: 'checkbox', label: 'It is a private assured periodic tenancy (not social housing, a lodger or a company let).', value: !!t.scope.type },
@@ -104,12 +168,19 @@ function stepFields(s, t, u) {
     { name: 'monthly', type: 'checkbox', label: 'Rent is a fixed monthly amount, and no court proceedings are already under way.', value: !!t.scope.monthly },
     { name: 'auth', type: 'checkbox', label: 'I am the landlord, or authorised to act for the landlord.', value: !!t.scope.auth },
   ];
-  if (s === 1) return [
-    { name: 'address', label: 'Address', required: true, value: t.address },
-    { name: 'postcode', label: 'Postcode', required: true, value: t.postcode, attrs: { autoComplete: 'postal-code' } },
-    { name: 'authority', label: 'Local council', value: t.authority || '' },
-    { name: 'licensing', label: 'Licensing scheme for this property', type: 'select', options: LICENSING, value: t.licensing },
-  ];
+  if (s === 1) {
+    const pid = t.propertyId || (props.length ? props[0].id : 'new');
+    const isNew = v => v.propertyId === 'new';
+    return [
+      { name: 'propertyId', label: 'Property', type: 'select', value: pid, full: true, options: [...props.map(p => [p.id, (p.name ? p.name + ' · ' : '') + p.address + ', ' + p.postcode]), ['new', 'Add a new property']] },
+      { name: 'address', label: 'Property address (without the flat number)', required: true, value: '', full: true, when: isNew, help: 'For example "88 Kirkstall Road, Leeds".' },
+      { name: 'postcode', label: 'Postcode', required: true, value: '', when: isNew, attrs: { autoComplete: 'postal-code' } },
+      { name: 'kind', label: 'Type of property', type: 'select', value: 'house', options: PROPERTY_KINDS, when: isNew },
+      { name: 'authority', label: 'Local council', value: '', when: isNew },
+      { name: 'licensing', label: 'Licensing scheme for this property', type: 'select', options: LICENSING, value: 'none', when: isNew },
+      { name: 'unit', label: 'Flat or room', value: t.unit || '', help: 'For example "Flat 2" or "Room 3". Leave blank if the tenant rents the whole house.' },
+    ];
+  }
   if (s === 2) return [
     { name: 'name', label: 'Tenant full name', required: true, value: t.tenant.name },
     { name: 'start', label: 'Tenancy start date', type: 'date', required: true, value: t.start },
@@ -159,7 +230,7 @@ export function Setup() {
 function SetupStep({ t, s }) {
   const ctx = useApp();
   const { me, refresh, go, setUI, toast } = ctx;
-  const fields = stepFields(s, t, me);
+  const fields = stepFields(s, t, me, ctx.S.properties || []);
   const extra = s === 3 ? [
     { name: 'openingAmount', label: 'Opening arrears (£)', type: 'number', value: money(t.opening?.amt), attrs: { min: 0, step: '0.01' } },
     { name: 'openingSource', label: 'Where this figure comes from', value: t.opening?.prov || '', attrs: { placeholder: 'For example, previous agent statement 30 Nov' } },
@@ -270,7 +341,7 @@ export function Evidence() {
 }
 
 /* ---------- billing ---------- */
-export function Billing() {
+export function Billing({ embedded = false }) {
   const { S, org, me, act, openDialog, run } = useApp();
   const b = org.billing, active = S.tenancies.filter(t => t.status === 'active').length, sim = S.demo;
   const label = { trial: b.trialEnds < T0() ? 'Trial ended' : 'Free trial', pending: 'Payment pending', active: 'Active', past_due: 'Payment failed', grace_over: 'Inactive', cancelling: 'Cancels at period end', cancelled: 'Cancelled' }[b.state];
@@ -282,7 +353,8 @@ export function Billing() {
   });
   return (
     <>
-      <div className="top"><div><h1>Billing</h1><Note>Your subscription is separate from rent. Tenants never pay. Ending a subscription never ends a tenancy or erases an order.</Note></div></div>
+      {embedded ? <Note>Your RentWatch subscription is separate from rent. Tenants never pay for RentWatch. Ending a subscription never ends a tenancy or erases an order.</Note>
+        : <div className="top"><div><h1>Billing</h1><Note>Your subscription is separate from rent. Tenants never pay. Ending a subscription never ends a tenancy or erases an order.</Note></div></div>}
       <Figs items={[
         ['£15', `a month, up to ${LIMIT} active tenancies`],
         [`${active}/${LIMIT}`, 'Active tenancies'],
