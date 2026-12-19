@@ -134,7 +134,7 @@ export function InsuranceTab({ t }) {
   return (
     <>
       {v.first && (
-        <Panel title="Current arrears">
+        <Panel collapsible title="Current arrears">
           <Row className="tight"><Tag c={tone}>{label}</Tag>{v.policy && <span>{v.policy.provider}{v.policy.number ? ` · ${v.policy.number}` : ''}</span>}</Row>
           <p>Rent first fell short on <b>{fD(v.first)}</b>. {v.state === 'before_cover' ? 'Your cover started after this date, so these arrears are unlikely to be covered. Check with the insurer before relying on it.'
             : v.state === 'not_covered' ? 'No rent cover was in force on that date.'
@@ -155,7 +155,7 @@ export function InsuranceTab({ t }) {
         </Panel>
       )}
       {claim && (
-        <Panel title="Claim">
+        <Panel collapsible title="Claim">
           <KeyVals label="Claim" items={[
             ['Status', <Tag c={CLAIM_STATUS[claim.status][1]}>{CLAIM_STATUS[claim.status][0]}</Tag>],
             ['Notified', `${fD(claim.notified.date)} by ${NOTIFY_METHODS.find(m => m[0] === claim.notified.method)?.[1].toLowerCase()}${claim.notified.late ? ' (after the notice window)' : ''}`],
@@ -183,7 +183,7 @@ export function InsuranceTab({ t }) {
           <Log items={(claim.log || []).slice().reverse().map((l, i) => <li key={i}><time>{fT(l.t)}</time>{l.text}</li>)} />
         </Panel>
       )}
-      <Panel title="Policies" intro="Your own rent guarantee or legal expenses cover. Only you can see this: nothing here is shared with the tenant.">
+      <Panel collapsible title="Policies" intro="Your own rent guarantee or legal expenses cover. Only you can see this: nothing here is shared with the tenant.">
         <DataTable label="Policies" cols={[{ label: 'Provider', grow: 2 }, { label: 'Cover', grow: 2 }, { label: 'Dates', grow: 2 }, { label: 'Notice' }, { label: 'Status' }, { label: '', grow: 1.4 }]}
           empty="No policy recorded."
           rows={v.policies.map(p => {
@@ -203,7 +203,7 @@ export function InsuranceTab({ t }) {
         <DocumentBlock t={t} kind="policy" canEdit={canEdit} intro={<Note>Keep the schedule and wording here so the periods above can be checked.</Note>} />
       </Panel>
       {v.claims.filter(c => c.status === 'closed').length > 0 && (
-        <Panel title="Earlier claims">
+        <Panel collapsible title="Earlier claims">
           <Log items={v.claims.filter(c => c.status === 'closed').map(c => <li key={c.id}><time>{fD(c.first)}</time>Notified {fD(c.notified.date)} (ref {c.notified.ref}), closed {fD(c.closed.date)}. Insurer paid {gbp(c.payments.reduce((a, x) => a + x.amount, 0))}.</li>)} />
         </Panel>
       )}
