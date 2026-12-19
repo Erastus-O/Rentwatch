@@ -21,14 +21,27 @@ time { color: var(--nok-color-text-secondary); font-variant-numeric: tabular-num
 .skip:focus { left: 8px; }
 :focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
 
+/* shell: sidebar on the left, content on the right */
+.layout.with-nav { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; height: 100vh; z-index: 30; border-right: 1px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); }
+.side .sidebar { height: 100vh; overflow-y: auto; }
+.content { min-width: 0; display: flex; flex-direction: column; }
+.content > main { flex: 1; width: 100%; }
+.nav-drawer .sidebar { width: 100% !important; height: 100%; }
+.nav-drawer .sidebar [role=menuitem], .nav-drawer .sidebar a { width: 100% !important; }
+.sidebar a { text-decoration: none; }
+.mobile-only { display: none !important; }
+@media (max-width: 900px) {
+  .layout.with-nav { display: block; }
+  .side { display: none; }
+  .mobile-only { display: flex !important; }
+}
 /* shell */
 .topbar { position: sticky; top: 0; z-index: 20; }
 .topbar .actions { display: flex; align-items: center; gap: var(--nok-space-3); }
 .who { color: var(--nok-color-text-secondary); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.mainnav { background: var(--nok-color-background-surface); padding: 0 var(--nok-space-4); overflow-x: auto; border-bottom: 1px solid var(--nok-color-border-default); }
-.mainnav > div { box-shadow: none; }
 main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-6) var(--nok-space-4) var(--nok-space-12); outline: none; }
-.foot { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-6) var(--nok-space-4) var(--nok-space-10); color: var(--nok-color-text-secondary); font-size: 13px; border-top: 1px solid var(--nok-color-border-default); }
+.foot { max-width: 1120px; width: 100%; margin: 0 auto; padding: var(--nok-space-6) var(--nok-space-4) var(--nok-space-10); color: var(--nok-color-text-secondary); font-size: 13px; border-top: 1px solid var(--nok-color-border-default); }
 .loading { color: var(--nok-color-text-secondary); }
 .toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: calc(100vw - 32px); }
 

@@ -52,7 +52,8 @@ The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcor
 
 ```
 web/               React client built on the NokGridCore design system (@nokgridcore/ui)
-  App.jsx          shell, navigation, dialogs, toasts, polling
+  App.jsx          shell, dialogs, toasts, polling
+  nav.jsx          left sidebar (Sidebar, MenuItem); a Drawer on screens under 900px
   ui.jsx           wrappers mapping RentWatch patterns onto design-system components
   access.jsx owner.jsx tenancy.jsx possession.jsx tenant.jsx   screens
   app.css          page layout using the design-system tokens

@@ -1,8 +1,6 @@
 // App shell: holds the server state, navigation, dialogs and toasts.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { TopBar } from '@nokgridcore/ui/top-bar';
-import { TabGroup } from '@nokgridcore/ui/tab-group';
-import { Tab } from '@nokgridcore/ui/tab';
 import { Toast } from '@nokgridcore/ui/toast';
 import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
@@ -11,11 +9,12 @@ import { Access } from './access.jsx';
 import { Portfolio, Setup, Evidence, Billing, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { TenantHome } from './tenant.jsx';
+import { SideNav, NavDrawer, PAGES } from './nav.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
-const NAV = [['portfolio', 'Portfolio'], ['evidence', 'Evidence'], ['billing', 'Billing'], ['guide', 'Landlord guide']];
+const NAV = PAGES;
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
 export function App() {
@@ -25,6 +24,7 @@ export function App() {
   const [toastMsg, setToastMsg] = useState(null);
   const [demo, setDemo] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [drawer, setDrawer] = useState(false);
   const toastTimer = useRef(null);
   const mainRef = useRef(null);
 
@@ -93,39 +93,34 @@ export function App() {
     return () => clearInterval(id);
   }, [S, dialog, refresh]);
 
-  const ctx = { S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
+  const signout = () => act(async () => { await api('POST', '/api/auth/signout'); setS(null); setDrawer(false); setUI({ access: 'signin', preview: false }); });
+  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
-  const signout = () => act(async () => { await api('POST', '/api/auth/signout'); setS(null); setUI({ access: 'signin', preview: false }); });
 
-  let header = null, body;
+  let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S) body = <Access />;
-  else if (S.user.role === 'tenant') {
-    header = <span className="who">{S.user.name} · tenant</span>;
-    body = S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
-  } else {
-    header = <span className="who">{S.user.name} · {S.org.name}</span>;
+  else if (S.user.role === 'tenant') body = S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
+  else {
     const View = { portfolio: Portfolio, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Billing, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
-  const navIndex = NAV.findIndex(([k]) => k === (['tenancy', 'setup'].includes(ui.view) ? 'portfolio' : ui.view));
+  const signedIn = !!S;
 
   return (
     <Ctx.Provider value={ctx}>
       <a className="skip" href="#main">Skip to content</a>
-      <TopBar className="topbar" showSidebarToggle={false} showSearch={false} logo="Home" productName="RentWatch"
-        showLeading={false}
-        actions={S ? <div className="actions">{header}<Btn kind="tertiary" size="sm" icon="LogOut" iconPosition="left" onClick={signout}>Sign out</Btn></div> : null}
-        showActions={!!S} />
-      {S && S.user.role === 'owner' && (
-        <nav className="mainnav" aria-label="Main">
-          <TabGroup activeIndex={navIndex} onActiveIndexChange={i => go(NAV[i][0], { preview: false })}>
-            {NAV.map(([k, l], i) => <Tab key={k} label={l} aria-current={i === navIndex ? 'page' : undefined} />)}
-          </TabGroup>
-        </nav>
-      )}
-      <main id="main" ref={mainRef} tabIndex={-1}>{body}</main>
-      <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no bank connection, DWP integration or court submission; dates and references are self-reported.</footer>
+      <div className={'layout' + (signedIn ? ' with-nav' : '')}>
+        {signedIn && <SideNav />}
+        <div className="content">
+          {/* Signed out: a plain brand bar. Signed in: shown only on narrow screens, with the menu button. */}
+          <TopBar className={'topbar' + (signedIn ? ' mobile-only' : '')} showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
+            showSearch={false} logo="Home" productName="RentWatch" showLeading={false} showActions={false} />
+          <main id="main" ref={mainRef} tabIndex={-1}>{body}</main>
+          <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no bank connection, DWP integration or court submission; dates and references are self-reported.</footer>
+        </div>
+      </div>
+      {signedIn && <NavDrawer open={drawer} onOpenChange={setDrawer} />}
       {dialog && <Dialog key={dialog.title + (dialog.k || '')} spec={dialog} onClose={() => setDialog(null)} />}
       <div className="toasts" role="status" aria-live="polite">
         {toastMsg && <Toast color="neutral" text={toastMsg} showTitle={false} showClose onClose={() => setToastMsg(null)} />}
