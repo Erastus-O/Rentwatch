@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
 import { fT } from '../src/shared/domain.js';
-import { api, tPath } from './core.js';
+import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note } from './ui.jsx';
 
@@ -20,9 +20,7 @@ export async function downloadDocument(t, d) {
   const r = await api('GET', tPath(t, `/documents/${d.id}`));
   const bin = atob(r.data), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
-  const a = document.createElement('a'); a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return saveFile(r.name, new Blob([bytes], { type: r.mime }));
 }
 
 function FileRow({ t, d, children }) {

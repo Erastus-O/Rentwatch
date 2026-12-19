@@ -6,7 +6,7 @@ import {
   activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
   nextAction, agreementText, ucWorksheet, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
-import { api, tPath, newKey } from './core.js';
+import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft, KeyVals } from './ui.jsx';
 import { inviteDialog, evidenceDialog } from './owner.jsx';
@@ -18,7 +18,7 @@ const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Reco
 
 export function Tenancy() {
   const ctx = useApp();
-  const { S, ui, setUI, go, me, blocked, act } = ctx;
+  const { S, ui, setUI, go, me, blocked, act, toast } = ctx;
   const t = S.tenancies.find(x => x.id === ui.tid);
   if (!t) { setTimeout(() => go('portfolio')); return null; }
   if (t.status === 'draft') { setTimeout(() => setUI({ view: 'setup' })); return null; }
@@ -46,7 +46,7 @@ export function Tenancy() {
         </div>
         <Row className="tight">
           <Btn icon="Eye" iconPosition="left" onClick={togglePreview}>Tenant preview</Btn>
-          <a className="dl" href={tPath(t, '/statement.csv')}>Export statement (CSV)</a>
+          <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
         </Row>
       </div>

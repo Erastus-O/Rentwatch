@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment } from '../src/shared/domain.js';
-import { api, tPath, newKey } from './core.js';
+import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
@@ -90,7 +90,7 @@ export function TenantHome({ t, preview = false }) {
     <>
       <div className="top">
         <div><h1>Your rent account</h1><p className="sub">{t.address} · landlord {t.orgName}</p></div>
-        {!preview && <a className="dl" href={tPath(t, '/statement.csv')}>Download statement (CSV)</a>}
+        {!preview && <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Download statement (CSV)</Btn>}
       </div>
       {ended && <Banner tone="info">Your tenancy has ended. Your access is limited to your final statement.</Banner>}
       {t.holdActive && <Banner tone="info">Your landlord is checking something you raised. Reminders are paused until it is resolved.</Banner>}

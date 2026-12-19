@@ -28,3 +28,24 @@ export const loadUI = () => {
 export const saveUI = ui => { try { sessionStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* storage unavailable */ } };
 // True in the self-contained browser demo, where the server runs inside the page.
 export const BROWSER_DEMO = typeof __RW_BROWSER_DEMO__ !== 'undefined';
+
+// Saves a file for the user. Inside the hosted demo the page has no download permission of its own, so it
+// asks the viewer through its downloads capability; everywhere else it is an ordinary browser download.
+// Resolves false only when the user declined.
+export async function saveFile(filename, blob) {
+  const host = BROWSER_DEMO && typeof window !== 'undefined' && window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null;
+  if (host) {
+    try { await host.save({ filename, data: blob }); return true; }
+    catch (e) { if (e?.code === 'declined') return false; throw new Error(e?.code === 'host_unavailable' ? 'Saving files is not available in this app. Open the demo in a browser to download.' : 'The file could not be saved here.'); }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return true;
+}
+// Fetches the rent statement CSV through the same request path as everything else, then saves it.
+export async function downloadStatement(t) {
+  const r = await fetch(tPath(t, '/statement.csv'), { credentials: 'same-origin' });
+  if (!r.ok) throw new Error('The statement could not be downloaded.');
+  return saveFile(`rent-statement-${(t.address || 'tenancy').split(',')[0].replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase()}.csv`, new Blob([await r.text()], { type: 'text/csv' }));
+}
