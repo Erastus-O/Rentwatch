@@ -1,0 +1,104 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, tenancyByAddress } from './helpers.js';
+import { listingProblems, depositCap, holdingCap } from '../src/shared/domain.js';
+
+let env;
+before(async () => { env = await start(); });
+after(() => env.close());
+
+const GOOD = { title: 'Bright two-bed flat', type: 'flat', area: 'Headingley, Leeds', district: 'LS6', bedrooms: 2, rent: '950', deposit: '1096', holding: '219',
+  available: '2027-02-01', epc: 'C', councilTax: 'B', furnished: 'unfurnished', description: 'A bright flat near the park with a modern kitchen and good transport links.' };
+
+test('advert rules: deposit caps, EPC minimum, discriminatory wording and rental bidding', () => {
+  assert.equal(depositCap(95000), 109615, "5 weeks' rent");
+  assert.equal(holdingCap(95000), 21923, "1 week's rent");
+  assert.equal(depositCap(500000), 692304, "6 weeks' rent at £60,000 a year");
+  const ok = { ...GOOD, rent: 95000, deposit: 109600, holding: 21900 };
+  assert.deepEqual(listingProblems(ok), []);
+  assert.match(listingProblems({ ...ok, deposit: 120000 }).join(' '), /deposit is above the legal cap/);
+  assert.match(listingProblems({ ...ok, epc: 'F' }).join(' '), /below the legal minimum of E/);
+  assert.match(listingProblems({ ...ok, description: ok.description + ' Sorry, no DSS.' }).join(' '), /benefits/);
+  assert.match(listingProblems({ ...ok, description: ok.description + ' No children please.' }).join(' '), /families/);
+  assert.match(listingProblems({ ...ok, description: ok.description + ' Offers over the asking rent considered.' }).join(' '), /rental bidding/);
+});
+
+test('a landlord drafts, publishes, lets and reopens a listing; tenants see only live adverts', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const id = (await o.post('/api/listings', { title: 'Test flat' })).data.id;
+  const notReady = await o.post(`/api/listings/${id}/status`, { status: 'live' });
+  assert.equal(notReady.status, 400); assert.match(notReady.data.error, /Fix these before the advert goes live/);
+  assert.equal((await o.put(`/api/listings/${id}`, GOOD)).status, 200);
+  assert.equal((await t.get('/api/state')).data.market.some(l => l.id === id), false, 'a draft is never shown to tenants');
+  assert.equal((await o.post(`/api/listings/${id}/status`, { status: 'live' })).status, 200);
+  const seen = (await t.get('/api/state')).data.market.find(l => l.id === id);
+  assert.ok(seen); assert.equal(seen.landlord, 'Patel Homes, Leeds'); assert.equal(seen.tenancyId, undefined);
+  // A live advert cannot be edited into breaking the rules.
+  const breaking = await o.put(`/api/listings/${id}`, { deposit: '5000' });
+  assert.equal(breaking.status, 400); assert.match(breaking.data.error, /legal cap/);
+  // Tenants and other landlords cannot change it.
+  assert.equal((await t.put(`/api/listings/${id}`, { title: 'Hacked' })).status, 404);
+  assert.equal((await o.post(`/api/listings/${id}/status`, { status: 'let' })).status, 200);
+  assert.equal((await t.get('/api/state')).data.market.some(l => l.id === id), false);
+  assert.equal((await o.post(`/api/listings/${id}/status`, { status: 'live' })).status, 409, 'a let listing is reopened as a draft first');
+  assert.equal((await o.post(`/api/listings/${id}/status`, { status: 'draft' })).status, 200);
+});
+
+test('photos must be small images, and drafts\' photos stay private', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const id = (await o.post('/api/listings', GOOD)).data.id;
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  assert.equal((await o.put(`/api/listings/${id}/photo`, { photo: 'data:text/html;base64,PHNjcmlwdD4=' })).status, 400);
+  assert.equal((await o.put(`/api/listings/${id}/photo`, { photo: png })).status, 200);
+  assert.equal((await o.get(`/api/listings/${id}/photo`)).data.photo, png);
+  assert.equal((await t.get(`/api/listings/${id}/photo`)).status, 404, 'draft photo is private');
+  await o.post(`/api/listings/${id}/status`, { status: 'live' });
+  assert.equal((await t.get(`/api/listings/${id}/photo`)).data.photo, png);
+});
+
+test('a tenant enquires once; the landlord replies; letting the home closes open enquiries', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const id = (await o.post('/api/listings', GOOD)).data.id;
+  await o.post(`/api/listings/${id}/status`, { status: 'live' });
+  assert.equal((await t.post(`/api/listings/${id}/enquiries`, { kind: 'viewing', message: 'Could I see the flat please?' })).status, 400, 'a viewing needs preferred times');
+  const e = await t.post(`/api/listings/${id}/enquiries`, { kind: 'viewing', message: 'Could I see the flat please?', preferred: 'Saturday morning' });
+  assert.equal(e.status, 200);
+  assert.equal((await t.post(`/api/listings/${id}/enquiries`, { message: 'Hello again, any news?' })).status, 409, 'one open enquiry per home');
+  const mine = (await o.get('/api/state')).data.listings.find(l => l.id === id).enquiries[0];
+  assert.equal(mine.kind, 'viewing'); assert.equal(mine.name, 'Jordan Ellis'); assert.equal(mine.status, 'new');
+  assert.equal((await o.put(`/api/enquiries/${mine.id}`, { reply: 'Happy to, but would you pay more than the rent?' })).status, 400, 'no rental bidding in replies');
+  assert.equal((await o.put(`/api/enquiries/${mine.id}`, { reply: 'Saturday at 10am works. See you there.' })).status, 200);
+  assert.equal((await t.get('/api/state')).data.enquiries.find(x => x.id === mine.id).reply, 'Saturday at 10am works. See you there.');
+  assert.equal((await t.put(`/api/enquiries/${mine.id}`, { reply: 'x' })).status, 404, 'tenants cannot reply as the landlord');
+  await o.post(`/api/listings/${id}/status`, { status: 'let' });
+  assert.equal((await t.get('/api/state')).data.enquiries.find(x => x.id === mine.id).status, 'closed');
+});
+
+test('inventories: book, confirm, move, complete, tenant comments; tenants never see private notes', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const hg = await tenancyByAddress(o, '12 Hawthorn');
+  assert.equal(hg.inventories[0].status, 'completed');
+  // A second check-in is refused while one is on record.
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkin', date: '2027-01-10', time: '10:00' })).status, 409);
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2026-12-01', time: '10:00' })).status, 400, 'no past dates');
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-01-10', time: '22:00' })).status, 400, 'sensible hours only');
+  const b = await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-01-10', time: '10:00', conductor: 'clerk', clerkName: 'Dana Okafor', clerkContact: '0113 496 0000', notes: 'Private: check the boiler cupboard.' });
+  assert.equal(b.status, 200);
+  const iid = b.data.result.id;
+  let tv = (await t.get('/api/state')).data.tenancy.inventories.find(i => i.id === iid);
+  assert.equal(tv.notes, undefined); assert.equal(tv.clerk.contact, undefined); assert.equal(tv.clerk.name, 'Dana Okafor');
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change' })).status, 400, 'a change request needs times');
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change', note: 'Any afternoon that week' })).status, 200);
+  assert.equal((await o.put(`/api/tenancies/${hg.id}/inventories/${iid}`, { date: '2027-01-12', time: '14:00' })).status, 200);
+  let ov = (await tenancyByAddress(o, '12 Hawthorn')).inventories.find(i => i.id === iid);
+  assert.equal(ov.attendance, null, 'moving it asks the tenant again'); assert.equal(ov.history.length, 1);
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/response`, { answer: 'agreed' })).status, 409, 'no response before the report');
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories/${iid}/complete`, { completed: '2026-12-18', reportRef: 'INV-HG12-OUT', summary: 'Clean, but carpet stain in bedroom two.' })).status, 400, 'a check-out records differences');
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories/${iid}/complete`, { completed: '2026-12-18', reportRef: 'INV-HG12-OUT', summary: 'Clean, but carpet stain in bedroom two.', differences: 'Carpet stain in bedroom two, not in the check-in report.', keys: '4' })).status, 200);
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/response`, { answer: 'comments', text: 'The stain was there when I moved in; see photo 31 of the check-in.' })).status, 200);
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/response`, { answer: 'agreed' })).status, 409, 'one response only');
+  tv = (await t.get('/api/state')).data.tenancy;
+  assert.ok(tv.audit.some(a => /Tenant commented on the check-out inventory report/.test(a.text)), 'the comment is on the shared record');
+  // Tenants cannot book inventories.
+  assert.equal((await t.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-02-01', time: '10:00' })).status, 404);
+});

@@ -5,7 +5,7 @@ import {
   EVID, EVID_KEYS, HOLD_TYPES, holdLabel, LIMIT, INVITE_HOURS,
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
-  canFile, enfSteps, enfLive, enfChecksOK, planProgress,
+  canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, invLabel, currentInventory,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -29,7 +29,7 @@ export function newTenancyDoc({ orgId, actorName }) {
     tenant: { name: '', email: '', phone: '', channel: 'email', format: 'standard', safe: '' },
     start: T0(), firstDue: '', dueDay: 0, shortMonth: 'last', rent: 0, ref: '', deposit: 0, opening: null, lastRecon: null,
     evidence: {}, rec: { state: 'none', msgs: [], allowRepeat: false }, uc: { relevant: false },
-    legal: { drafts: [], reviewer: null, excl: null, benefitUnknown: false }, ret: null, tenantUser: null, createdBy: actorName,
+    legal: { drafts: [], reviewer: null, excl: null, benefitUnknown: false }, ret: null, tenantUser: null, createdBy: actorName, inventories: [],
   };
 }
 
@@ -490,3 +490,91 @@ export function tenantContact(t, body, ctx) {
   ctx.audit('Tenant updated contact preferences.', 'shared');
 }
 
+
+/* ---------------- inventories ----------------
+   Check-in when the tenant moves in, check-out when they leave. The tenant is told about each booking,
+   can confirm or ask for another time, and can agree with or comment on the finished report. */
+const TIME = v => { const s = str(v, 5); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s) || s < '07:00' || s > '20:00') throw bad('Choose a time between 07:00 and 20:00.'); return s; };
+const findInv = (t, id) => { const i = (t.inventories || []).find(x => x.id === id); if (!i) throw bad('That inventory booking was not found.'); return i; };
+const whenText = i => `${fD(i.date)} at ${i.time}`;
+
+function tellTenant(t, ctx, subject, body, key) {
+  if (!t.tenant?.email && !t.tenant?.phone) return;
+  ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'inventory', channel: t.tenant.channel === 'text' ? 'text' : 'email',
+    recipient: t.tenant.channel === 'text' ? t.tenant.phone : t.tenant.email, subject, body, dedupe: key });
+}
+
+export function bookInventory(t, body, ctx) {
+  const type = oneOf(body.type, INV_TYPES.map(x => x[0]), 'Choose check-in or check-out.');
+  if (type === 'checkin' && !['draft', 'active'].includes(t.status)) throw bad('A check-in can be booked while the tenancy is being set up or is active.');
+  if (type === 'checkout' && t.status !== 'active') throw bad('A check-out can be booked while the tenancy is active.');
+  const cur = currentInventory(t, type);
+  if (cur) throw conflict(`A ${invLabel(type).toLowerCase()} is already ${cur.status}. ${cur.status === 'booked' ? 'Change or cancel that booking instead.' : ''}`.trim());
+  const d = date(body.date, 'Choose a valid date.');
+  if (d < T0()) throw bad('Choose today or a later date.');
+  const time = TIME(body.time);
+  const conductor = body.conductor === 'clerk' ? 'clerk' : 'self';
+  const clerk = conductor === 'clerk' ? { name: need(body.clerkName, 'Enter the inventory clerk\'s name.', 120), company: str(body.clerkCompany, 120), contact: str(body.clerkContact, 120) } : null;
+  const inv = { id: uid(), type, status: 'booked', date: d, time, conductor, clerk, tenantInvited: body.tenantInvited !== false && body.tenantInvited !== '0',
+    notes: str(body.notes, 800), booked: now(), by: ctx.actor, attendance: null, history: [] };
+  (t.inventories = t.inventories || []).push(inv);
+  ctx.audit(`${invLabel(type)} booked for ${whenText(inv)}${clerk ? ' with ' + clerk.name + (clerk.company ? ' (' + clerk.company + ')' : '') : ', carried out by the landlord'}.`, 'shared');
+  if (inv.tenantInvited && t.status === 'active') tellTenant(t, ctx, `${invLabel(type)} booked`, `${invLabel(type)} on ${whenText(inv)}. Please confirm in RentWatch or ask for another time.`, 'inv:' + inv.id);
+  return { id: inv.id };
+}
+
+export function rescheduleInventory(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'booked') throw conflict('Only a booked inventory can be moved.');
+  const d = date(body.date, 'Choose a valid date.');
+  if (d < T0()) throw bad('Choose today or a later date.');
+  const time = TIME(body.time);
+  i.history.push({ date: i.date, time: i.time, t: now() });
+  Object.assign(i, { date: d, time, attendance: null });
+  ctx.audit(`${invLabel(i.type)} moved to ${whenText(i)}.`, 'shared');
+  if (i.tenantInvited && t.status === 'active') tellTenant(t, ctx, `${invLabel(i.type)} moved`, `${invLabel(i.type)} is now on ${whenText(i)}. Please confirm in RentWatch.`, 'inv:' + i.id + ':' + i.history.length);
+}
+
+export function cancelInventory(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'booked') throw conflict('Only a booked inventory can be cancelled.');
+  i.status = 'cancelled'; i.cancelled = { t: now(), reason: str(body.reason, 300) };
+  ctx.audit(`${invLabel(i.type)} on ${whenText(i)} cancelled${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}.`, 'shared');
+}
+
+export function completeInventory(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'booked') throw conflict('This inventory is not booked.');
+  const done = date(body.completed, 'Enter the date it was carried out.');
+  if (done > T0()) throw bad('The completion date cannot be in the future.');
+  const report = need(body.reportRef, 'Enter the report reference or where the report is kept.', 160);
+  const summary = need(body.summary, 'Summarise the condition of the home.', 3000);
+  if (summary.length < 15) throw bad('Summarise the condition in a sentence or two.');
+  const keys = body.keys === '' || body.keys == null ? null : Number(body.keys);
+  if (keys !== null && !(Number.isInteger(keys) && keys >= 0 && keys <= 50)) throw bad('Enter the number of keys as a whole number.');
+  const differences = i.type === 'checkout' ? need(body.differences, 'Record the differences from the check-in, or write "None".', 3000) : '';
+  Object.assign(i, { status: 'completed', completed: done, reportRef: report, summary, differences,
+    meters: { electric: str(body.electric, 30), gas: str(body.gas, 30), water: str(body.water, 30) }, keys, tenantPresent: body.tenantPresent === true || body.tenantPresent === '1', completedBy: ctx.actor, tenantResponse: null });
+  ctx.audit(`${invLabel(i.type)} completed on ${fD(done)}. Report: ${report}. The tenant can agree with it or add comments.`, 'shared');
+  if (t.status === 'active') tellTenant(t, ctx, `${invLabel(i.type)} report ready`, 'Please read the report summary in RentWatch and agree with it or add your comments.', 'inv:' + i.id + ':done');
+}
+
+export function tenantInventoryAttendance(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'booked') throw conflict('This appointment is no longer booked.');
+  const answer = oneOf(body.answer, ['confirmed', 'change'], 'Choose whether you can attend.');
+  const note = answer === 'change' ? need(body.note, 'Say which days or times would suit you.', 300) : '';
+  i.attendance = { answer, note, t: now() };
+  ctx.audit(answer === 'confirmed' ? `Tenant confirmed the ${invLabel(i.type).toLowerCase()} on ${whenText(i)}.` : `Tenant asked to move the ${invLabel(i.type).toLowerCase()}: ${note}`, 'shared');
+}
+
+export function tenantInventoryResponse(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'completed') throw conflict('The report is not ready yet.');
+  if (i.tenantResponse) throw conflict('You have already responded to this report.');
+  const answer = oneOf(body.answer, ['agreed', 'comments'], 'Choose whether you agree with the report.');
+  const text = answer === 'comments' ? need(body.text, 'Write your comments.', 2000) : '';
+  if (answer === 'comments' && text.length < 10) throw bad('Explain what you disagree with or want noted.');
+  i.tenantResponse = { answer, text, t: now() };
+  ctx.audit(answer === 'agreed' ? `Tenant agreed with the ${invLabel(i.type).toLowerCase()} report.` : `Tenant commented on the ${invLabel(i.type).toLowerCase()} report: ${text}`, 'shared');
+}

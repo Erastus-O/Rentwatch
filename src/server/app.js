@@ -6,6 +6,7 @@ import { openDb, wipe } from './db.js';
 import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
+import { makeMarket } from './market.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
@@ -40,7 +41,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const auth = makeAuth(db);
   const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });
   const billing = makeBilling(db, { secret: webhookSecret });
-  const deps = { db, repo, auth, outbox, billing };
+  const market = makeMarket(db, { outbox });
+  const deps = { db, repo, auth, outbox, billing, market };
 
   /* ---------- views ---------- */
   function inviteStatus(t) {
@@ -59,6 +61,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
+    inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
   /* ---------- access ---------- */
@@ -88,7 +91,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const route = (method, path, handler, opts = {}) => {
     const keys = [];
     const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, handler, auth: opts.auth !== false, idempotent: !!opts.idempotent });
+    routes.push({ method, re, keys, handler, auth: opts.auth !== false, idempotent: !!opts.idempotent, bodyLimit: opts.bodyLimit });
   };
 
   // Session
@@ -96,7 +99,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (user.role === 'tenant') {
       repo.syncAll(user.org_id);
       const t = repo.load(user.tenancy_id);
-      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null };
+      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(), enquiries: market.enquiriesOf(user) };
     }
     repo.syncAll(user.org_id);
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
@@ -105,6 +108,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
       serverNow: now(), demo, user: publicUser(user),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: LIMIT },
       tenancies: ids.map(id => ownerView(repo.load(id))),
+      listings: market.forOwner(user),
     };
   });
   route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
@@ -290,6 +294,23 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
 
+  // Inventories
+  route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));
+  route('PUT', '/api/tenancies/:id/inventories/:iid', ({ user, params, body }) => tcmd(C.rescheduleInventory)({ user, params, body: { ...body, invId: params.iid } }));
+  route('POST', '/api/tenancies/:id/inventories/:iid/cancel', ({ user, params, body }) => tcmd(C.cancelInventory)({ user, params, body: { ...body, invId: params.iid } }));
+  route('POST', '/api/tenancies/:id/inventories/:iid/complete', ({ user, params, body }) => tcmd(C.completeInventory)({ user, params, body: { ...body, invId: params.iid } }));
+  route('POST', '/api/tenancies/:id/tenant/inventories/:iid/attendance', ({ user, params, body }) => tcmd(C.tenantInventoryAttendance, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
+  route('POST', '/api/tenancies/:id/tenant/inventories/:iid/response', ({ user, params, body }) => tcmd(C.tenantInventoryResponse, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
+
+  // Marketplace
+  route('POST', '/api/listings', ({ user, body }) => ({ ok: true, ...market.create(user, body) }));
+  route('PUT', '/api/listings/:id', ({ user, params, body }) => market.update(user, params.id, body));
+  route('PUT', '/api/listings/:id/photo', ({ user, params, body }) => market.setPhoto(user, params.id, body), { bodyLimit: 1.2e6 });
+  route('GET', '/api/listings/:id/photo', ({ user, params }) => market.photo(user, params.id));
+  route('POST', '/api/listings/:id/status', ({ user, params, body }) => market.setStatus(user, params.id, body, { blocked: user.role === 'owner' && billing.blocked(user.org_id) }));
+  route('POST', '/api/listings/:id/enquiries', ({ user, params, body }) => ({ ok: true, ...market.enquire(user, params.id, body) }));
+  route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));
+
   // Billing
   route('POST', '/api/billing/checkout', ({ user }) => { ownerOnly(user); return { ok: true, ...billing.checkout(user.org_id) }; });
   route('POST', '/api/billing/cancel', ({ user }) => { ownerOnly(user); billing.cancel(user.org_id); return { ok: true }; });
@@ -328,7 +349,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!r) return send(res, 404, { error: 'Not found.' });
     try {
       const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(url.pathname.match(r.re)[i + 1])]));
-      const rawBody = req.method === 'GET' ? '' : await readBody(req);
+      const rawBody = req.method === 'GET' ? '' : await readBody(req, r.bodyLimit);
       // Cross-site request guard: browsers cannot add this header to a cross-origin request without CORS approval.
       if (req.method !== 'GET' && url.pathname !== '/api/billing/webhook' && req.headers['x-rentwatch'] !== '1') throw new HttpError(403, 'Missing request header.');
       let body = {};

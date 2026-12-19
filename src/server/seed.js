@@ -23,6 +23,12 @@ export async function seed({ db, repo, billing }) {
     const full = rv => Object.fromEntries(EVID.map(([k], i) => [k, k === 'licence'
       ? { applies: false, basis: 'No licensing scheme covers this street (owner checked the council map).', owner: 'Sam Patel', history: [] }
       : { applies: true, basis: '', owner: 'Sam Patel', ref: refs[i], delivered: addMonths(t0, -26), review: rv(i), verifier: 'Ravi Shah (lettings consultant)', history: [] }]));
+    const checkin = (d, ref, resp) => ({ id: uid(), type: 'checkin', status: 'completed', date: d, time: '10:00', conductor: 'clerk',
+      clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: '', booked: Date.parse(addDays(d, -7) + 'T09:00:00Z'), by: 'Sam Patel',
+      attendance: { answer: 'confirmed', note: '', t: Date.parse(addDays(d, -5) + 'T09:00:00Z') }, history: [], completed: d, reportRef: ref + ' (PDF, 42 photos)',
+      summary: 'Clean throughout. Walls freshly painted in magnolia. Carpets in good condition with light wear on the stairs. Kitchen appliances working. Small chip on the bathroom basin noted and photographed.',
+      differences: '', meters: { electric: '04512', gas: '01877', water: '' }, keys: 4, tenantPresent: true, completedBy: 'Sam Patel',
+      tenantResponse: resp ? { answer: resp, text: '', t: Date.parse(addDays(d, 3) + 'T09:00:00Z') } : null });
     const make = o => {
       const base = newTenancyDoc({ orgId, actorName: 'Sam Patel' });
       const t = { ...base, status: 'active', setupStep: 6, authority: 'Leeds City Council', scope: { eng: true, type: true, single: true, monthly: true, auth: true }, ...o, tenant: { ...base.tenant, ...o.tenant } };
@@ -37,7 +43,8 @@ export async function seed({ db, repo, billing }) {
     // 1. £950 a month, three months unpaid, landlord's plan proposal waiting, evidence overdue.
     const s1 = addMonths(m1, -27);
     const T1 = make({ address: '12 Hawthorn Grove, Leeds', postcode: 'LS6 2QT', tenant: { name: 'Jordan Ellis', email: DEMO.tenant.email, phone: '07700 900123', channel: 'email' },
-      start: s1, firstDue: s1, dueDay: 1, rent: 95000, ref: 'HG12-ELLIS', deposit: 109600, lastRecon: ts - 3 * 36e5, evidence: full(i => addDays(t0, -20 - i * 9)), tenantUser: tenantId });
+      start: s1, firstDue: s1, dueDay: 1, rent: 95000, ref: 'HG12-ELLIS', deposit: 109600, lastRecon: ts - 3 * 36e5, evidence: full(i => addDays(t0, -20 - i * 9)), tenantUser: tenantId,
+      inventories: [checkin(s1, 'INV-HG12-0921', null)] });
     finish(T1, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.slice(0, -3).forEach(c => pay(t, c));
@@ -54,7 +61,8 @@ export async function seed({ db, repo, billing }) {
     const s2 = addMonths(addDays(t0, -4), -8);
     const T2 = make({ address: 'Flat 4, 88 Kirkstall Road, Leeds', postcode: 'LS3 1HS', tenant: { name: 'Morgan Reid', email: 'morgan.reid@example.com', phone: '07700 900456', channel: 'text', format: 'large print', safe: 'No calls before 10am' },
       start: s2, firstDue: s2, dueDay: Number(s2.slice(8)), shortMonth: 'last', rent: 115000, ref: 'KR88-REID', deposit: 132600, lastRecon: ts - 30 * 36e5,
-      evidence: full(i => addDays(t0, 60 + i * 90)), uc: { relevant: true, type: 'managed', decision: 'none' } });
+      evidence: full(i => addDays(t0, 60 + i * 90)), uc: { relevant: true, type: 'managed', decision: 'none' },
+      inventories: [checkin(s2, 'INV-KR88-0412', 'agreed')] });
     finish(T2, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.slice(0, -1).forEach(c => pay(t, c, 2));
@@ -72,13 +80,43 @@ export async function seed({ db, repo, billing }) {
     const s3 = addMonths(t0, -14);
     const T3 = make({ address: '5 Chapel Street, Leeds', postcode: 'LS6 3JR', tenant: { name: 'Alex Kowalski', email: 'alex.k@example.com', phone: '07700 900789', channel: 'email' },
       start: s3, firstDue: s3, dueDay: Number(s3.slice(8)), shortMonth: 'last', rent: 82500, ref: 'CS5-KOWAL', deposit: 95100, lastRecon: ts - 2 * 36e5,
-      evidence: full(i => addDays(t0, i === 2 ? 18 : 200 + i * 40)) });
+      evidence: full(i => addDays(t0, i === 2 ? 18 : 200 + i * 40)),
+      inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')] });
     finish(T3, t => { t.entries.filter(e => e.type === 'charge').forEach(c => pay(t, c, 0)); t.rec.state = 'none'; });
 
     // 4. Setup paused at the Rent step.
     const T4 = repo.create({ ...newTenancyDoc({ orgId, actorName: 'Sam Patel' }), status: 'draft', setupStep: 3, address: '21 Otley Road, Leeds', postcode: 'LS6 2AA', authority: 'Leeds City Council', licensing: 'selective',
       scope: { eng: true, type: true, single: true, monthly: true, auth: true },
-      tenant: { name: 'Priya Nair', email: 'priya.n@example.com', phone: '', channel: 'email', format: 'standard', safe: '' }, start: addDays(t0, 10) });
+      tenant: { name: 'Priya Nair', email: 'priya.n@example.com', phone: '', channel: 'email', format: 'standard', safe: '' }, start: addDays(t0, 10),
+      inventories: [{ id: uid(), type: 'checkin', status: 'booked', date: addDays(t0, 10), time: '10:00', conductor: 'clerk', clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: 'Keys with neighbour at no. 23.', booked: ts - 2 * 864e5, by: 'Sam Patel', attendance: null, history: [] }] });
     audit(T4, 'Setup started. Resume to finish rent and evidence details.');
+
+    // Marketplace: three adverts from Patel Homes and three from a second fictional landlord.
+    const otherOrg = uid();
+    db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', otherOrg, 'Aire Valley Homes (fictional)', null, ts);
+    const L = (org, status, doc, ago) => {
+      const id = uid(), at = ts - ago * 864e5;
+      const full = { bathrooms: 1, holding: 0, councilTax: 'B', bills: false, furnished: 'unfurnished', features: [], tenancyId: null, ...doc };
+      db.run('INSERT INTO listings (id, org_id, status, doc, created_at, updated_at, published_at) VALUES (?,?,?,?,?,?,?)', id, org, status, JSON.stringify(full), at, at, status === 'draft' ? null : at);
+      return id;
+    };
+    const desc = s => s + ' Families, pets on request and people receiving benefits are welcome to apply.';
+    const hp = L(orgId, 'live', { title: 'Two-bedroom terrace near Woodhouse Moor', type: 'house', area: 'Hyde Park, Leeds', district: 'LS6', bedrooms: 2, rent: 105000, deposit: 121100, holding: 24200,
+      available: addDays(t0, 21), epc: 'C', councilTax: 'B', features: ['Garden', 'Gas central heating', 'Bus routes to the city centre'],
+      description: desc('A bright through-terrace with a south-facing yard, a modern kitchen and two double bedrooms. Five minutes\' walk from Woodhouse Moor and the shops on Hyde Park Corner.') }, 6);
+    L(orgId, 'draft', { title: 'Studio flat in the city centre', type: 'studio', area: 'City Centre, Leeds', district: 'LS1', bedrooms: 0, rent: 72500, deposit: 83600, available: addDays(t0, 40), epc: '', furnished: 'furnished',
+      description: 'A compact furnished studio close to the station.' }, 1);
+    L(orgId, 'let', { title: 'One-bedroom flat by the canal', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 79500, deposit: 91700, available: addDays(t0, -30), epc: 'C',
+      description: desc('A first-floor flat overlooking the Leeds and Liverpool Canal, with allocated parking and a separate kitchen.') }, 45);
+    L(otherOrg, 'live', { title: 'One-bedroom flat with a balcony', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 82500, deposit: 95100, available: addDays(t0, 14), epc: 'B', furnished: 'furnished',
+      councilTax: 'A', features: ['Balcony', 'Lift', 'Bike store'], description: desc('A modern furnished flat in a small block with a lift, a west-facing balcony and secure bike storage.') }, 3);
+    L(otherOrg, 'live', { title: 'Room in a friendly shared house', type: 'room', area: 'Burley, Leeds', district: 'LS4', bedrooms: 1, rent: 52000, deposit: 60000, available: addDays(t0, 7), epc: 'D', furnished: 'furnished',
+      bills: true, councilTax: 'B', features: ['Bills included', 'Shared kitchen', 'Wi-Fi'], description: desc('A large double room in a four-person shared house. Bills and Wi-Fi are included in the rent.') }, 9);
+    L(otherOrg, 'live', { title: 'Four-bedroom family home with a garden', type: 'house', area: 'Roundhay, Leeds', district: 'LS8', bedrooms: 4, bathrooms: 2, rent: 175000, deposit: 201900, holding: 40300,
+      available: addDays(t0, 35), epc: 'C', councilTax: 'E', features: ['Garden', 'Driveway', 'Near Roundhay Park'], description: desc('A semi-detached family home with a long rear garden, a driveway for two cars and two bathrooms, ten minutes from Roundhay Park.') }, 12);
+    const enq = (listing, kind, name, email, message, preferred, status, reply, ago) => db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, reply, replied_at, created_at)
+      VALUES (?,?,?,NULL,?,?,?,'',?,?,?,?,?,?)`, uid(), listing, orgId, kind, name, email, message, preferred, status, reply, reply ? ts - (ago - 1) * 864e5 : null, ts - ago * 864e5);
+    enq(hp, 'viewing', 'Priya Shah', 'priya.shah@example.com', 'Hello, I work at the hospital and would love to see the house. Is the yard private?', 'Weekday evenings after 6pm', 'new', null, 1);
+    enq(hp, 'enquiry', 'Tom Bennett', 'tom.b@example.com', 'Is there space for a bike inside, and is the second bedroom a double?', '', 'replied', 'Hi Tom, yes to both: the hallway takes a bike and both bedrooms are doubles.', 3);
   });
 }

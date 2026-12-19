@@ -61,6 +61,10 @@ The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcor
 ```
 web/               React client built on the NokGridCore design system (@nokgridcore/ui)
   App.jsx          shell, dialogs, toasts, polling
+  market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
+  inventory.jsx    landlord inventories: book check-in and check-out, record reports
+  homes.jsx        tenant home search, viewing requests and enquiries
+  listing.jsx      listing card, photo and key facts shared by both sides
   analytics.jsx    landlord analytics: who paid, who hasn't, amount owed, recovery, legal readiness, risk
   nav.jsx          left sidebar (Sidebar, MenuItem); a Drawer on screens under 900px
   ui.jsx           wrappers mapping RentWatch patterns onto design-system components
@@ -74,7 +78,8 @@ public/index.html  app shell, served at /app
 src/shared/        domain.js: money, scheduling, evidence, plan and Ground 8 rules (used by both sides)
 src/server/
   app.js           HTTP routes, role-scoped views, access checks, idempotency
-  commands.js      every state transition, validated on the server
+  commands.js      every state transition, validated on the server (including inventory bookings)
+  market.js        listings and enquiries: drafts, advert rules before going live, photos, replies
   repo.js          tenancy aggregate, append-only ledger, charge posting, audit
   auth.js          scrypt passwords, sessions, hashed single-use tokens, MFA, rate limits
   outbox.js        durable message queue with a recheck right before dispatch

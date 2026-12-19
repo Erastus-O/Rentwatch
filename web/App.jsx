@@ -10,12 +10,15 @@ import { Portfolio, Setup, Evidence, Billing, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
 import { TenantHome } from './tenant.jsx';
-import { SideNav, NavDrawer, PAGES } from './nav.jsx';
+import { SideNav, NavDrawer, PAGES, TENANT_PAGES } from './nav.jsx';
+import { Marketplace } from './market.jsx';
+import { Inventories } from './inventory.jsx';
+import { TenantHomes } from './homes.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
-const NAV = PAGES;
+const NAV = [...PAGES, ...TENANT_PAGES];
 const ACCESS = ['signin', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
@@ -108,9 +111,9 @@ export function App() {
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S) body = <Access />;
-  else if (S.user.role === 'tenant') body = S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
+  else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, analytics: Analytics, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Billing, guide: Guide }[ui.view] || Portfolio;
+    const View = { portfolio: Portfolio, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Billing, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;

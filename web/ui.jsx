@@ -146,7 +146,7 @@ export function useValues(fields) {
 export function Fields({ fields, values, set, cols = 1 }) {
   return (
     <div className={cols === 2 ? 'grid2' : 'stackf'}>
-      {fields.map((f, i) => f.node ? <div key={i} className="full">{f.node}</div>
+      {fields.filter(f => !f.when || f.when(values)).map((f, i) => f.node ? <div key={i} className="full">{f.node}</div>
         : <div key={f.name} className={f.type === 'checkbox' || f.type === 'textarea' || f.full ? 'full' : ''}><Field f={f} value={values[f.name]} onChange={set(f.name)} /></div>)}
     </div>
   );

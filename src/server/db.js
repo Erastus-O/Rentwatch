@@ -110,6 +110,25 @@ CREATE TABLE IF NOT EXISTS invoices (
 CREATE TABLE IF NOT EXISTS billing_events (
   id TEXT PRIMARY KEY, org_id TEXT, type TEXT NOT NULL, created INTEGER NOT NULL, received_at INTEGER NOT NULL, outcome TEXT
 );
+CREATE TABLE IF NOT EXISTS listings (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id),
+  status TEXT NOT NULL CHECK (status IN ('draft','live','let','withdrawn')),
+  doc TEXT NOT NULL, photo TEXT,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, published_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS listings_status ON listings(status, published_at);
+CREATE TABLE IF NOT EXISTS enquiries (
+  id TEXT PRIMARY KEY,
+  listing_id TEXT NOT NULL REFERENCES listings(id),
+  org_id TEXT NOT NULL,
+  user_id TEXT REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('enquiry','viewing')),
+  name TEXT NOT NULL, email TEXT, phone TEXT, message TEXT NOT NULL, preferred TEXT,
+  status TEXT NOT NULL CHECK (status IN ('new','replied','closed')),
+  reply TEXT, replied_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS enquiries_once ON enquiries(listing_id, user_id) WHERE user_id IS NOT NULL AND status != 'closed';
 CREATE TABLE IF NOT EXISTS idempotency (
   user_id TEXT NOT NULL, key TEXT NOT NULL, route TEXT NOT NULL,
   status INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -150,6 +169,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

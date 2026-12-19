@@ -1,8 +1,8 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
@@ -75,6 +75,7 @@ export function TenantHome({ t, preview = false }) {
           ]} />
         {rows.length > 24 && <Note>Showing the latest 24 entries. Download the statement for the full history.</Note>}
       </Panel>
+      {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit."><TenantInventory t={t} preview={preview} /></Panel>}
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
         <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>
@@ -89,4 +90,53 @@ export function TenantHome({ t, preview = false }) {
       </Panel>
     </>
   );
+}
+
+// Inventory appointments and reports, as the tenant sees them.
+function TenantInventory({ t, preview }) {
+  const { run, openDialog } = useApp();
+  const path = (i, what) => `/api/tenancies/${t.id}/tenant/inventories/${i.id}/${what}`;
+  const changeTime = i => openDialog({
+    title: 'Ask for another time', ok: 'Send',
+    intro: <p>{invLabel(i.type)} on {fD(i.date)} at {i.time}.</p>,
+    fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
+    submit: v => run(() => api('POST', path(i, 'attendance'), { answer: 'change', note: v.note }), 'Sent. Your landlord will suggest a new time.'),
+  });
+  const comment = i => openDialog({
+    title: 'Comment on the report', ok: 'Send comments',
+    intro: <Note>Say what you disagree with or want recorded, for example damage that was there before you moved in. Your comments are kept with the report.</Note>,
+    fields: [{ name: 'text', label: 'Your comments', type: 'textarea', required: true, height: 120 }],
+    submit: v => run(() => api('POST', path(i, 'response'), { answer: 'comments', text: v.text }), 'Comments sent to your landlord'),
+  });
+  return (t.inventories || []).slice().reverse().map(i => (
+    <div key={i.id} className="tinv">
+      <h3>{invLabel(i.type)} <Tag c={i.status === 'completed' ? 't-ok' : 't-info'}>{i.status === 'completed' ? 'Completed' : 'Booked'}</Tag></h3>
+      {i.status === 'booked' ? (
+        <>
+          <p><b>{fD(i.date)} at {i.time}</b>, carried out by {i.conductor === 'clerk' ? `${i.clerk?.name}${i.clerk?.company ? ', ' + i.clerk.company : ''}` : 'your landlord'}.</p>
+          {!i.tenantInvited ? <Note>You haven't been asked to attend, but you can ask your landlord if you'd like to.</Note>
+            : i.attendance?.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed you'll be there">Being there lets you point out anything you want recorded.</Gate>
+            : i.attendance?.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{i.attendance.note}” Your landlord will move it and ask you again.</Gate>
+            : !preview && <><p>You're invited to attend. Being there lets you point out anything you want recorded.</p>
+              <Row><Btn kind="primary" onClick={() => run(() => api('POST', path(i, 'attendance'), { answer: 'confirmed' }), "Thanks. You're confirmed.")}>I can attend</Btn><Btn kind="secondary" onClick={() => changeTime(i)}>Ask for another time</Btn></Row></>}
+        </>
+      ) : (
+        <>
+          <KeyVals label="Report summary" items={[
+            ['Carried out', `${fD(i.completed)}${i.conductor === 'clerk' && i.clerk ? ' by ' + i.clerk.name : ''}`],
+            ['Condition', i.summary],
+            ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : []),
+            ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],
+            ['Keys', i.keys ?? 'Not recorded'],
+            ['Full report', i.reportRef + ' (ask your landlord for a copy)'],
+          ]} />
+          {i.tenantResponse ? (i.tenantResponse.answer === 'agreed'
+            ? <Gate tone="ok" title="You agreed with this report">{fT(i.tenantResponse.t)}</Gate>
+            : <Gate tone="info" title="You commented on this report">“{i.tenantResponse.text}”</Gate>)
+            : !preview && <><p>Please check the summary. If something is wrong or missing, say so now.</p>
+              <Row><Btn kind="primary" onClick={() => run(() => api('POST', path(i, 'response'), { answer: 'agreed' }), 'Thanks. Your agreement is recorded.')}>I agree with the report</Btn><Btn kind="secondary" onClick={() => comment(i)}>Add comments</Btn></Row></>}
+        </>
+      )}
+    </div>
+  ));
 }

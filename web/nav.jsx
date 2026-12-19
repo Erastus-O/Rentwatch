@@ -12,11 +12,12 @@ import { gbp, bal, urgency } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['analytics', 'Analytics', 'BarChart3'],
+  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['billing', 'Billing', 'CreditCard'],
   ['guide', 'Landlord guide', 'FileText'],
 ];
+export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 const shortAddress = a => String(a || 'New tenancy').split(',')[0];
 
@@ -42,11 +43,12 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon} active={page === k || (k === 'portfolio' && !page && !ui.tid)} onSelect={() => nav(k)} />)}
+            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon} active={page === k || (k === 'portfolio' && !page && !ui.tid)} onSelect={() => nav(k, { lid: null })} />)}
           </SidebarGroup>
         ) : (
           <SidebarGroup label="Your tenancy" showLabel>
-            <Item collapsed={collapsed} href="#account" label="Rent account" icon="Receipt" active onSelect={() => { scrollTo(0, 0); onNavigate?.(); }} />
+            {TENANT_PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={k === 'homes' ? ui.view === 'homes' : ui.view !== 'homes'} onSelect={() => nav(k, { home: null })} />)}
           </SidebarGroup>
         )}
         {owner && tenancies.length > 0 && (

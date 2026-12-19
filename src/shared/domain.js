@@ -506,3 +506,64 @@ export function portfolioAnalytics(tenancies, today = T0()) {
     possession: owing.filter(r => r.position).sort((a, b) => a.position.rank - b.position.rank || b.balance - a.balance),
   };
 }
+
+/* ---------------- marketplace listings ----------------
+   Rules a rental advert in England has to meet before it goes live. RentWatch checks the advert's own
+   words and figures; it is not legal advice. */
+export const PROPERTY_TYPES = [['flat', 'Flat'], ['house', 'House'], ['maisonette', 'Maisonette'], ['studio', 'Studio'], ['room', 'Room in a shared house']];
+export const FURNISHING = [['unfurnished', 'Unfurnished'], ['part', 'Part furnished'], ['furnished', 'Furnished']];
+export const EPC_BANDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+export const TAX_BANDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+export const LISTING_STATUS = { draft: ['Draft', 't-mute'], live: ['Live', 't-ok'], let: ['Let agreed', 't-info'], withdrawn: ['Withdrawn', 't-mute'] };
+export const typeLabel = k => (PROPERTY_TYPES.find(x => x[0] === k) || [k, k])[1];
+export const furnLabel = k => (FURNISHING.find(x => x[0] === k) || [k, k])[1];
+
+// Tenant Fees Act 2019: deposit capped at 5 weeks' rent (6 if annual rent is £50,000 or more); holding deposit at 1 week.
+export const weeklyRent = monthly => Math.floor(monthly * 12 / 52);
+export const depositCap = monthly => weeklyRent(monthly) * (monthly * 12 >= 5000000 ? 6 : 5);
+export const holdingCap = monthly => weeklyRent(monthly);
+
+// Phrases that would make an advert unlawful or misleading: refusing people on benefits or with children,
+// or inviting offers above the advertised rent (rental bidding is banned).
+const BANNED = [
+  [/\bno\s*(dss|benefits?|housing benefit|universal credit|uc|lha)\b/i, 'It must not refuse people who receive benefits ("No DSS" and similar).'],
+  [/\bno\s*(kids|children|families|babies)\b/i, 'It must not refuse families with children.'],
+  [/\b(professionals?|working people) only\b/i, 'It must not limit the home to working people only, which excludes people on benefits.'],
+  [/\b(offers?\s+(over|above|in excess of)|best offers?|highest offers?|bids?|bidding)\b/i, 'It must not invite offers above the advertised rent: rental bidding is banned.'],
+];
+export function listingProblems(l) {
+  const r = [];
+  if (!str2(l.title)) r.push('Add a short title.');
+  if (!PROPERTY_TYPES.some(x => x[0] === l.type)) r.push('Choose the type of home.');
+  if (!str2(l.area)) r.push('Add the area, for example "Headingley, Leeds".');
+  if (!/^[A-Z]{1,2}\d[A-Z\d]?$/.test(String(l.district || '').toUpperCase().replace(/\s/g, ''))) r.push('Add the postcode district, for example LS6.');
+  if (!(l.bedrooms >= 0 && l.bedrooms <= 20)) r.push('Add the number of bedrooms (0 for a studio).');
+  if (!(l.rent > 0)) r.push('State the monthly rent: an advert must show one fixed price.');
+  if (!isISODate(l.available)) r.push('Add the date the home is available from.');
+  if (!EPC_BANDS.includes(l.epc)) r.push('Add the EPC rating: adverts must show it.');
+  else if (['F', 'G'].includes(l.epc)) r.push(`An EPC rating of ${l.epc} is below the legal minimum of E for letting, unless a registered exemption applies.`);
+  if (l.rent > 0 && l.deposit > depositCap(l.rent)) r.push(`The deposit is above the legal cap of ${gbp(depositCap(l.rent))} (${l.rent * 12 >= 5000000 ? 6 : 5} weeks' rent).`);
+  if (l.rent > 0 && l.holding > holdingCap(l.rent)) r.push(`The holding deposit is above the legal cap of ${gbp(holdingCap(l.rent))} (1 week's rent).`);
+  if (str2(l.description).length < 40) r.push('Write a description of at least 40 characters.');
+  const text = [l.title, l.description, ...(l.features || [])].join(' ');
+  for (const [re, why] of BANNED) if (re.test(text)) r.push('The wording needs changing. ' + why);
+  return r;
+}
+const str2 = v => String(v ?? '').trim();
+
+/* ---------------- inventories ----------------
+   A check-in inventory records the home's condition when the tenant moves in; the check-out compares
+   against it when they leave. Together they are the main evidence in a deposit dispute. */
+export const INV_TYPES = [['checkin', 'Check-in inventory'], ['checkout', 'Check-out inventory']];
+export const invLabel = k => (INV_TYPES.find(x => x[0] === k) || [k, k])[1];
+export const INV_STATUS = { booked: ['Booked', 't-info'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
+export const currentInventory = (t, type) => (t.inventories || []).filter(i => i.type === type && i.status !== 'cancelled').slice(-1)[0] || null;
+// What the landlord should know before relying on the inventories, for example in a deposit dispute.
+export function inventoryNotes(t) {
+  const ci = currentInventory(t, 'checkin'), co = currentInventory(t, 'checkout'), r = [];
+  if (!ci) r.push('No check-in inventory is recorded. Without one, deductions from the deposit are hard to justify.');
+  else if (ci.status === 'booked') r.push(`Check-in booked for ${fD(ci.date)}.`);
+  else if (!ci.tenantResponse) r.push('The tenant has not yet agreed or commented on the check-in report.');
+  if (co?.status === 'booked' && (!ci || ci.status !== 'completed')) r.push('The check-out has no completed check-in to compare against.');
+  return r;
+}
