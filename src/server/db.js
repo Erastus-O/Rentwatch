@@ -1,0 +1,155 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const SCHEMA = `
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS orgs (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id),
+  role TEXT NOT NULL CHECK (role IN ('owner','tenant')),
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pw_hash TEXT NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  tenancy_id TEXT,
+  terms_version TEXT, privacy_ack_at INTEGER,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  hash TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('verify','reset','mfa')),
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL, used_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tenancies (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES orgs(id),
+  status TEXT NOT NULL CHECK (status IN ('draft','active','referred','returned','archived')),
+  rev INTEGER NOT NULL DEFAULT 1,
+  doc TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  hash TEXT PRIMARY KEY,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  channel TEXT, expires_at INTEGER NOT NULL, used_at INTEGER, cancelled_at INTEGER, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ledger (
+  id TEXT PRIMARY KEY,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  type TEXT NOT NULL CHECK (type IN ('charge','receipt','reversal','opening')),
+  pence INTEGER NOT NULL,
+  effective_date TEXT NOT NULL,
+  period TEXT,
+  ref TEXT, source TEXT, source_event TEXT,
+  reverses TEXT REFERENCES ledger(id),
+  note TEXT, actor TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_one_charge_per_period ON ledger(tenancy_id, period) WHERE type = 'charge';
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_unique_source_event ON ledger(tenancy_id, source_event) WHERE source_event IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_one_reversal ON ledger(reverses) WHERE reverses IS NOT NULL;
+CREATE TABLE IF NOT EXISTS holds (
+  id TEXT PRIMARY KEY,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  type TEXT NOT NULL, reason TEXT NOT NULL,
+  opened_at INTEGER NOT NULL, opened_by TEXT NOT NULL,
+  cleared TEXT
+);
+CREATE TABLE IF NOT EXISTS plans (
+  id TEXT PRIMARY KEY,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  version INTEGER NOT NULL,
+  originator TEXT NOT NULL CHECK (originator IN ('owner','tenant')),
+  extra INTEGER NOT NULL CHECK (extra > 0),
+  first_date TEXT NOT NULL, review_date TEXT NOT NULL,
+  status TEXT NOT NULL,
+  baseline INTEGER, accepted_at TEXT, accepted_by TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (tenancy_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS plans_one_current_agreement ON plans(tenancy_id) WHERE status = 'accepted';
+CREATE TABLE IF NOT EXISTS audit (
+  id TEXT PRIMARY KEY,
+  org_id TEXT, tenancy_id TEXT,
+  actor TEXT NOT NULL, text TEXT NOT NULL,
+  vis TEXT NOT NULL CHECK (vis IN ('internal','shared')),
+  entity_rev INTEGER, correlation_id TEXT,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_by_tenancy ON audit(tenancy_id, at);
+CREATE TABLE IF NOT EXISTS outbox (
+  id TEXT PRIMARY KEY,
+  org_id TEXT, tenancy_id TEXT,
+  kind TEXT NOT NULL, channel TEXT, recipient TEXT, subject TEXT, body TEXT,
+  status TEXT NOT NULL CHECK (status IN ('queued','sent','delivered','failed','cancelled')),
+  dedupe_key TEXT NOT NULL UNIQUE,
+  attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, available_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  org_id TEXT PRIMARY KEY REFERENCES orgs(id),
+  state TEXT NOT NULL,
+  trial_ends TEXT, period_end TEXT, grace_ends TEXT,
+  price_version TEXT, provider_customer TEXT, provider_subscription TEXT, checkout_session TEXT,
+  last_event_at INTEGER, last_event_id TEXT
+);
+CREATE TABLE IF NOT EXISTS invoices (
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL, provider_event TEXT
+);
+CREATE TABLE IF NOT EXISTS billing_events (
+  id TEXT PRIMARY KEY, org_id TEXT, type TEXT NOT NULL, created INTEGER NOT NULL, received_at INTEGER NOT NULL, outcome TEXT
+);
+CREATE TABLE IF NOT EXISTS idempotency (
+  user_id TEXT NOT NULL, key TEXT NOT NULL, route TEXT NOT NULL,
+  status INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, key)
+);
+`;
+
+export function openDb(file = ':memory:') {
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SCHEMA);
+  return wrap(db);
+}
+
+function wrap(db) {
+  const cache = new Map();
+  const stmt = sql => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
+  let depth = 0;
+  return {
+    raw: db,
+    get: (sql, ...a) => stmt(sql).get(...a),
+    all: (sql, ...a) => stmt(sql).all(...a),
+    run: (sql, ...a) => stmt(sql).run(...a),
+    exec: sql => db.exec(sql),
+    // Serialises a unit of work. Handlers are synchronous inside, so no other request can interleave.
+    tx(fn) {
+      if (depth > 0) return fn();
+      depth++;
+      db.exec('BEGIN IMMEDIATE');
+      try { const r = fn(); db.exec('COMMIT'); return r; }
+      catch (e) { db.exec('ROLLBACK'); throw e; }
+      finally { depth--; }
+    },
+    close: () => db.close(),
+  };
+}
+
+export function wipe(db) {
+  db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
+    DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
+}

@@ -1,0 +1,29 @@
+import { createApp } from './app.js';
+
+const env = process.env;
+const port = Number(env.PORT || 3000);
+const demo = env.DEMO_MODE !== 'false';
+if (!demo && !env.WEBHOOK_SECRET) {
+  console.error('WEBHOOK_SECRET is required when DEMO_MODE=false.');
+  process.exit(1);
+}
+const app = createApp({
+  dbFile: env.DB_FILE || 'data/rentwatch.db',
+  demo,
+  webhookSecret: env.WEBHOOK_SECRET || 'dev-webhook-secret',
+  secureCookies: env.SECURE_COOKIES === 'true',
+  dispatchDelayMs: Number(env.DISPATCH_DELAY_MS ?? 30000),
+  log: (level, e) => console.error(new Date().toISOString(), level, e?.stack || e),
+});
+
+const { db, repo, outbox } = app.deps;
+if (demo && !db.get('SELECT id FROM orgs LIMIT 1')) {
+  await app.seed();
+  console.log('Seeded the fictional Leeds demo account.');
+}
+
+// Background work: dispatch the outbox every few seconds; post due charges and reconcile hourly.
+setInterval(() => { try { outbox.process(); } catch (e) { console.error(e); } }, 3000).unref();
+setInterval(() => { try { repo.syncAll(); } catch (e) { console.error(e); } }, 36e5).unref();
+
+app.server.listen(port, () => console.log(`RentWatch on http://localhost:${port}${demo ? ' (demo mode)' : ''}`));

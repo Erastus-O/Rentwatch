@@ -1,0 +1,381 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join, dirname, extname } from 'node:path';
+import { openDb, wipe } from './db.js';
+import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
+import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
+import { makeOutbox } from './outbox.js';
+import { makeBilling } from './billing.js';
+import * as C from './commands.js';
+import { seed } from './seed.js';
+import { now, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows } from '../shared/domain.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const STATIC = {
+  '/': ['public/index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['public/app.js', 'text/javascript; charset=utf-8'],
+  '/styles.css': ['public/styles.css', 'text/css; charset=utf-8'],
+  '/shared/domain.js': ['src/shared/domain.js', 'text/javascript; charset=utf-8'],
+};
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', secureCookies = false, dispatchDelayMs = 30e3, log = () => {} } = {}) {
+  const db = openDb(dbFile);
+  const repo = makeRepo(db);
+  const auth = makeAuth(db);
+  const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });
+  const billing = makeBilling(db, { secret: webhookSecret });
+  const deps = { db, repo, auth, outbox, billing };
+
+  /* ---------- views ---------- */
+  function inviteStatus(t) {
+    if (t.tenantUser) return { state: 'joined' };
+    const r = db.get('SELECT * FROM invites WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL ORDER BY created_at DESC LIMIT 1', t.id);
+    if (!r) return { state: 'none' };
+    return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
+  }
+  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t) });
+  // Tenants never receive internal notes, contact restrictions, hold reasons, legal drafts or the internal audit.
+  const tenantView = t => ({
+    id: t.id, address: t.address, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
+    shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
+    tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
+    entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
+    plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
+    holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
+    ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
+  });
+
+  /* ---------- access ---------- */
+  // Authorisation comes from the server-side membership, never from a role the browser selects.
+  function access(user, id, roles = ['owner']) {
+    const r = db.get('SELECT org_id FROM tenancies WHERE id = ?', id);
+    if (!r || !roles.includes(user.role)) throw notFound();
+    if (user.role === 'owner' && r.org_id !== user.org_id) throw notFound();
+    if (user.role === 'tenant' && user.tenancy_id !== id) throw notFound();
+  }
+  function ctxFor(user, t, extra = {}) {
+    return {
+      db, repo, outbox, user, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
+      audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
+      ...extra,
+    };
+  }
+  const tcmd = (fn, roles = ['owner']) => ({ user, params, body, idem }) => {
+    access(user, params.id, roles);
+    const result = repo.mutate(params.id, t => fn(t, body, ctxFor(user, t, { idempotencyKey: idem })));
+    return { ok: true, result: result ?? null };
+  };
+  const ownerOnly = user => { if (user.role !== 'owner') throw notFound(); };
+
+  /* ---------- routes ---------- */
+  const routes = [];
+  const route = (method, path, handler, opts = {}) => {
+    const keys = [];
+    const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
+    routes.push({ method, re, keys, handler, auth: opts.auth !== false, idempotent: !!opts.idempotent });
+  };
+
+  // Session
+  route('GET', '/api/state', ({ user }) => {
+    if (user.role === 'tenant') {
+      repo.syncAll(user.org_id);
+      const t = repo.load(user.tenancy_id);
+      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null };
+    }
+    repo.syncAll(user.org_id);
+    const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
+    const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
+    return {
+      serverNow: now(), demo, user: publicUser(user),
+      org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: LIMIT },
+      tenancies: ids.map(id => ownerView(repo.load(id))),
+    };
+  });
+  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
+
+  // Accounts
+  route('POST', '/api/auth/signup', async ({ body }) => {
+    const name = String(body.name || '').trim().slice(0, 120), email = String(body.email || '').trim().toLowerCase().slice(0, 200), pw = String(body.password || '');
+    if (!name) throw bad('Enter your name.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email.');
+    if (pw.length < 10) throw bad('Use at least 10 characters.');
+    if (!body.terms || !body.privacy) throw bad('Accept the terms and privacy information.');
+    // The same response is given whether or not the email exists, so membership is not revealed.
+    if (db.get('SELECT id FROM users WHERE email = ?', email)) return { ok: true, email };
+    const hash = await hashPassword(pw);
+    const r = db.tx(() => {
+      const orgId = uid(), userId = uid();
+      db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', orgId, String(body.org || '').trim().slice(0, 120) || name, userId, now());
+      db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'owner', ?,?,?,0,?,?,?)`, userId, orgId, name, email, hash, TERMS_VERSION, now(), now());
+      billing.ensure(orgId);
+      const token = auth.issueToken('verify', userId, 864e5);
+      outbox.enqueue({ orgId, kind: 'verify', channel: 'email', recipient: email, subject: 'Verify your RentWatch email', body: 'Open your verification link. It works once and expires in 24 hours.', dedupe: 'verify:' + sha256(token) });
+      return token;
+    });
+    return { ok: true, email, demo: demo ? { verifyToken: r } : undefined };
+  }, { auth: false });
+  route('POST', '/api/auth/verify', ({ body }) => {
+    const userId = auth.consumeToken('verify', String(body.token || ''));
+    if (!userId) throw bad('This link has expired or has already been used.');
+    db.run('UPDATE users SET verified = 1 WHERE id = ?', userId);
+    return { ok: true };
+  }, { auth: false });
+  route('POST', '/api/auth/resend-verification', ({ user }) => {
+    ownerOnly(user);
+    if (user.verified) return { ok: true };
+    const token = auth.issueToken('verify', user.id, 864e5);
+    outbox.enqueue({ orgId: user.org_id, kind: 'verify', channel: 'email', recipient: user.email, subject: 'Verify your RentWatch email', body: 'Your new verification link. Earlier links no longer work.', dedupe: 'verify:' + sha256(token) });
+    return { ok: true, demo: demo ? { verifyToken: token } : undefined };
+  });
+  route('POST', '/api/auth/signin', async ({ body, res }) => {
+    const email = String(body.email || '').trim().toLowerCase();
+    auth.checkRate('signin:' + email);
+    const u = db.get('SELECT * FROM users WHERE email = ? AND revoked_at IS NULL', email);
+    const ok = await verifyPassword(String(body.password || ''), u?.pw_hash);
+    if (!u || !ok) { auth.recordFail('signin:' + email); throw new HttpError(401, 'Email or password is incorrect.'); }
+    auth.clearFails('signin:' + email);
+    if (u.role === 'tenant') { setCookie(res, auth.createSession(u.id)); return { ok: true }; }
+    const { pending, code } = auth.issueMfa(u.id);
+    outbox.enqueue({ orgId: u.org_id, kind: 'mfa', channel: 'email', recipient: u.email, subject: 'Your RentWatch sign-in code', body: 'Your sign-in code expires in 5 minutes.', dedupe: 'mfa:' + pending });
+    return { ok: true, mfa: true, pending, demo: demo ? { code } : undefined };
+  }, { auth: false });
+  route('POST', '/api/auth/mfa', ({ body, res }) => {
+    const userId = auth.consumeMfa(String(body.pending || ''), body.code);
+    setCookie(res, auth.createSession(userId));
+    return { ok: true };
+  }, { auth: false });
+  route('POST', '/api/auth/recover', ({ body }) => {
+    const email = String(body.email || '').trim().toLowerCase();
+    const u = db.get('SELECT * FROM users WHERE email = ?', email);
+    let token;
+    if (u) {
+      token = auth.issueToken('reset', u.id, 36e5);
+      outbox.enqueue({ orgId: u.org_id, kind: 'reset', channel: 'email', recipient: email, subject: 'Reset your RentWatch password', body: 'Your reset link expires in 1 hour.', dedupe: 'reset:' + sha256(token) });
+    }
+    return { ok: true, demo: demo && token ? { resetToken: token } : undefined };
+  }, { auth: false });
+  route('POST', '/api/auth/reset', async ({ body }) => {
+    const pw = String(body.password || '');
+    if (pw.length < 10) throw bad('Use at least 10 characters.');
+    const hash = await hashPassword(pw);
+    const userId = auth.consumeToken('reset', String(body.token || ''));
+    if (!userId) throw bad('This link has expired or has already been used.');
+    db.run('UPDATE users SET pw_hash = ? WHERE id = ?', hash, userId);
+    auth.endAllSessions(userId);
+    return { ok: true };
+  }, { auth: false });
+  route('POST', '/api/auth/signout', ({ req, res }) => { auth.endSession(cookies(req).rw_session); clearCookie(res); return { ok: true }; }, { auth: false });
+  route('POST', '/api/auth/signout-all', ({ user, res }) => { auth.endAllSessions(user.id); clearCookie(res); return { ok: true }; });
+
+  // Tenant invitations
+  function findInvite(code, postcode) {
+    const r = db.get('SELECT * FROM invites WHERE hash = ?', sha256('invite:' + normCode(code)));
+    if (!r || r.used_at || r.cancelled_at) throw bad("This invitation isn't valid. Ask your landlord to send a new one.");
+    if (r.expires_at < now()) throw bad('This invitation has expired. Ask your landlord to reissue it.');
+    const t = repo.load(r.tenancy_id);
+    if (!t || normPC(postcode) !== normPC(t.postcode)) throw bad("Those details don't match. Check the code and postcode.");
+    return { r, t };
+  }
+  route('POST', '/api/invites/check', ({ body, ip }) => {
+    auth.checkRate('invite:' + ip);
+    try {
+      const { t } = findInvite(body.code, body.postcode);
+      return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email } };
+    } catch (e) { auth.recordFail('invite:' + ip); throw e; }
+  }, { auth: false });
+  route('POST', '/api/invites/accept', async ({ body, res, ip }) => {
+    auth.checkRate('invite:' + ip);
+    const email = String(body.email || '').trim().toLowerCase(), pw = String(body.password || '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email.');
+    if (pw.length < 10) throw bad('Use at least 10 characters.');
+    if (!body.terms) throw bad('Accept the tenant terms.');
+    const hash = await hashPassword(pw);
+    const userId = db.tx(() => {
+      const { r, t } = findInvite(body.code, body.postcode);
+      if (db.get('SELECT id FROM users WHERE email = ?', email)) throw bad('Use a different email, or sign in to link this tenancy.');
+      const id = uid();
+      db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', ?,?,?,1,?,?,?)`, id, t.orgId, t.tenant.name, email, hash, t.id, TERMS_VERSION, now());
+      db.run('UPDATE invites SET used_at = ? WHERE hash = ?', now(), r.hash);
+      repo.mutate(t.id, tt => { tt.tenantUser = id; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant accepted the invitation and created an account.', vis: 'shared' }); });
+      return id;
+    });
+    setCookie(res, auth.createSession(userId));
+    return { ok: true };
+  }, { auth: false });
+  route('POST', '/api/invites/reject', ({ body }) => {
+    const { r, t } = findInvite(body.code, body.postcode);
+    db.run('UPDATE invites SET cancelled_at = ? WHERE hash = ?', now(), r.hash);
+    repo.audit({ orgId: t.orgId, tid: t.id, actor: 'Invite recipient', text: 'Invitation rejected by the recipient as the wrong person. Invitation cancelled. Check the contact details and reissue.' });
+    return { ok: true };
+  }, { auth: false });
+
+  // Tenancies (owner)
+  route('POST', '/api/tenancies', ({ user }) => {
+    ownerOnly(user);
+    if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New tenancies are paused.');
+    const active = db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, user.org_id).n;
+    if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
+    const t = db.tx(() => {
+      const created = repo.create(C.newTenancyDoc({ orgId: user.org_id, actorName: user.name }));
+      repo.audit({ orgId: user.org_id, tid: created.id, actor: user.name, text: 'Setup started.' });
+      return created;
+    });
+    return { ok: true, id: t.id };
+  });
+  route('GET', '/api/tenancies/:id', ({ user, params }) => {
+    access(user, params.id, ['owner', 'tenant']);
+    const t = repo.load(params.id);
+    return user.role === 'owner' ? ownerView(t) : tenantView(t);
+  });
+  route('GET', '/api/tenancies/:id/statement.csv', ({ user, params, res }) => {
+    access(user, params.id, ['owner', 'tenant']);
+    const t = repo.load(params.id);
+    const LBL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
+    const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+    const lines = [['Date', 'Item', 'Amount', 'Balance'].join(',')].concat(ledgerRows(t).reverse().map(e => [e.d, LBL[e.type], (e.p / 100).toFixed(2), (e.run / 100).toFixed(2)].map(q).join(',')));
+    res.setHeader('Content-Disposition', `attachment; filename="rent-statement-${t.id}.csv"`);
+    return { raw: lines.join('\n') + '\n', type: 'text/csv; charset=utf-8' };
+  });
+  route('PUT', '/api/tenancies/:id/setup', tcmd(C.setupStep));
+  route('POST', '/api/tenancies/:id/invites', ({ user, params }) => {
+    access(user, params.id);
+    if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New invitations are paused.');
+    const r = repo.mutate(params.id, t => C.issueInvite(t, ctxFor(user, t)));
+    return { ok: true, expires: r.expires, demo: demo ? { code: r.code } : undefined };
+  });
+  route('POST', '/api/tenancies/:id/entries', tcmd(C.recordReceipt), { idempotent: true });
+  route('POST', '/api/tenancies/:id/entries/:eid/reverse', ({ user, params, body }) => tcmd(C.reverseEntry)({ user, params, body: { ...body, entryId: params.eid } }));
+  route('POST', '/api/tenancies/:id/reconcile', tcmd(C.reconcile));
+  route('POST', '/api/tenancies/:id/holds', tcmd((t, b, ctx) => { C.openHold(t, { type: b.type, reason: b.reason }, ctx); }));
+  route('POST', '/api/tenancies/:id/holds/:hid/clear', ({ user, params, body }) => tcmd(C.clearHold)({ user, params, body: { ...body, holdId: params.hid } }));
+  route('POST', '/api/tenancies/:id/shortfall/confirm', tcmd(C.confirmShortfall));
+  route('POST', '/api/tenancies/:id/messages', tcmd(C.queueMessage));
+  route('POST', '/api/tenancies/:id/messages/allow-repeat', tcmd(C.allowRepeat));
+  route('POST', '/api/tenancies/:id/messages/status', tcmd(C.messageStatus));
+  route('POST', '/api/tenancies/:id/plans', tcmd(C.proposePlan, ['owner', 'tenant']));
+  route('POST', '/api/tenancies/:id/plans/:v/accept', ({ user, params, body }) => tcmd(C.acceptPlan, ['owner', 'tenant'])({ user, params, body: { ...body, version: params.v } }));
+  route('POST', '/api/tenancies/:id/plans/:v/withdraw', ({ user, params, body }) => tcmd(C.withdrawPlan, ['owner', 'tenant'])({ user, params, body: { ...body, version: params.v } }));
+  route('POST', '/api/tenancies/:id/plans/review', tcmd(C.reviewPlan));
+  route('PUT', '/api/tenancies/:id/uc', tcmd(C.updateUC));
+  route('PUT', '/api/tenancies/:id/evidence/:key', ({ user, params, body }) => tcmd(C.updateEvidence)({ user, params, body: { ...body, key: params.key } }));
+  route('PUT', '/api/tenancies/:id/legal/reviewer', tcmd(C.setReviewer));
+  route('PUT', '/api/tenancies/:id/legal/exclusion', tcmd(C.setExclusion));
+  route('PUT', '/api/tenancies/:id/legal/benefit-unknown', tcmd(C.setBenefitUnknown));
+  route('POST', '/api/tenancies/:id/drafts', tcmd(C.createDraft));
+  route('POST', '/api/tenancies/:id/drafts/notice/:v/approve', ({ user, params, body }) => tcmd(C.approveDraft)({ user, params, body: { ...body, version: params.v } }));
+  route('POST', '/api/tenancies/:id/events', tcmd(C.legalEvent));
+
+  // Tenancies (tenant)
+  route('POST', '/api/tenancies/:id/tenant/report-payment', tcmd(C.tenantReportPayment, ['tenant']));
+  route('POST', '/api/tenancies/:id/tenant/dispute', tcmd(C.tenantDispute, ['tenant']));
+  route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
+  route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
+
+  // Billing
+  route('POST', '/api/billing/checkout', ({ user }) => { ownerOnly(user); return { ok: true, ...billing.checkout(user.org_id) }; });
+  route('POST', '/api/billing/cancel', ({ user }) => { ownerOnly(user); billing.cancel(user.org_id); return { ok: true }; });
+  route('POST', '/api/billing/reactivate', ({ user }) => { ownerOnly(user); billing.reactivate(user.org_id); return { ok: true }; });
+  route('POST', '/api/billing/webhook', ({ rawBody, req }) => ({ ok: true, ...billing.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });
+
+  // Demo-only helpers
+  route('POST', '/api/demo/billing-event', ({ user, body }) => { if (!demo) throw notFound(); ownerOnly(user); return { ok: true, ...billing.simulate(user.org_id, body.type) }; });
+  route('POST', '/api/demo/reset', async ({ res }) => {
+    if (!demo) throw notFound();
+    db.tx(() => wipe(db));
+    await seed(deps);
+    clearCookie(res);
+    return { ok: true };
+  }, { auth: false });
+  route('GET', '/api/demo/outbox', ({ user }) => {
+    if (!demo) throw notFound();
+    ownerOnly(user);
+    return db.all(`SELECT kind, channel, recipient, subject, body, status, last_error, created_at FROM outbox WHERE org_id = ? ORDER BY created_at DESC LIMIT 30`, user.org_id);
+  });
+
+  /* ---------- HTTP plumbing ---------- */
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://local');
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    if (req.method === 'GET' && STATIC[url.pathname]) {
+      const [file, type] = STATIC[url.pathname];
+      const data = await readFile(join(ROOT, file));
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
+      return res.end(data);
+    }
+    if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found.' });
+    const r = routes.find(x => x.method === req.method && x.re.test(url.pathname));
+    if (!r) return send(res, 404, { error: 'Not found.' });
+    try {
+      const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(url.pathname.match(r.re)[i + 1])]));
+      const rawBody = req.method === 'GET' ? '' : await readBody(req);
+      // Cross-site request guard: browsers cannot add this header to a cross-origin request without CORS approval.
+      if (req.method !== 'GET' && url.pathname !== '/api/billing/webhook' && req.headers['x-rentwatch'] !== '1') throw new HttpError(403, 'Missing request header.');
+      let body = {};
+      if (rawBody && url.pathname !== '/api/billing/webhook') { try { body = JSON.parse(rawBody); } catch { throw bad('Invalid JSON.'); } }
+      const user = auth.userForSession(cookies(req).rw_session);
+      if (r.auth && !user) throw new HttpError(401, 'Please sign in.');
+      const ip = req.socket.remoteAddress || '';
+      const args = { req, res, url, params, body, rawBody, user, ip };
+      let out;
+      if (r.idempotent) {
+        const key = String(req.headers['idempotency-key'] || '').slice(0, 100);
+        if (!key) throw bad('An Idempotency-Key header is required.');
+        args.idem = key;
+        out = await db.tx(() => {
+          const prev = db.get('SELECT * FROM idempotency WHERE user_id = ? AND key = ?', user.id, key);
+          if (prev) {
+            if (prev.route !== req.method + ' ' + url.pathname) throw new HttpError(422, 'This idempotency key was used for a different request.');
+            return { __replay: true, status: prev.status, body: JSON.parse(prev.body) };
+          }
+          const result = r.handler(args);
+          db.run('INSERT INTO idempotency (user_id, key, route, status, body, created_at) VALUES (?,?,?,?,?,?)', user.id, key, req.method + ' ' + url.pathname, 200, JSON.stringify(result), now());
+          return result;
+        });
+        if (out?.__replay) { res.setHeader('Idempotent-Replay', 'true'); return send(res, out.status, out.body); }
+      } else {
+        out = await r.handler(args);
+      }
+      if (out && out.raw !== undefined) { res.writeHead(200, { 'Content-Type': out.type }); return res.end(out.raw); }
+      return send(res, 200, out ?? { ok: true });
+    } catch (e) {
+      if (e instanceof HttpError) return send(res, e.status, { error: e.message, ...(e.extra || {}) });
+      log('error', e);
+      return send(res, 500, { error: 'Something went wrong. Nothing was saved.' });
+    }
+  }
+
+  function setCookie(res, token) {
+    res.setHeader('Set-Cookie', `rw_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${secureCookies ? '; Secure' : ''}`);
+  }
+  function clearCookie(res) {
+    res.setHeader('Set-Cookie', `rw_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`);
+  }
+
+  const server = createServer((req, res) => { handle(req, res).catch(e => { log('error', e); if (!res.headersSent) send(res, 500, { error: 'Server error.' }); }); });
+  return { server, deps, seed: () => seed(deps), close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
+}
+
+function publicUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, verified: !!u.verified, tenancyId: u.tenancy_id || null }; }
+function send(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function cookies(req) {
+  return Object.fromEntries(String(req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, v.join('=')]));
+}
+function readBody(req, limit = 200e3) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}

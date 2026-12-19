@@ -1,0 +1,492 @@
+// Tenancy commands. Every handler runs inside repo.mutate (one transaction, revision-checked) and receives
+// the loaded aggregate, the request body and a context with the authenticated actor. The server alone
+// decides whether a transition is allowed; the browser's disabled buttons are only a convenience.
+import {
+  EVID, EVID_KEYS, HOLD_TYPES, holdLabel, LIMIT, INVITE_HOURS,
+  T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
+  sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
+  canFile, enfSteps, enfLive, enfChecksOK, planProgress,
+} from '../shared/domain.js';
+import { uid, sha256, bad, conflict, HttpError } from './repo.js';
+import { inviteCode } from './auth.js';
+
+const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+const need = (v, msg, max) => { const s = str(v, max); if (!s) throw bad(msg); return s; };
+const date = (v, msg) => { const s = str(v, 10); if (!isISODate(s)) throw bad(msg); return s; };
+const optDate = (v, msg) => { const s = str(v, 10); if (s && !isISODate(s)) throw bad(msg); return s; };
+const money = (v, msg, { min = 1, optional = false } = {}) => {
+  if (optional && (v === '' || v == null)) return 0;
+  const p = pence(v);
+  if (!Number.isFinite(p) || p < min) throw bad(msg);
+  return p;
+};
+const oneOf = (v, list, msg) => { if (!list.includes(v)) throw bad(msg); return v; };
+const requireActive = t => { if (t.status !== 'active') throw bad('This tenancy is not active.'); };
+
+export function newTenancyDoc({ orgId, actorName }) {
+  return {
+    id: uid(), orgId, status: 'draft', rev: 1, setupStep: 0, scope: {}, address: '', postcode: '', authority: '', licensing: 'none',
+    tenant: { name: '', email: '', phone: '', channel: 'email', format: 'standard', safe: '' },
+    start: T0(), firstDue: '', dueDay: 0, shortMonth: 'last', rent: 0, ref: '', deposit: 0, opening: null, lastRecon: null,
+    evidence: {}, rec: { state: 'none', msgs: [], allowRepeat: false }, uc: { relevant: false },
+    legal: { drafts: [], reviewer: null, excl: null, benefitUnknown: false }, ret: null, tenantUser: null, createdBy: actorName,
+  };
+}
+
+/* ---------------- invitations ---------------- */
+export function issueInvite(t, ctx) {
+  const { db } = ctx;
+  if (!ctx.user.verified) throw new HttpError(403, 'Verify your email before you invite a tenant.');
+  if (t.status !== 'active') throw bad('Invite the tenant once the tenancy is active.');
+  if (t.tenantUser) throw bad('The tenant has already joined.');
+  db.run('UPDATE invites SET cancelled_at = ? WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL', now(), t.id);
+  const code = ctx.fixedCode || inviteCode(), expires = now() + INVITE_HOURS * 36e5;
+  db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + code), t.id, t.tenant.channel, expires, now());
+  t.invite = { expires, channel: t.tenant.channel, sentAt: now() };
+  ctx.outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'invite', channel: t.tenant.channel, recipient: t.tenant.email || t.tenant.phone || 'post',
+    subject: 'Your RentWatch invitation', body: `${t.orgName} has invited you to see your rent account for ${t.address}. Your code is ${code}. It works once and expires ${fT(expires)}.`, dedupe: 'invite:' + sha256(code) });
+  ctx.audit(`Invitation sent by ${t.tenant.channel}. Any earlier invitation cancelled. Expires ${fT(expires)}.`);
+  return { code, expires };
+}
+
+/* ---------------- setup wizard ---------------- */
+export function setupStep(t, body, ctx) {
+  if (t.status !== 'draft') throw bad('Setup is already complete.');
+  const s = Number(body.step), d = body.data || {};
+  if (!(s >= 0 && s <= 6) || s > (t.setupStep || 0)) throw bad('Complete the earlier steps first.');
+  if (s === 0) {
+    t.scope = { eng: !!d.eng, type: !!d.type, single: !!d.single, monthly: !!d.monthly, auth: !!d.auth };
+    if (!t.scope.auth) throw bad('You must be the landlord or authorised to act for them.');
+    if (!t.scope.eng || !t.scope.type || !t.scope.single || !t.scope.monthly) {
+      t.status = 'referred';
+      ctx.audit('Tenancy outside first-release scope. Referred for specialist handling. No legal calculations.');
+      return { referred: true };
+    }
+  }
+  if (s === 1) {
+    const address = need(d.address, 'Enter the address and postcode.', 200), postcode = need(d.postcode, 'Enter the address and postcode.', 12).toUpperCase();
+    const dup = ctx.db.all(`SELECT doc FROM tenancies WHERE org_id = ? AND status = 'active' AND id <> ?`, t.orgId, t.id)
+      .map(r => JSON.parse(r.doc)).some(x => normPC(x.postcode) === normPC(postcode) && x.address.toLowerCase() === address.toLowerCase());
+    if (dup) throw bad('There is already an active tenancy at this address.');
+    Object.assign(t, { address, postcode, authority: str(d.authority, 120), licensing: oneOf(d.licensing || 'none', ['none', 'selective', 'additional', 'mandatory'], 'Choose a licensing option.') });
+  }
+  if (s === 2) {
+    const name = need(d.name, 'Enter the tenant name and start date.', 120), start = date(d.start, 'Enter the tenant name and start date.');
+    const email = str(d.email, 200);
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid tenant email, or leave it blank.');
+    Object.assign(t.tenant, { name, email, phone: str(d.phone, 40) });
+    t.start = start; t.termsGiven = !!d.termsGiven;
+  }
+  if (s === 3) {
+    const rent = money(d.rent, 'Enter the monthly rent.');
+    const first = date(d.firstDue, 'Enter the first rent due date.');
+    if (first < t.start) throw bad('The first due date must be on or after the start date.');
+    const ref = need(d.ref, 'Enter the payment reference the tenant uses.', 40);
+    const deposit = money(d.deposit, 'Enter a valid deposit amount.', { min: 0, optional: true });
+    const cap = Math.floor(rent * 12 / 52 * 5);
+    if (deposit > cap) throw bad('The deposit is above the 5-week cap of ' + gbp(cap) + '.');
+    const oa = money(d.openingAmount, 'Enter a valid opening arrears amount.', { min: 0, optional: true });
+    if (oa > 0 && !str(d.openingSource)) throw bad('Say where the opening arrears figure comes from.');
+    const dueDay = Number(first.slice(8, 10));
+    const shortMonth = oneOf(d.shortMonth || 'last', ['last', 'next'], 'Choose how short months are handled.');
+    if (dueDay > 28 && !d.shortMonth) throw bad('Choose when rent is due in shorter months.');
+    Object.assign(t, { rent, firstDue: first, dueDay, ref, deposit, shortMonth, opening: oa > 0 ? { amt: oa, prov: str(d.openingSource, 200) } : null });
+  }
+  if (s === 4) {
+    for (const [k] of EVID) {
+      const e = d[k] || {}, prev = t.evidence[k] || { owner: ctx.actor, history: [] };
+      const applies = k === 'licence' ? e.applies === true || e.applies === '1' : true;
+      const delivered = optDate(e.delivered, 'Enter valid evidence dates.'), review = optDate(e.review, 'Enter valid evidence dates.');
+      if (delivered && delivered > T0()) throw bad('A delivery date cannot be in the future.');
+      t.evidence[k] = { ...prev, applies, basis: applies ? '' : 'No licensing scheme applies (recorded at setup).', ref: str(e.ref, 80), delivered, review, verifier: str(e.verifier, 120), owner: prev.owner || ctx.actor };
+    }
+  }
+  if (s === 5) {
+    Object.assign(t.tenant, {
+      channel: oneOf(d.channel, ['email', 'text', 'post'], 'Choose a contact channel.'),
+      format: oneOf(d.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.'),
+      safe: str(d.safe, 1000),
+    });
+    if (t.tenant.channel === 'email' && !t.tenant.email) throw bad('Add the tenant email on the Agreement step, or choose another channel.');
+    if (t.tenant.channel === 'text' && !t.tenant.phone) throw bad('Add the tenant mobile on the Agreement step, or choose another channel.');
+    t.sendInvite = !!d.sendInvite && !!ctx.user.verified;
+  }
+  if (s === 6) {
+    if (!d.confirm) throw bad('Tick the box to confirm the summary.');
+    if (!t.rent || !t.firstDue || !t.address) throw bad('Some steps are incomplete.');
+    const active = ctx.db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, t.orgId).n;
+    if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
+    t.status = 'active'; t.lastRecon = null; t.rev++;
+    if (t.opening) ctx.repo.addEntry(t, { type: 'opening', p: t.opening.amt, d: t.start, ref: 'Opening balance', src: t.opening.prov }, ctx.actor);
+    ctx.audit('Tenancy confirmed and activated. Monthly charges scheduled from ' + fD(t.firstDue) + '.');
+    ctx.repo.sync(t);
+    let invite = null;
+    if (t.sendInvite && ctx.user.verified) invite = issueInvite(t, ctx);
+    return { activated: true, invite };
+  }
+  t.setupStep = Math.max(t.setupStep || 0, s + 1);
+  return { step: s + 1 };
+}
+
+/* ---------------- ledger ---------------- */
+const RECEIPT_SOURCES = ['Owner-confirmed bank statement', 'DWP managed payment', 'DWP arrears deduction', 'Cash with receipt'];
+export function recordReceipt(t, body, ctx) {
+  requireActive(t);
+  const p = money(body.amount, 'Enter an amount.');
+  const d = date(body.date, 'Enter the date the payment cleared.');
+  if (d > T0()) throw bad('A receipt cannot be in the future.');
+  const ref = str(body.ref, 80), src = oneOf(body.source || RECEIPT_SOURCES[0], RECEIPT_SOURCES, 'Choose a source.');
+  if (!body.allowDuplicate && t.entries.some(e => e.type === 'receipt' && e.d === d && e.p === -p && e.ref === ref && !t.entries.some(x => x.rev === e.id)))
+    throw conflict('This receipt is already recorded (same date, amount and reference).');
+  const e = ctx.repo.addEntry(t, { type: 'receipt', p: -p, d, ref, src, sourceEvent: body.sourceEvent || ctx.idempotencyKey }, ctx.actor);
+  if (!e) throw conflict('This payment event has already been recorded.');
+  t.rev++; t.lastRecon = now();
+  ctx.audit(`Receipt of ${gbp(p)} recorded (${src}).`, 'shared');
+  if (t.legal.reviewer) ctx.audit('Account changed during legal review. Reviewer alerted; earlier approvals lapse.');
+  ctx.repo.sync(t);
+  return { entry: e.id };
+}
+export function reverseEntry(t, body, ctx) {
+  const e = t.entries.find(x => x.id === body.entryId);
+  if (!e || !['receipt', 'charge', 'opening'].includes(e.type)) throw bad('That entry cannot be corrected.');
+  if (t.entries.some(x => x.rev === e.id)) throw conflict('That entry has already been corrected.');
+  const why = need(body.reason, 'Give a reason.', 300);
+  ctx.repo.addEntry(t, { type: 'reversal', p: -e.p, d: T0(), rev: e.id, src: 'Correction', ref: '', note: why }, ctx.actor);
+  t.rev++;
+  ctx.audit(`Entry of ${fD(e.d)} for ${gbp(Math.abs(e.p))} corrected: ${why}.`, 'shared');
+  ctx.repo.sync(t);
+}
+export function reconcile(t, body, ctx) {
+  requireActive(t);
+  t.lastRecon = now();
+  ctx.audit('Owner confirmed the account matches the bank statement.');
+}
+
+/* ---------------- holds ---------------- */
+// A hold cancels queued collection jobs immediately. Multiple holds may coexist.
+export function openHold(t, { type, reason, by }, ctx) {
+  oneOf(type, HOLD_TYPES, 'Choose a reason.');
+  const h = { id: uid(), type, reason: need(reason, 'Add details.', 1000), opened: now(), by: by || ctx.actor, cleared: null };
+  t.holds.push(h);
+  const n = ctx.outbox.cancelQueued(t, 'Hold opened: ' + holdLabel(type));
+  ctx.audit('Hold opened: ' + holdLabel(type) + '.' + (n ? ` ${n} queued message${n > 1 ? 's' : ''} cancelled.` : ' Queued contact cancelled.') + (t.legal.filing ? ' URGENT: court matter in progress.' : ''));
+  return h;
+}
+export function clearHold(t, body, ctx) {
+  const h = t.holds.find(x => x.id === body.holdId);
+  if (!h || h.cleared) throw bad('That hold is not active.');
+  const reason = need(body.reason, 'A reason and evidence are required.', 500), ev = need(body.evidence, 'A reason and evidence are required.', 200);
+  const by = need(body.reviewer, 'Name the authorised reviewer.', 120);
+  h.cleared = { reason, ev, by, t: now(), actorId: ctx.user.id };
+  ctx.audit(`Hold cleared by ${by}: ${reason}.`);
+}
+
+/* ---------------- recovery ---------------- */
+export function confirmShortfall(t, body, ctx) {
+  requireActive(t);
+  if (t.rec.state !== 'unmatched') throw conflict('There is no unconfirmed shortfall.');
+  if (!fresh(t)) throw bad('Reconcile against your bank statement first.');
+  if (activeHolds(t).length) throw bad('Clear the hold first.');
+  if (bal(t) <= 0) throw bad('Nothing is owed.');
+  t.rec.state = 'confirmed';
+  ctx.audit(`Owner confirmed a shortfall of ${gbp(bal(t))} after reconciling.`);
+}
+export function queueMessage(t, body, ctx) {
+  const blocks = sendBlocks(t);
+  if (blocks.length) throw bad('Cannot send now: ' + blocks.join(' '));
+  const n = t.rec.msgs.length;
+  const job = ctx.outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'supportive', channel: t.tenant.channel, recipient: t.tenant.email || t.tenant.phone || 'post',
+    subject: 'Your rent account', body: supportiveMessage(t), dedupe: `supportive:${t.id}:${n}` });
+  t.rec.msgs.push({ t: now(), status: 'queued', job });
+  t.rec.allowRepeat = false;
+  ctx.audit('Supportive message queued by ' + t.tenant.channel + '. Checks run again immediately before dispatch.');
+  return { job };
+}
+export function allowRepeat(t, body, ctx) {
+  const why = need(body.reason, 'Give a reason.', 300);
+  t.rec.allowRepeat = true;
+  ctx.audit('Review allowed one further message: ' + why);
+}
+export function messageStatus(t, body, ctx) {
+  const s = oneOf(body.status, ['delivered', 'failed', 'replied'], 'Choose a status.');
+  if (!t.rec.msgs.some(m => m.status === 'sent')) throw bad('No message has been sent.');
+  t.rec.msgs.push({ t: now(), status: s });
+  ctx.audit(s === 'failed' ? 'Message delivery failed. Task created to check contact details.' : 'Message ' + s + '.');
+}
+
+/* ---------------- plans ---------------- */
+export function proposePlan(t, body, ctx) {
+  requireActive(t);
+  const side = ctx.side, cur = curPlan(t);
+  const expected = body.expectedVersion == null || body.expectedVersion === '' ? null : Number(body.expectedVersion);
+  if ((cur ? cur.v : null) !== expected) throw conflict('The proposal has changed. Review the current version first.');
+  if (cur?.status === 'accepted' && t.rec.state !== 'review') throw conflict('A plan is already agreed. Open a review to change it.');
+  if (bal(t) <= 0) throw bad('Nothing is owed, so no plan is needed.');
+  const extra = money(body.extra, 'Enter a positive amount.');
+  const first = date(body.first, 'Enter the first instalment date.'), review = date(body.review, 'Enter a review date.');
+  if (first < T0()) throw bad('The first date cannot be in the past.');
+  if (review < first) throw bad('The review date must be on or after the first instalment.');
+  for (const p of t.plans) if (p.status === 'proposed') p.status = 'superseded';
+  const v = t.plans.length + 1;
+  t.plans.push({ id: uid(), v, by: side, extra, first, review, status: 'proposed', t: now() });
+  t.rec.state = 'negotiating';
+  ctx.audit(`${side === 'owner' ? 'Landlord' : 'Tenant'} proposed version ${v}: ${gbp(extra)} a month extra from ${fD(first)}.`, 'shared');
+  return { version: v };
+}
+// Only the counterparty can accept, and only the current version. The schedule is fixed once, at acceptance.
+export function acceptPlan(t, body, ctx) {
+  const p = curPlan(t), v = Number(body.version);
+  if (!p || p.v !== v || p.status !== 'proposed') throw conflict('This proposal has changed. Please review the current version.');
+  if (p.by === ctx.side) throw new HttpError(403, 'Only the other party can accept.');
+  const prev = t.plans.find(x => x.status === 'accepted');
+  if (prev) prev.status = 'superseded';
+  p.status = 'accepted'; p.acceptedAt = T0(); p.baseline = Math.max(0, bal(t)); p.acceptedBy = ctx.user.id;
+  t.rec.state = 'agreed';
+  ctx.audit(`Version ${p.v} accepted by the ${ctx.side === 'owner' ? 'landlord' : 'tenant'}. Both parties have a copy.`, 'shared');
+}
+export function withdrawPlan(t, body, ctx) {
+  const p = curPlan(t);
+  if (!p || p.status !== 'proposed' || p.v !== Number(body.version)) throw conflict('This proposal has changed.');
+  if (p.by !== ctx.side) throw new HttpError(403, 'Only the party who proposed it can withdraw it.');
+  p.status = 'withdrawn'; t.rec.state = 'contacted';
+  ctx.audit(`Proposal version ${p.v} withdrawn.`, 'shared');
+}
+export function reviewPlan(t, body, ctx) {
+  const p = curPlan(t);
+  if (!p || p.status !== 'accepted') throw bad('There is no agreed plan.');
+  if (!planProgress(t, p).behind && !body.force) throw bad('The plan is on track.');
+  t.rec.state = 'review';
+  ctx.audit('Instalment behind. Review opened; revised terms to be offered.', 'shared');
+}
+
+/* ---------------- Universal Credit ---------------- */
+export function updateUC(t, body, ctx) {
+  if (!body.relevant) { t.uc = { relevant: false }; ctx.audit('Universal Credit marked not relevant.'); return; }
+  const u = t.uc?.relevant ? t.uc : { relevant: true, type: 'managed', decision: 'none' };
+  if (body.record) {
+    Object.assign(u, {
+      type: oneOf(body.type, ['managed', 'deduction', 'both'], 'Choose a request type.'),
+      submitted: optDate(body.submitted, 'Enter a valid submission date.'), ref: str(body.ref, 80), further: str(body.further, 300),
+      decision: oneOf(body.decision, ['none', 'pending', 'approved', 'declined'], 'Choose a decision.'),
+      expected: money(body.expected, 'Enter a valid expected amount.', { min: 0, optional: true }),
+    });
+    if (u.submitted && u.submitted > T0()) throw bad('The submission date cannot be in the future.');
+    if (u.decision === 'declined') t.rec.state = 'review';
+    ctx.audit(`Universal Credit request: ${u.decision}${u.ref ? ' (' + u.ref + ')' : ''}.`);
+  }
+  t.uc = u;
+}
+
+/* ---------------- evidence ---------------- */
+export function updateEvidence(t, body, ctx) {
+  const k = oneOf(body.key, EVID_KEYS, 'Unknown evidence item.'), l = EVID.find(x => x[0] === k)[1];
+  const e = t.evidence[k] || { owner: ctx.actor, history: [] };
+  const applies = body.applies === true || body.applies === '1';
+  if (!applies && !str(body.basis)) throw bad('Explain why it does not apply.');
+  const delivered = optDate(body.delivered, 'Enter a valid delivery date.'), review = optDate(body.review, 'Enter a valid review date.');
+  if (applies && delivered > T0()) throw bad('The delivery date cannot be in the future.');
+  if (e.ref && (e.ref !== str(body.ref) || e.review !== review)) (e.history = e.history || []).push({ ref: e.ref, review: e.review, delivered: e.delivered, verifier: e.verifier, t: now() });
+  Object.assign(e, { applies, basis: applies ? '' : str(body.basis, 300), ref: str(body.ref, 80), delivered, review, verifier: str(body.verifier, 120), owner: str(body.owner, 120) || ctx.actor });
+  t.evidence[k] = e;
+  ctx.audit(`Evidence updated: ${l} (${evStatus(t, k)}).`);
+}
+
+/* ---------------- legal review ---------------- */
+export function setReviewer(t, body, ctx) {
+  const name = need(body.name, 'Enter a name.', 120), role = need(body.role, 'Enter a role.', 120);
+  t.legal.reviewer = { name, role, assigned: now(), accessUntil: now() + 90 * 864e5 };
+  ctx.audit(`Reviewer assigned: ${name}, ${role}.`);
+}
+export function setExclusion(t, body, ctx) {
+  const a = money(body.amount, 'Enter a valid amount.', { min: 0, optional: true });
+  if (a > 0 && !str(body.evidence)) throw bad('Add the evidence.');
+  t.legal.excl = a > 0 ? { amt: a, ev: str(body.evidence, 200) } : null;
+  t.rev++;
+  ctx.audit(`Benefit-delay exclusion recorded: ${gbp(a)}.`);
+}
+export function setBenefitUnknown(t, body, ctx) {
+  t.legal.benefitUnknown = !!body.unknown;
+  t.rev++;
+  ctx.audit(body.unknown ? 'Benefit or allocation status marked unknown: manual review.' : 'Benefit and allocation status confirmed.');
+}
+// Drafts bind to the ledger revision. Creating a draft is never service or filing.
+export function createDraft(t, body, ctx) {
+  const k = oneOf(body.kind, ['notice', 'claim'], 'Unknown draft.');
+  if (k === 'notice' && (legalBlocks(t).length || t.legal.service)) throw bad('The case is not cleared for a notice worksheet.');
+  if (k === 'claim' && !canFile(t) && !t.legal.filing) throw bad('The case is not ready for a claim pack.');
+  const v = t.legal.drafts.filter(d => d.kind === k).length + 1;
+  t.legal.drafts.push({ kind: k, v, rev: t.rev, t: now() });
+  ctx.audit(`${k === 'notice' ? 'Notice worksheet' : 'Claim pack'} version ${v} created (draft, not served or filed).`);
+  return { version: v };
+}
+export function approveDraft(t, body, ctx) {
+  const d = curDraft(t, 'notice');
+  if (!d || d.v !== Number(body.version)) throw conflict('That version is no longer current.');
+  if (d.rev !== t.rev) throw conflict('The account changed after this version was created. Create a new version.');
+  if (!t.legal.reviewer) throw bad('Assign a qualified reviewer first.');
+  if (legalBlocks(t).length) throw bad('The case is no longer cleared.');
+  d.approved = { by: t.legal.reviewer.name, t: now(), rev: t.rev };
+  ctx.audit(`Notice worksheet version ${d.v} approved by ${t.legal.reviewer.name}.`);
+}
+
+/* ---------------- external legal milestones ---------------- */
+// Each event names the stage the user saw. If the case moved on meanwhile, the event is refused.
+export function legalEvent(t, body, ctx) {
+  const L = t.legal, E = (L.enf = L.enf || { route: 'county' }), type = body.type;
+  if (body.prior !== undefined && body.prior !== legalStage(t)) throw conflict('The case has moved on. Review the current stage first.');
+  const ev = (msg = 'Add the evidence reference.') => need(body.evidence, msg, 200);
+  const past = (field, msg) => { const d = date(body[field], msg); if (d > T0()) throw bad(msg.replace('Enter', 'The') + ' cannot be in the future.'); return d; };
+  switch (type) {
+    case 'service': {
+      if (!approvedNow(t, 'notice')) throw bad('A reviewer must approve the current notice worksheet first.');
+      if (L.service) throw conflict('Service is already recorded.');
+      if (activeHolds(t).length) throw bad('A hold is active.');
+      const d = past('date', 'Enter the service date');
+      L.service = { d, method: oneOf(body.method, ['hand delivery', 'first class post', 'email (agreed in writing)'], 'Choose a method.'), recipient: need(body.recipient, 'Who was it served on?', 120), ev: ev('Service needs evidence.') };
+      ctx.audit(`Notice served ${fD(d)} by ${L.service.method}. Four-week period ends ${fD(addDays(d, 28))}.`, 'shared');
+      break;
+    }
+    case 'filing': {
+      if (!canFile(t)) throw bad(L.service && expiry(t) > T0() ? `Too early: the notice period ends ${fD(expiry(t))}.` : 'The claim cannot be filed now.');
+      const cd = curDraft(t, 'claim');
+      if (!cd || cd.rev !== t.rev) throw bad('Build the claim pack on the current account first.');
+      L.filing = { court: need(body.court, 'Name the court.', 120), ref: need(body.ref, 'Add the court reference.', 60), d: past('date', 'Enter the issue date'), route: oneOf(body.route, ['PCOL', 'N5/N119'], 'Choose a route.'), hc: !!body.hc };
+      ctx.audit(`Possession claim issued at ${L.filing.court}, ref ${L.filing.ref}.`, 'shared');
+      break;
+    }
+    case 'hearing': {
+      if (!L.filing || L.outcome) throw bad('There is no open claim.');
+      L.hearing = { ...(L.hearing || {}), d: date(body.date, 'Pick a date.') };
+      ctx.audit('Hearing listed for ' + fD(L.hearing.d) + '.', 'shared');
+      break;
+    }
+    case 'retest': {
+      if (!L.filing || L.outcome) throw bad('There is no open claim.');
+      const g = g8(t);
+      L.hearing = { ...(L.hearing || {}), recheck: { t: now(), q: g.q, ok: g.ok, rev: t.rev } };
+      ctx.audit(`Arrears retested before hearing: ${gbp(g.q)} qualifying, ${g.ok ? 'threshold met' : 'below threshold'}.`);
+      break;
+    }
+    case 'outcome': {
+      if (!L.filing || L.outcome) throw bad('There is no open claim.');
+      const ty = oneOf(body.outcome, ['outright', 'suspended', 'adjourned', 'dismissed', 'withdrawn'], 'Choose an outcome.');
+      const d = past('date', 'Enter the outcome date');
+      if (ty === 'adjourned') { L.hearing = { d: '' }; ctx.audit('Hearing adjourned. Task: set a new hearing date and follow directions. ' + str(body.terms, 300), 'shared'); break; }
+      const leaveBy = ty === 'outright' ? date(body.leaveBy, 'Enter the date the tenant must leave by.') : '';
+      L.outcome = { type: ty, d, leaveBy, terms: str(body.terms, 500) };
+      ctx.audit(`Court outcome: ${ty}${ty === 'outright' ? ', leave by ' + fD(leaveBy) : ''}.`, 'shared');
+      break;
+    }
+    case 'breach': {
+      if (L.outcome?.type !== 'suspended' || L.outcome.breachConfirmed) throw bad('There is no suspended order to breach.');
+      L.outcome.breachConfirmed = { ev: ev('Add breach details and evidence.'), by: need(body.reviewer, 'Name the reviewer confirming the fresh review.', 120), t: now() };
+      ctx.audit('Breach of suspended order confirmed after fresh review by ' + L.outcome.breachConfirmed.by + '.');
+      break;
+    }
+    case 'close-claim': {
+      if (!L.outcome || !['dismissed', 'withdrawn'].includes(L.outcome.type)) throw bad('Only a dismissed or withdrawn claim can be closed.');
+      ctx.audit('Claim closed. A new review is needed for any further action.');
+      t.legal = { drafts: [], reviewer: L.reviewer, excl: null, benefitUnknown: false, history: [...(L.history || []), { ...L, closed: now() }] };
+      break;
+    }
+    case 'route': {
+      if (!enfLive(t)) throw bad('Enforcement is not available.');
+      if (enfSteps(E.route).some(([k]) => E[k])) throw conflict('Steps on the current route are already recorded.');
+      E.route = oneOf(body.route, ['high', 'county'], 'Choose a route.');
+      break;
+    }
+    case 'check': {
+      if (!enfLive(t)) throw bad('Enforcement is not available.');
+      const k = oneOf(body.key, ['ck_enf', 'ck_occ', 'ck_nostay'], 'Unknown check.');
+      E[k] = !!body.value;
+      ctx.audit(`Enforcement check ${body.value ? 'confirmed' : 'unticked'}: ${k.replace('ck_', '')}.`);
+      break;
+    }
+    case 'step': {
+      // Authority steps run in order: a writ cannot be recorded without transfer and permission, for example.
+      if (!enfLive(t)) throw bad('Enforcement is not available.');
+      if (!enfChecksOK(E)) throw bad('Confirm the enforcement checks first.');
+      const steps = enfSteps(E.route), i = steps.findIndex(([k]) => k === body.key);
+      if (i < 0) throw bad('That step is not on the selected route.');
+      if (E[body.key]) throw conflict('That step is already recorded.');
+      const missing = steps.slice(0, i).filter(([k]) => !E[k]);
+      if (missing.length) throw bad('Record the earlier steps first: ' + missing.map(m => m[1]).join('; ') + '.');
+      E[body.key] = ev('Enter the reference.');
+      ctx.audit(steps[i][1] + ': ' + E[body.key] + '.');
+      break;
+    }
+    case 'appointment': {
+      if (!enfLive(t) || !enfChecksOK(E)) throw bad('Enforcement is not available.');
+      if (!enfSteps(E.route).every(([k]) => E[k])) throw bad('Record every authority step first.');
+      if (E.appt) throw conflict('An appointment is already recorded.');
+      Object.assign(E, { officer: need(body.officer, 'All fields are needed.', 160), appt: date(body.date, 'All fields are needed.'), apptNotice: ev('All fields are needed.') });
+      ctx.audit(`Eviction appointment ${fD(E.appt)} with ${E.officer}.`, 'shared');
+      break;
+    }
+    case 'confirm-possession': {
+      if (!E.appt || E.stay || E.confirmed) throw bad('There is no live appointment.');
+      if (!enfReady(t)) throw bad('Enforcement is not available.');
+      if (!body.lastChecks) throw bad('Confirm the last-minute checks.');
+      if (activeHolds(t).length) throw bad('A hold is active.');
+      E.confirmed = { d: past('date', 'Enter the possession date'), ev: ev("Add the officer's confirmation reference.") };
+      ctx.audit(`Possession confirmed by ${E.officer} on ${fD(E.confirmed.d)}.`, 'shared');
+      break;
+    }
+    case 'stay': {
+      if (!enfReady(t) || E.confirmed) throw bad('There is nothing to stay.');
+      E.stay = !!body.value;
+      ctx.audit(E.stay ? 'Stay recorded. Enforcement frozen.' : 'Stay lifted.');
+      break;
+    }
+    case 'surrender': {
+      requireActive(t);
+      if (L.surrender || E.confirmed) throw conflict('Possession is already recorded.');
+      L.surrender = { d: past('date', 'Enter the date keys were returned'), ev: ev('Add evidence.') };
+      ctx.audit('Voluntary surrender recorded.', 'shared');
+      break;
+    }
+    case 'return': {
+      requireActive(t);
+      if (!(E.confirmed || L.surrender)) throw bad('Possession has not been confirmed.');
+      t.ret = { d: past('date', 'Enter the possession date'), keys: str(body.keys, 200), inventory: str(body.inventory, 200), belongings: str(body.belongings, 200), meters: str(body.meters, 200) || 'not recorded', deposit: str(body.deposit, 200), forwarding: str(body.forwarding, 200) };
+      t.status = 'returned';
+      ctx.outbox.cancelQueued(t, 'Tenancy ended');
+      ctx.audit('Return verified. Future charges stopped. Final statement issued. Tenant access limited.', 'shared');
+      break;
+    }
+    case 'archive': {
+      if (t.status !== 'returned') throw bad('Only a returned tenancy can be archived.');
+      t.status = 'archived';
+      ctx.audit('Tenancy archived. Records retained.');
+      break;
+    }
+    default: throw bad('Unknown event.');
+  }
+}
+
+/* ---------------- tenant actions ---------------- */
+export function tenantReportPayment(t, body, ctx) {
+  requireActive(t);
+  const a = money(body.amount, 'Enter the amount.'), d = date(body.date, 'Enter the date you paid.');
+  openHold(t, { type: 'reported', reason: `Tenant reports paying ${gbp(a)} on ${fD(d)}, reference ${str(body.ref, 80)}.`, by: t.tenant.name }, ctx);
+  ctx.audit(`Tenant reported a payment of ${gbp(a)}. Reminders paused while the landlord checks.`, 'shared');
+}
+export function tenantDispute(t, body, ctx) {
+  requireActive(t);
+  openHold(t, { type: 'dispute', reason: need(body.text, 'Tell us what looks wrong.', 1000), by: t.tenant.name }, ctx);
+  ctx.audit('Tenant disputed the figures. Reminders paused while the landlord checks.', 'shared');
+}
+const HELP = { plan: 'I want to agree a repayment plan', uc: 'I get Universal Credit and want rent paid direct', protect: 'I am in Breathing Space or another debt protection', unsafe: 'Please change how you contact me', other: 'Something else' };
+export function tenantHelp(t, body, ctx) {
+  requireActive(t);
+  const k = oneOf(body.kind, Object.keys(HELP), 'Choose what would help.'), msg = str(body.message, 1000);
+  if (k === 'protect' || k === 'unsafe') openHold(t, { type: k, reason: msg || 'Raised by the tenant.', by: t.tenant.name }, ctx);
+  if (k === 'uc') t.uc = { ...t.uc, relevant: true, type: t.uc.type || 'managed', decision: t.uc.decision || 'none' };
+  ctx.audit('Tenant asked for help: ' + HELP[k] + '.' + (msg ? ` "${msg}"` : ''), 'shared');
+}
+export function tenantContact(t, body, ctx) {
+  t.tenant.channel = oneOf(body.channel, ['email', 'text', 'post'], 'Choose a channel.');
+  t.tenant.format = oneOf(body.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.');
+  ctx.audit('Tenant updated contact preferences.', 'shared');
+}
+

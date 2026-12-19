@@ -1,0 +1,83 @@
+# RentWatch
+
+A rent account and arrears tool for small private landlords in England (one to five homes, one named adult tenant, assured periodic tenancy, fixed monthly rent). Landlord and tenant see the same account. RentWatch tracks rent, flags shortfalls, helps the two sides agree an affordable repayment plan, prepares Universal Credit requests, keeps compliance evidence current and, as a last resort, records Section 8, court and enforcement milestones for a solicitor to review.
+
+It is built from three documents: the product requirements, the functional requirements and the product specification (v0.1, 18 December 2026). The design follows the private prototype.
+
+## Run it
+
+You need Node.js 22.5 or later. There are no npm dependencies.
+
+```bash
+npm start
+```
+
+Open http://localhost:3000. The first start seeds a fictional Leeds account:
+
+| Role | Email | Password |
+|---|---|---|
+| Landlord | demo@rentwatch.example | leeds-demo-2026 |
+| Tenant | jordan.ellis@example.com | tenant-demo-2026 |
+| Tenant invite | code `MRGN-4567`, postcode `LS3 1HS` | (valid for 40 hours after seeding) |
+
+Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
+
+```bash
+npm test
+```
+
+### Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3000` | HTTP port |
+| `DB_FILE` | `data/rentwatch.db` | SQLite file |
+| `DEMO_MODE` | `true` | Seeds data, shows demo codes and links, and enables the simulated billing and reset endpoints. Set it to `false` for anything but a demo |
+| `WEBHOOK_SECRET` | dev value | HMAC secret for billing webhooks. Required when `DEMO_MODE=false` |
+| `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
+| `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
+
+## Architecture
+
+```
+public/            browser client (plain ES modules, no build step)
+src/shared/        domain.js: money, scheduling, evidence, plan and Ground 8 rules (used by both sides)
+src/server/
+  app.js           HTTP routes, role-scoped views, access checks, idempotency
+  commands.js      every state transition, validated on the server
+  repo.js          tenancy aggregate, append-only ledger, charge posting, audit
+  auth.js          scrypt passwords, sessions, hashed single-use tokens, MFA, rate limits
+  outbox.js        durable message queue with a recheck right before dispatch
+  billing.js       subscription state from signed, deduplicated provider events
+  db.js            SQLite schema (node:sqlite)
+  seed.js          fictional demo data
+test/              FRD release tests plus domain and auth tests
+```
+
+How the spec's rules are enforced:
+
+- **The server owns the rules.** Access, money and transitions are checked on the server. The browser's disabled buttons are only a convenience. Access comes from the session's membership and is never taken from a role the client selects. Tenants get a reduced view without contact restrictions, hold reasons, legal drafts or internal audit entries. Asking for another tenancy returns 404.
+- **Money.** Amounts are integer pence. Due dates are Europe/London calendar dates and events are UTC instants. Each period has exactly one charge (a unique index on tenancy and period), so replayed due events do nothing. Ledger entries are never edited: a correction is a new, linked entry. Plan instalments are never posted as debt.
+- **Receipts** need an `Idempotency-Key` header. The ledger has a unique source-event index, and every change runs in one transaction with a revision check.
+- **Holds** cancel queued messages straight away. The outbox worker reloads the account and reruns every check (holds, freshness, balance, safe hours, contact limits) immediately before it sends. Only a named reviewer can clear a hold, and they must give a reason and evidence.
+- **Plans.** Only the other party can accept, and only the current version. A stale version or a stale counteroffer gets a 409. A partial unique index allows one current agreement.
+- **Legal steps.** Drafts are tied to the ledger revision, and approval lapses when the account changes. Each milestone event carries the stage the user saw, and the server refuses it if the case has moved on. High Court steps must run in order (transfer, permission, notice, costs, writ). A suspended order cannot reach enforcement until a breach is confirmed. A verified return stops future charges.
+- **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
+
+## What is simulated
+
+There is no real email or SMS, no bank feed, no payment provider, no DWP integration and no court submission. The outbox marks messages as delivered, and in demo mode verification links, reset links, invite codes and MFA codes appear on screen. Billing events are generated locally and then go through the same signature and deduplication path as a real webhook. Everything legal is a working note, never an official document.
+
+## Before a live release
+
+The spec's release gates still apply and are not covered by this code:
+
+- housing solicitor validation of cases, wording and dates, plus versioned rules that disable templates when they expire
+- a privacy impact assessment, lawful-basis review and retention schedule
+- vendor checks, access testing, backup restoration and an incident exercise
+- encrypted document storage with upload scanning and short-lived download links
+- a real authenticator-app MFA (TOTP) and real email and SMS delivery
+- a hosted checkout and its webhooks
+- named operational owners for urgent holds and court deadlines
+
+Rate limiting is in memory and is lost on restart. The reviewer's case access is recorded but is not yet a separate time-limited login.
