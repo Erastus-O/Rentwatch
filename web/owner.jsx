@@ -123,7 +123,6 @@ export function Portfolio() {
   const sorted = props.filter(p => pf === 'all' || p.id === pf).sort((a, b) => Math.min(...homesOf(a.id).map(urgency), 99) - Math.min(...homesOf(b.id).map(urgency), 99));
   const inView = pf === 'all' ? all : all.filter(t => t.propertyId === pf);
   const viewOwed = inView.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
-  const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', { propertyId: pid }); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
   const chooseProperty = () => startAddTenant(ctx, pf !== 'all' ? pf : sorted[0]?.id);
 
   const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
@@ -168,7 +167,6 @@ export function Portfolio() {
               </div>
               <Row>
                 <Btn kind="tertiary" size="sm" icon="Pencil" iconPosition="left" onClick={() => propertyDialog(ctx, p)} aria-label={`Edit ${p.address}`}>Edit</Btn>
-                {(multi || !homes.some(t => t.status !== 'returned')) && <Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" disabled={full} onClick={() => addTenancy(p.id)}>Add tenant</Btn>}
               </Row>
             </div>
             <HomesTable list={homes} label={`Homes at ${p.address}`} multi={multi} monthStatus={monthStatus} open={open} />
