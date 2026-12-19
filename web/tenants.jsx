@@ -133,7 +133,6 @@ export function Tenants() {
           <Btn kind="link" onClick={() => set({ ...EMPTY, sort: f.sort })}>Clear all</Btn>
         </div>
       )}
-      <p className="note" aria-live="polite">Showing {shown.length} of {all.length} tenant{all.length === 1 ? '' : 's'}{f.sort !== 'urgency' ? ` · ${SORTS.find(x => x[0] === f.sort)[1].toLowerCase()}` : ''}</p>
 
       <Panel>
         <DataTable label="Tenants" empty={all.length ? 'No tenants match. Clear a filter or change the search.' : 'No tenants yet. Add a property, then add your first tenant.'}
@@ -158,6 +157,7 @@ export function Tenants() {
               ],
             };
           })} />
+        <p className="note tbl-count" aria-live="polite">Showing {shown.length} of {all.length} tenant{all.length === 1 ? '' : 's'}{f.sort !== 'urgency' ? ` · ${SORTS.find(x => x[0] === f.sort)[1].toLowerCase()}` : ''}</p>
       </Panel>
     </>
   );

@@ -343,3 +343,4 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tag > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 /* Buttons in table rows keep their label on one line. */
 .tbl button:not(.an-link) { white-space: nowrap; flex-shrink: 0; }
+.tbl-count { margin: var(--nok-space-2) 0 0; }
