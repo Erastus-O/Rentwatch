@@ -115,13 +115,6 @@ export function Portfolio() {
           <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => addTenancy(null)} disabled={full}>Add tenancy</Btn>
         </Row>
       </div>
-      {props.length > 1 && (
-        <div className="pfilter" role="search" aria-label="Filter properties">
-          <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
-            value={pf} onChange={v => setUI({ pf: v })} />
-          {pf !== 'all' && <Btn kind="link" onClick={() => setUI({ pf: 'all' })}>Show all properties</Btn>}
-        </div>
-      )}
       <Figs items={pf === 'all' ? [
         [props.length, 'Properties'],
         [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
@@ -134,6 +127,13 @@ export function Portfolio() {
         [inView.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
       ]} />
       {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
+      {props.length > 1 && (
+        <div className="pfilter" role="search" aria-label="Filter properties">
+          <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
+            value={pf} onChange={v => setUI({ pf: v })} />
+          {pf !== 'all' && <Btn kind="link" onClick={() => setUI({ pf: 'all' })}>Show all properties</Btn>}
+        </div>
+      )}
       {sorted.map(p => {
         const homes = homesOf(p.id), multi = multiUnit(p.kind);
         const due = homes.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
