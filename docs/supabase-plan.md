@@ -59,7 +59,7 @@ Each phase ends with a check that must pass before the next one starts.
 
 **Done when:** migrations apply cleanly to a fresh project and the advisors report no security warnings.
 
-### Phase 2: An asynchronous database layer (about 5 to 8 days, including the demo adapter; the main work)
+### Phase 2: An asynchronous database layer (about 7 to 11 days, including the demo adapter and sign-in hardening; the main work)
 - Replace `node:sqlite` with a Postgres driver (`postgres` or `pg`), with the version pinned and the lockfile committed.
 - Put every query behind one small database adapter with two implementations: **Postgres** for production and tests, and **SQLite** for the in-browser demo (section 7). Both expose the same asynchronous calls, so the rest of the server doesn't know which one it is using.
 - Make every database call `await`ed. That ripples through `repo.js`, `market.js`, `billing.js`, `auth.js`, `outbox.js`, the route handlers in `app.js` and `seed.js`. The rules in `domain.js` and `commands.js` stay synchronous, because they work on an already-loaded tenancy.
