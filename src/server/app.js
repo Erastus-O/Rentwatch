@@ -378,6 +378,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('PUT', '/api/listings/:id', ({ user, params, body }) => market.update(user, params.id, body));
   route('PUT', '/api/listings/:id/photo', ({ user, params, body }) => market.setPhoto(user, params.id, body), { bodyLimit: 1.2e6 });
   route('GET', '/api/listings/:id/photo', ({ user, params }) => market.photo(user, params.id));
+  route('POST', '/api/listings/:id/photos', ({ user, params, body }) => market.addPhoto(user, params.id, body), { bodyLimit: 1.2e6 });
+  route('GET', '/api/listings/:id/photos/:pid', ({ user, params }) => market.photoById(user, params.id, params.pid));
+  route('POST', '/api/listings/:id/photos/:pid/remove', ({ user, params }) => market.removePhoto(user, params.id, params.pid));
+  route('POST', '/api/listings/:id/photos/:pid/move', ({ user, params, body }) => market.movePhoto(user, params.id, params.pid, body));
   route('POST', '/api/listings/:id/status', ({ user, params, body }) => market.setStatus(user, params.id, body, { blocked: user.role === 'owner' && billing.blocked(user.org_id) }));
   route('POST', '/api/listings/:id/enquiries', ({ user, params, body }) => ({ ok: true, ...market.enquire(user, params.id, body) }));
   route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));

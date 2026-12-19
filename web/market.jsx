@@ -5,7 +5,7 @@ import { gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_T
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues } from './ui.jsx';
-import { ListingCard, ListingPhoto, ListingFacts, Features, StatusTag, shrinkPhoto, where } from './listing.jsx';
+import { ListingCard, ListingPhoto, ListingFacts, Features, StatusTag, PhotoManager, where } from './listing.jsx';
 
 const FILTERS = [['all', 'All'], ['live', 'Live'], ['draft', 'Drafts'], ['let', 'Let agreed'], ['withdrawn', 'Withdrawn']];
 const KIND = { enquiry: ['Question', 't-info'], viewing: ['Viewing', 't-warn'] };
@@ -157,11 +157,6 @@ function Editor({ l }) {
     if (dirty && editable) { const e = await save(); if (e) throw new Error(e); }
     await api('POST', `/api/listings/${l.id}/status`, { status: to });
   }, { live: 'Advert is live. Tenants can now see it.', let: 'Marked as let. Open enquiries were closed and told.', withdrawn: 'Advert withdrawn. Open enquiries were closed and told.', draft: 'Moved back to draft.' }[to]);
-  const photo = async file => {
-    if (!file) return;
-    try { const data = await shrinkPhoto(file); await act(() => api('PUT', `/api/listings/${l.id}/photo`, { photo: data }), 'Photo added'); }
-    catch (e) { toast(e.message); }
-  };
 
   return (
     <>
@@ -197,17 +192,11 @@ function Editor({ l }) {
               : <Gate tone="ok" title="Meets the advert rules">Rent, deposit caps, EPC and wording all check out.</Gate>}
             <Note>RentWatch checks the advert's own figures and words. It is not legal advice.</Note>
           </Panel>
-          <Panel title="Photo">
-            <ListingPhoto l={l} className="lphoto-lg" />
-            {editable && <label className="file-btn">
-              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { photo(e.target.files[0]); e.target.value = ''; }} />
-              <span>{l.photo ? 'Replace photo' : 'Add a photo'}</span>
-            </label>}
-            {editable && l.photo && <Btn kind="tertiary" size="xs" onClick={() => act(() => api('PUT', `/api/listings/${l.id}/photo`, { photo: '' }), 'Photo removed')}>Remove photo</Btn>}
-            <Note>JPEG, PNG or WebP. Large photos are shrunk before upload.</Note>
+          <Panel title="Photos">
+            <PhotoManager l={l} editable={editable} act={act} toast={toast} />
           </Panel>
           <Panel title="How tenants see it">
-            <ListingCard l={{ ...draft, photo: l.photo, photoV: l.photoV, id: l.id }} />
+            <ListingCard l={{ ...draft, photo: l.photo, photos: l.photos, photoV: l.photoV, id: l.id }} />
           </Panel>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { gbp, fD, fT, PROPERTY_TYPES } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues } from './ui.jsx';
-import { ListingCard, ListingPhoto, ListingFacts, Features, where, bedsText } from './listing.jsx';
+import { ListingCard, ListingPhoto, Gallery, ListingFacts, Features, where, bedsText } from './listing.jsx';
 
 const ESTATUS = { new: ['Sent', 't-info'], replied: ['Landlord replied', 't-ok'], closed: ['Closed', 't-mute'] };
 const FILTER_FIELDS = [
@@ -91,7 +91,7 @@ function Detail({ l, enq }) {
       </div>
       <div className="hdetail">
         <div>
-          <ListingPhoto l={l} className="lphoto-hero" />
+          <Gallery l={l} className="lphoto-hero" />
           <Panel title="About this home">
             <p className="hdesc">{l.description}</p>
             <Features l={l} />

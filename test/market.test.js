@@ -56,6 +56,32 @@ test('photos must be small images, and drafts\' photos stay private', async () =
   assert.equal((await t.get(`/api/listings/${id}/photo`)).data.photo, png);
 });
 
+test('a listing holds up to 12 photos in order; the first is the cover; tenants see them only once live', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const id = (await o.post('/api/listings', { ...GOOD, title: 'Gallery flat' })).data.id;
+  const img = n => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII' + '='.repeat(n % 2 + 1);
+  const P = `/api/listings/${id}/photos`;
+  assert.equal((await o.post(P, { photo: 'data:image/gif;base64,R0lGOD' })).status, 400, 'only JPEG, PNG or WebP');
+  const ids = [];
+  for (let n = 0; n < 12; n++) { const r = await o.post(P, { photo: img(n) }); assert.equal(r.status, 200); ids.push(r.data.id); }
+  assert.equal((await o.post(P, { photo: img(0) })).status, 409, 'thirteenth photo refused');
+  // Make the last one the cover, move it right, then remove one.
+  assert.equal((await o.post(`${P}/${ids[11]}/move`, { to: 'cover' })).status, 200);
+  assert.equal((await o.get(`/api/listings/${id}/photo`)).data.photo, img(11), 'cover is now the twelfth upload');
+  assert.equal((await o.post(`${P}/${ids[11]}/move`, { to: 'right' })).status, 200);
+  assert.equal((await o.get(`/api/listings/${id}/photo`)).data.photo, img(0));
+  assert.equal((await o.post(`${P}/${ids[3]}/remove`)).status, 200);
+  assert.equal((await o.get(`${P}/${ids[3]}`)).status, 404);
+  assert.equal((await t.get(`${P}/${ids[0]}`)).status, 404, 'draft photos stay private');
+  await o.post(`/api/listings/${id}/status`, { status: 'live' });
+  const live = (await t.get('/api/state')).data.market.find(l => l.id === id);
+  assert.equal(live.photos.length, 11); assert.equal(live.photos[0], ids[0]); assert.equal(live.photos[1], ids[11]);
+  assert.equal((await t.get(`${P}/${live.photos[1]}`)).data.photo, img(11));
+  assert.equal((await t.post(P, { photo: img(0) })).status, 404, 'tenants cannot add photos');
+  const other = (await t.get('/api/state')).data.market.find(l => l.id !== id);
+  assert.equal((await o.get(`/api/listings/${other.id}/photos/${ids[0]}`)).status, 404, 'a photo only opens through its own listing');
+});
+
 test('a tenant enquires once; the landlord replies; letting the home closes open enquiries', async () => {
   const o = await env.client().owner(), t = await env.client().tenant();
   const id = (await o.post('/api/listings', GOOD)).data.id;

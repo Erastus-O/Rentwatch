@@ -7,10 +7,12 @@ import { notifyOwner } from './settings.js';
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const PHOTO_MAX = 1_000_000; // characters of data URL, about 750 KB of image
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_PHOTOS = 12;
 
 export function makeMarket(db, { outbox } = {}) {
   const rowToListing = (r, { withOrg = false } = {}) => {
-    const l = { ...JSON.parse(r.doc), id: r.id, status: r.status, photo: !!r.photo, photoV: r.updated_at, created: r.created_at, published: r.published_at, updated: r.updated_at };
+    const photos = db.all('SELECT id FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at', r.id).map(p => p.id);
+    const l = { ...JSON.parse(r.doc), id: r.id, status: r.status, photos, photo: photos.length > 0, photoV: r.updated_at, created: r.created_at, published: r.published_at, updated: r.updated_at };
     if (withOrg) l.landlord = db.get('SELECT name FROM orgs WHERE id = ?', r.org_id)?.name || '';
     return l;
   };
@@ -71,18 +73,64 @@ export function makeMarket(db, { outbox } = {}) {
     return { ok: true };
   }
 
-  function setPhoto(user, id, body) {
-    const r = own(user, id);
-    const photo = body.photo == null || body.photo === '' ? null : String(body.photo);
-    if (photo && (photo.length > PHOTO_MAX || !PHOTO_RE.test(photo))) throw bad('Use a JPEG, PNG or WebP photo under about 750 KB.');
-    db.run('UPDATE listings SET photo = ?, updated_at = ? WHERE id = ?', photo, now(), r.id);
+  const checkPhoto = v => {
+    const p = String(v ?? '');
+    if (!p || p.length > PHOTO_MAX || !PHOTO_RE.test(p)) throw bad('Use a JPEG, PNG or WebP photo under about 750 KB.');
+    return p;
+  };
+  const listPhotos = id => db.all('SELECT id FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at', id).map(p => p.id);
+  const renumber = (id, ids) => { ids.forEach((pid, i) => db.run('UPDATE listing_photos SET pos = ? WHERE id = ?', i, pid)); db.run('UPDATE listings SET updated_at = ? WHERE id = ?', now(), id); };
+  const ownPhoto = (r, pid) => { if (!db.get('SELECT id FROM listing_photos WHERE id = ? AND listing_id = ?', pid, r.id)) throw notFound(); };
+
+  // Adds a photo at the end. The first photo is the cover on cards and search results.
+  function addPhoto(user, id, body) {
+    const r = own(user, id), data = checkPhoto(body.photo), ids = listPhotos(r.id);
+    if (ids.length >= MAX_PHOTOS) throw conflict(`A listing can have up to ${MAX_PHOTOS} photos. Remove one to add another.`);
+    const pid = uid();
+    db.run('INSERT INTO listing_photos (id, listing_id, pos, data, created_at) VALUES (?,?,?,?,?)', pid, r.id, ids.length, data, now());
+    renumber(r.id, [...ids, pid]);
+    return { id: pid, count: ids.length + 1 };
+  }
+  function removePhoto(user, id, pid) {
+    const r = own(user, id); ownPhoto(r, pid);
+    db.run('DELETE FROM listing_photos WHERE id = ?', pid);
+    renumber(r.id, listPhotos(r.id));
     return { ok: true };
   }
+  // Moves a photo: to the front (cover), or one place left or right.
+  function movePhoto(user, id, pid, body) {
+    const r = own(user, id); ownPhoto(r, pid);
+    const ids = listPhotos(r.id), i = ids.indexOf(pid), to = body.to === 'cover' ? 0 : body.to === 'left' ? i - 1 : body.to === 'right' ? i + 1 : NaN;
+    if (!Number.isInteger(to)) throw bad('Choose where to move the photo.');
+    if (to < 0 || to >= ids.length || to === i) return { ok: true };
+    ids.splice(i, 1); ids.splice(to, 0, pid);
+    renumber(r.id, ids);
+    return { ok: true };
+  }
+  const canSee = (user, r) => r && (r.status === 'live' || (user.role === 'owner' && r.org_id === user.org_id));
+  function photoById(user, id, pid) {
+    const r = db.get('SELECT org_id, status FROM listings WHERE id = ?', id);
+    if (!canSee(user, r)) throw notFound();
+    const p = db.get('SELECT data FROM listing_photos WHERE id = ? AND listing_id = ?', pid, id);
+    if (!p) throw notFound();
+    return { photo: p.data };
+  }
 
+  // Older single-photo calls: PUT sets the cover (or clears every photo when empty); GET returns the cover.
+  function setPhoto(user, id, body) {
+    const r = own(user, id);
+    if (body.photo == null || body.photo === '') { db.run('DELETE FROM listing_photos WHERE listing_id = ?', r.id); renumber(r.id, []); return { ok: true }; }
+    const data = checkPhoto(body.photo), ids = listPhotos(r.id);
+    if (ids.length) db.run('UPDATE listing_photos SET data = ? WHERE id = ?', data, ids[0]);
+    else { const pid = uid(); db.run('INSERT INTO listing_photos (id, listing_id, pos, data, created_at) VALUES (?,?,?,?,?)', pid, r.id, 0, data, now()); }
+    renumber(r.id, listPhotos(r.id));
+    return { ok: true };
+  }
   function photo(user, id) {
-    const r = db.get('SELECT org_id, status, photo FROM listings WHERE id = ?', id);
-    if (!r || (r.status !== 'live' && !(user.role === 'owner' && r.org_id === user.org_id))) throw notFound();
-    return { photo: r.photo || null };
+    const r = db.get('SELECT org_id, status FROM listings WHERE id = ?', id);
+    if (!canSee(user, r)) throw notFound();
+    const p = db.get('SELECT data FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at LIMIT 1', id);
+    return { photo: p?.data || null };
   }
 
   // draft -> live (when every rule passes), live -> let | withdrawn, let | withdrawn -> draft.
@@ -150,5 +198,5 @@ export function makeMarket(db, { outbox } = {}) {
     return { ok: true };
   }
 
-  return { create, update, setPhoto, photo, setStatus, forOwner, market, enquiriesOf, enquire, reply };
+  return { create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
 }

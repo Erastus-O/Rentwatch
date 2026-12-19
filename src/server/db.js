@@ -155,6 +155,13 @@ CREATE TABLE IF NOT EXISTS listings (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, published_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS listings_status ON listings(status, published_at);
+-- Photos of an advertised home, in display order; the first is the cover.
+CREATE TABLE IF NOT EXISTS listing_photos (
+  id TEXT PRIMARY KEY,
+  listing_id TEXT NOT NULL REFERENCES listings(id),
+  pos INTEGER NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS listing_photos_order ON listing_photos(listing_id, pos);
 CREATE TABLE IF NOT EXISTS enquiries (
   id TEXT PRIMARY KEY,
   listing_id TEXT NOT NULL REFERENCES listings(id),
@@ -200,6 +207,12 @@ function migrate(db) {
       CREATE INDEX documents_tenancy ON documents(tenancy_id, kind, created_at);
       COMMIT;`);
   }
+  // Listings used to hold one photo in their own row; move it into listing_photos as the cover.
+  const old = db.prepare('SELECT id, photo, updated_at FROM listings WHERE photo IS NOT NULL').all();
+  for (const r of old) {
+    db.prepare('INSERT INTO listing_photos (id, listing_id, pos, data, created_at) VALUES (?,?,?,?,?)').run('lp_' + r.id, r.id, 0, r.photo, r.updated_at);
+    db.prepare('UPDATE listings SET photo = NULL WHERE id = ?').run(r.id);
+  }
 }
 
 function wrap(db) {
@@ -227,6 +240,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

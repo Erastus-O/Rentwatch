@@ -69,7 +69,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
   homes.jsx        tenant home search, viewing requests and enquiries
-  listing.jsx      listing card, photo and key facts shared by both sides
+  listing.jsx      listing card, swipeable photo gallery, landlord photo manager and key facts
   analytics.jsx    landlord analytics: who paid, who hasn't, amount owed, recovery, legal readiness, risk
   nav.jsx          left sidebar (Sidebar, MenuItem); a Drawer on screens under 900px
   ui.jsx           wrappers mapping RentWatch patterns onto design-system components
@@ -84,7 +84,7 @@ src/shared/        domain.js: money, scheduling, evidence, plan and Ground 8 rul
 src/server/
   app.js           HTTP routes, role-scoped views, access checks, idempotency
   commands.js      every state transition, validated on the server (including inventory bookings)
-  market.js        listings and enquiries: drafts, advert rules before going live, photos, replies
+  market.js        listings and enquiries: drafts, advert rules before going live, up to 12 photos each, replies
   properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
   payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
   settings.js      landlord settings and owner notifications

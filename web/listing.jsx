@@ -1,26 +1,123 @@
 // Pieces shared by the landlord's Marketplace and the tenant's home search.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
 import { gbp, fD, typeLabel, furnLabel, depositCap, holdingCap } from '../src/shared/domain.js';
 import { api } from './core.js';
-import { Tag, Btn } from './ui.jsx';
+import { Tag, Btn, Note } from './ui.jsx';
+
+export const MAX_PHOTOS = 12;
 
 // Photos are fetched through the API (not a plain <img src>), so they also work in the in-browser demo.
 const cache = new Map();
-export function ListingPhoto({ l, className = '' }) {
-  const key = l.id + ':' + l.photoV;
-  const [src, setSrc] = useState(() => cache.get(key) || null);
+export function usePhoto(l, pid, enabled = true) {
+  const key = pid ? l.id + ':' + pid : null;
+  const [src, setSrc] = useState(() => (key && cache.get(key)) || null);
   useEffect(() => {
-    let live = true;
-    if (!l.photo) { setSrc(null); return; }
+    if (!key || !enabled) { if (!key) setSrc(null); return; }
     if (cache.has(key)) { setSrc(cache.get(key)); return; }
-    api('GET', `/api/listings/${l.id}/photo`).then(r => { if (r.photo) cache.set(key, r.photo); if (live) setSrc(r.photo); }).catch(() => {});
+    let live = true;
+    api('GET', `/api/listings/${l.id}/photos/${pid}`).then(r => { if (r.photo) cache.set(key, r.photo); if (live) setSrc(r.photo); }).catch(() => {});
     return () => { live = false; };
-  }, [key, l.photo]);
+  }, [key, enabled]);
+  return src;
+}
+const photoIds = l => l.photos || [];
+
+function Placeholder({ l }) {
+  return <><Icon name={l.type === 'house' ? 'Home' : l.type === 'room' ? 'Users' : 'Building2'} size="lg" /><span>{typeLabel(l.type) || 'Home'}</span></>;
+}
+
+// The cover photo (the first), as on cards. Shows how many photos there are when there is more than one.
+export function ListingPhoto({ l, className = '' }) {
+  const ids = photoIds(l), src = usePhoto(l, ids[0]);
   return (
     <div className={'lphoto ' + className + (src ? '' : ' lphoto-empty t-' + (l.type || 'flat'))} aria-hidden={src ? undefined : 'true'}>
-      {src ? <img src={src} alt={`Photo of ${l.title || 'the home'}`} /> : <><Icon name={l.type === 'house' ? 'Home' : l.type === 'room' ? 'Users' : 'Building2'} size="lg" /><span>{typeLabel(l.type) || 'Home'}</span></>}
+      {src ? <img src={src} alt={`Photo of ${l.title || 'the home'}`} /> : <Placeholder l={l} />}
+      {ids.length > 1 && <span className="lphoto-count"><Icon name="Image" size="xs" aria-hidden="true" />{ids.length}</span>}
     </div>
+  );
+}
+
+function Slide({ l, pid, i, n, near }) {
+  const src = usePhoto(l, pid, near);
+  return (
+    <div className="gal-slide" role="group" aria-roledescription="slide" aria-label={`Photo ${i + 1} of ${n}`}>
+      {src ? <img src={src} alt={`Photo ${i + 1} of ${l.title || 'the home'}`} draggable="false" /> : <div className="gal-wait" />}
+    </div>
+  );
+}
+function Thumb({ l, pid, i, on, onPick }) {
+  const src = usePhoto(l, pid);
+  return <button type="button" className={'gal-thumb' + (on ? ' on' : '')} onClick={() => onPick(i)} aria-label={`Show photo ${i + 1}`} aria-current={on || undefined}>{src && <img src={src} alt="" />}</button>;
+}
+
+// Every photo of a home: swipe or scroll sideways, use the arrows or the arrow keys, or pick a thumbnail.
+export function Gallery({ l, className = '', thumbs = true }) {
+  const ids = photoIds(l), n = ids.length;
+  const track = useRef(null);
+  const [i, setI] = useState(0);
+  useEffect(() => { setI(0); if (track.current) track.current.scrollLeft = 0; }, [l.id, n]);
+  if (n < 2) return <ListingPhoto l={l} className={className} />;
+  const go = k => { const t = track.current; if (!t) return; const to = Math.max(0, Math.min(n - 1, k)); t.scrollTo({ left: to * t.clientWidth, behavior: 'smooth' }); setI(to); };
+  const onScroll = e => { const t = e.currentTarget; const k = Math.round(t.scrollLeft / t.clientWidth); if (k !== i) setI(k); };
+  const onKey = e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); } };
+  return (
+    <div className={'gallery ' + className} role="region" aria-roledescription="carousel" aria-label={`Photos of ${l.title || 'the home'}`}>
+      <div className="gal-stage">
+        <div className="gal-track" ref={track} onScroll={onScroll} tabIndex={0} onKeyDown={onKey} aria-label="Photos. Use the arrow keys to move between them.">
+          {ids.map((pid, k) => <Slide key={pid} l={l} pid={pid} i={k} n={n} near={Math.abs(k - i) <= 1} />)}
+        </div>
+        <button type="button" className="gal-nav prev" onClick={() => go(i - 1)} disabled={i === 0} aria-label="Previous photo"><Icon name="ChevronLeft" size="md" /></button>
+        <button type="button" className="gal-nav next" onClick={() => go(i + 1)} disabled={i === n - 1} aria-label="Next photo"><Icon name="ChevronRight" size="md" /></button>
+        <span className="gal-count" aria-live="polite">{i + 1} / {n}</span>
+      </div>
+      {thumbs && <div className="gal-thumbs">{ids.map((pid, k) => <Thumb key={pid} l={l} pid={pid} i={k} on={k === i} onPick={go} />)}</div>}
+    </div>
+  );
+}
+
+// The landlord's photo manager: add several at once, choose the cover, reorder and remove.
+export function PhotoManager({ l, editable, act, toast }) {
+  const ids = photoIds(l), [busy, setBusy] = useState('');
+  const add = async files => {
+    const list = [...files].slice(0, Math.max(0, MAX_PHOTOS - ids.length));
+    if (files.length > list.length) toast(`A listing can have up to ${MAX_PHOTOS} photos. Only the first ${list.length} will be added.`);
+    let done = 0;
+    for (const f of list) {
+      setBusy(`Adding photo ${done + 1} of ${list.length}…`);
+      try { await api('POST', `/api/listings/${l.id}/photos`, { photo: await shrinkPhoto(f) }); done++; } catch (e) { toast(`${f.name}: ${e.message}`); }
+    }
+    setBusy('');
+    if (done) await act(async () => {}, `${done} photo${done === 1 ? '' : 's'} added`);
+  };
+  const move = (pid, to) => act(() => api('POST', `/api/listings/${l.id}/photos/${pid}/move`, { to }), to === 'cover' ? 'Cover photo changed' : undefined);
+  const remove = pid => act(() => api('POST', `/api/listings/${l.id}/photos/${pid}/remove`), 'Photo removed');
+  return (
+    <div className="pmgr">
+      <Gallery l={l} className="lphoto-lg" thumbs={false} />
+      {ids.length > 0 && <ul className="pmgr-grid" aria-label="Photos in order">
+        {ids.map((pid, k) => <PhotoTile key={pid} l={l} pid={pid} k={k} n={ids.length} editable={editable} move={move} remove={remove} />)}
+      </ul>}
+      {editable && ids.length < MAX_PHOTOS && <label className={'file-btn' + (busy ? ' busy' : '')}>
+        <input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={!!busy} onChange={e => { const f = e.target.files; if (f?.length) add(f); e.target.value = ''; }} />
+        <span>{busy || (ids.length ? 'Add more photos' : 'Add photos')}</span>
+      </label>}
+      <Note>Up to {MAX_PHOTOS} photos ({ids.length} added). The first is the cover. JPEG, PNG or WebP; large photos are shrunk before upload.</Note>
+    </div>
+  );
+}
+function PhotoTile({ l, pid, k, n, editable, move, remove }) {
+  const src = usePhoto(l, pid);
+  return (
+    <li className="pmgr-tile">
+      <div className="pmgr-img">{src && <img src={src} alt={`Photo ${k + 1}`} />}{k === 0 && <span className="pmgr-cover">Cover</span>}</div>
+      {editable && <div className="pmgr-acts">
+        <button type="button" onClick={() => move(pid, 'left')} disabled={k === 0} aria-label={`Move photo ${k + 1} earlier`}><Icon name="ChevronLeft" size="xs" /></button>
+        <button type="button" onClick={() => move(pid, 'right')} disabled={k === n - 1} aria-label={`Move photo ${k + 1} later`}><Icon name="ChevronRight" size="xs" /></button>
+        {k > 0 && <button type="button" onClick={() => move(pid, 'cover')} aria-label={`Make photo ${k + 1} the cover`}><Icon name="Star" size="xs" /></button>}
+        <button type="button" onClick={() => remove(pid)} aria-label={`Remove photo ${k + 1}`}><Icon name="Trash2" size="xs" /></button>
+      </div>}
+    </li>
   );
 }
 
