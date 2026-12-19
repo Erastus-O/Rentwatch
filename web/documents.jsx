@@ -6,7 +6,7 @@ import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note } from './ui.jsx';
 
-export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report' };
+export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report', policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
 const MAX = 5 * 1024 * 1024;
 const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
 const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -65,7 +65,7 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
       {cur ? (
         <FileRow t={t} d={cur}>
           {canEdit && picker('Replace')}
-          {canEdit && t.status === 'draft' && <Btn kind="tertiary" size="sm" onClick={() => run(() => api('POST', tPath(t, `/documents/${cur.id}/remove`)), 'Report removed')}>Remove</Btn>}
+          {canEdit && t.status === 'draft' && <Btn kind="tertiary" size="sm" onClick={() => run(() => api('POST', tPath(t, `/documents/${cur.id}/remove`)), 'File removed')}>Remove</Btn>}
         </FileRow>
       ) : canEdit ? (
         <div className="docempty">

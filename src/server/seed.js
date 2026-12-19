@@ -2,7 +2,7 @@
 import { uid, sha256 } from './repo.js';
 import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
-import { now, T0, addDays, addMonths, EVID, fT } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, EVID, fT, fD } from '../shared/domain.js';
 
 export const DEMO = {
   owner: { email: 'demo@rentwatch.example', password: 'leeds-demo-2026' },
@@ -67,7 +67,7 @@ export async function seed({ db, repo, billing }) {
       t.rec = { state: 'negotiating', msgs: [{ t: sentAt, status: 'sent' }, { t: sentAt + 36e5, status: 'delivered' }], allowRepeat: false };
       t.plans = [{ id: uid(), v: 1, by: 'owner', extra: 20000, first: addDays(t0, 14), review: addMonths(t0, 3), status: 'proposed', t: ts - 5 * 864e5 }];
       // Rent guarantee with legal expenses: notified in time, accepted, one insurer payment so far.
-      const first = c3.d, pid = uid();
+      const first = c3.d, pid = uid(), at = d => Date.parse(d + 'T10:00:00Z');
       t.insurance = {
         policies: [{ id: pid, provider: 'Example Rent Guard (fictional)', number: 'ERG-11807', type: 'rent_legal', start: addMonths(s1, 1), end: addMonths(t0, 4), notifyDays: 31, lateExcessDays: null, noPayDays: null,
           contactDays: 14, monthlyLimit: 250000, maxMonths: 6, excess: 0, planApproval: true, legalApproval: true, reportTo: 'Claims portal or 0113 496 0999 (fictional)', notes: '', added: ts, by: 'Sam Patel' }],
@@ -75,8 +75,10 @@ export async function seed({ db, repo, billing }) {
           approvals: { plan: { date: addDays(t0, -6), ref: 'ERG-C-48213/P1', note: 'Plan of £200 a month extra approved by email.', by: 'Sam Patel' } },
           decision: { date: addDays(first, 30), note: '', by: 'Sam Patel' }, excess: 0, contacted: true,
           payments: [{ id: uid(), date: addDays(first, 46), amount: 95000, ref: 'ERG-PAY-1', by: 'Sam Patel', at: ts }],
-          log: [{ t: ts, by: 'Sam Patel', text: `Notified Example Rent Guard (fictional) through the portal on ${fT(Date.parse(addDays(first, 12) + 'T10:00:00Z'))} (reference ERG-C-48213).` },
-            { t: ts, by: 'Sam Patel', text: 'Claim accepted.' }, { t: ts, by: 'Sam Patel', text: 'Insurer paid £950. The tenant\'s balance is unchanged.' }] }],
+          log: [{ t: at(addDays(first, 12)), by: 'Sam Patel', text: `Notified Example Rent Guard (fictional) by portal on ${fD(addDays(first, 12))} (reference ERG-C-48213).` },
+            { t: at(addDays(first, 30)), by: 'Sam Patel', text: `Claim accepted on ${fD(addDays(first, 30))}.` },
+            { t: at(addDays(first, 46)), by: 'Sam Patel', text: `Insurer paid £950 on ${fD(addDays(first, 46))} (ERG-PAY-1). The tenant's balance is unchanged.` },
+            { t: at(addDays(t0, -6)), by: 'Sam Patel', text: `Insurer approved a repayment plan on ${fD(addDays(t0, -6))} (ERG-C-48213/P1).` }] }],
       };
     });
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', 'Jordan Ellis', ?,?,1,?, '0.1', ?)`, tenantId, orgId, DEMO.tenant.email, tenantHash, T1.id, ts);

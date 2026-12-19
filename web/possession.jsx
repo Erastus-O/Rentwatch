@@ -4,6 +4,7 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import {
   T0, gbp, fD, fT, bal, activeHolds, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage, canFile,
   enfSteps, enfLive, enfChecksOK, noticeText, claimText, enfText, finalStatement,
+  insuranceView,
 } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
@@ -24,9 +25,14 @@ export function Possession({ t }) {
   const event = (title, fields, type, map = v => v, ok, okLabel) => openDialog({ title, fields, ok: okLabel, submit: v => run(() => legal(type, map(v)), ok) });
   const quick = (type, data, ok) => act(() => legal(type, data), ok);
 
+  // If the landlord's legal expenses cover needs the insurer to approve a solicitor first, say so here.
+  const iv = t.insurance ? insuranceView(t) : null;
+  const needsCover = !!(iv?.legalPolicy?.legalApproval && !iv.claim?.approvals?.legal);
   const reviewer = () => openDialog({
     title: 'Assign a qualified reviewer',
-    fields: [{ name: 'name', label: 'Name', value: L.reviewer?.name || '', required: true }, { name: 'role', label: 'Role', value: L.reviewer?.role || 'Housing solicitor', required: true }],
+    intro: needsCover ? <Gate tone="wait" title="Insurer approval needed">{iv.legalPolicy.provider} must approve a solicitor before legal costs are covered. Record their approval on the Insurance tab, or go ahead without cover.</Gate> : null,
+    fields: [{ name: 'name', label: 'Name', value: L.reviewer?.name || '', required: true }, { name: 'role', label: 'Role', value: L.reviewer?.role || 'Housing solicitor', required: true },
+      ...(needsCover ? [{ name: 'withoutCover', label: 'Go ahead without the insurer’s approval. Legal costs may not be covered.', type: 'checkbox' }] : [])],
     extra: () => <Note>Only a qualified reviewer can clear drafts for external use. Access is time-limited to this case.</Note>,
     submit: v => run(() => api('PUT', tPath(t, '/legal/reviewer'), v)),
   });

@@ -1,7 +1,7 @@
 // Landlord analytics: six questions about rent, answered from the rent accounts.
 import { ChartBar } from '@nokgridcore/ui/chart-bar';
 import { ChartFrame } from '@nokgridcore/ui/chart-frame';
-import { portfolioAnalytics, gbp, fD, T0 } from '../src/shared/domain.js';
+import { portfolioAnalytics, gbp, fD, T0, insuranceView, notifyDue, dueText, CLAIM_STATUS } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { Btn, Tag, Gate, Figs, Panel, Note, DataTable } from './ui.jsx';
 
@@ -23,6 +23,10 @@ export function Analytics() {
   const home = (r, tab) => (
     <button type="button" className="an-link" onClick={() => go('tenancy', { tid: r.id, tab: tab || 'account', preview: false, step: null })} aria-label={`Open ${r.address}`}>{short(r.address)}</button>
   );
+  // Insurance: split what is owed into arrears with cover in force and arrears without.
+  const ins = S.tenancies.filter(t => t.status === 'active').map(t => ({ t, v: insuranceView(t) })).filter(x => x.v.first);
+  const covered = ins.filter(x => x.v.policy && x.v.state !== 'declined');
+  const insOwed = covered.reduce((a, x) => a + x.v.owed, 0), insPaid = covered.reduce((a, x) => a + x.v.received, 0);
   const pct = T.dueThisMonth ? Math.round(T.receivedThisMonth / T.dueThisMonth * 100) : null;
 
   if (!T.active) {
@@ -84,6 +88,19 @@ export function Analytics() {
           cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Owed', num: true }, { label: 'Months of rent', num: true }, { label: 'Monthly rent', num: true }]}
           rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.balance), r.monthsOwed.toFixed(1), gbp(r.rent)] }))} />
         <Note>Amounts and ages are in the table above, so the charts are never the only place a figure appears.</Note>
+        {ins.length > 0 && <>
+          <h3>Insurance</h3>
+          <p><b>{gbp(insOwed)}</b> of the arrears began while rent cover was in force{insPaid ? <>, and insurers have paid you <b>{gbp(insPaid)}</b></> : ''}. <b>{gbp(Math.max(0, T.owed - insOwed))}</b> has no cover. Insurer payments do not reduce what tenants owe.</p>
+          <DataTable label="Insurance by tenancy"
+            cols={[{ label: 'Home', grow: 2 }, { label: 'Cover', grow: 1.8 }, { label: 'Insurer deadline', grow: 1.8 }, { label: 'Received', num: true }]}
+            rows={ins.map(({ t, v }) => {
+              const d = notifyDue(v);
+              return { key: t.id, cells: [home({ id: t.id, address: t.address }, 'insurance'),
+                v.policy ? `${v.policy.provider}${v.claim ? ` · ${CLAIM_STATUS[v.claim.status][0].toLowerCase()}` : ''}` : v.state === 'before_cover' ? 'Began before cover' : 'None',
+                d ? <Tag c={d.daysLeft <= 7 ? 't-red' : 't-warn'}>{`Notify by ${fD(d.due)}, ${dueText(d)}`}</Tag> : v.claim ? 'Notified' : '—',
+                gbp(v.received)] };
+            })} />
+        </>}
       </Panel>
 
       <Panel title="4. What is being done to recover it?">

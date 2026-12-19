@@ -65,6 +65,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
   inventory.jsx    landlord inventories: book check-in and check-out, record reports
   documents.jsx    upload, replace and download check-in and check-out reports
+  insurance.jsx    tenancy Insurance tab: policies, insurer deadlines, claim record, insurer payments
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
   homes.jsx        tenant home search, viewing requests and enquiries
@@ -87,7 +88,8 @@ src/server/
   properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
   payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
   settings.js      landlord settings and owner notifications
-  documents.js     check-in and check-out reports: upload checked by file contents, tenant access to the current version
+  documents.js     check-in and check-out reports, policy schedules and insurer letters: upload checked by file contents; tenants see only reports
+  insurance.js     landlord-only reminders for insurer notice deadlines and policies about to end
   repo.js          tenancy aggregate, append-only ledger, charge posting, audit
   auth.js          scrypt passwords, sessions, hashed single-use tokens, MFA, rate limits
   outbox.js        durable message queue with a recheck right before dispatch
@@ -105,6 +107,7 @@ How the spec's rules are enforced:
 - **Holds** cancel queued messages straight away. The outbox worker reloads the account and reruns every check (holds, freshness, balance, safe hours, contact limits) immediately before it sends. Only a named reviewer can clear a hold, and they must give a reason and evidence.
 - **Plans.** Only the other party can accept, and only the current version. A stale version or a stale counteroffer gets a 409. A partial unique index allows one current agreement.
 - **Legal steps.** Drafts are tied to the ledger revision, and approval lapses when the account changes. Each milestone event carries the stage the user saw, and the server refuses it if the case has moved on. High Court steps must run in order (transfer, permission, notice, costs, writ). A suspended order cannot reach enforcement until a breach is confirmed. A verified return stops future charges.
+- **Insurance.** RentWatch records the landlord's own rent guarantee or legal expenses cover; it does not sell, arrange or submit claims. The insurer's clock starts at the oldest unpaid charge, and the landlord is alerted at once and again as the notice deadline nears. Arrears that began before cover started are flagged. If the policy needs the insurer to approve a repayment plan or a solicitor, the landlord can't propose or accept a plan, or name a reviewer, until that approval is recorded (a solicitor can be named without cover, with a warning in the audit). A clash between an insurer's contact condition and an active hold is shown, and contact stays paused. Insurer payments are kept apart from the rent account: the tenant's balance never changes. Tenants never see any of it.
 - **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
 
 ## What is simulated

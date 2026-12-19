@@ -1,4 +1,4 @@
-// One tenancy: account, recovery, evidence, possession and activity tabs.
+// One tenancy: details, account, recovery, evidence, possession, insurance and activity tabs.
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import {
@@ -13,8 +13,9 @@ import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
 import { DocumentBlock } from './documents.jsx';
+import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 
-const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['activity', 'Activity']];
+const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
 export function Tenancy() {
   const ctx = useApp();
@@ -35,7 +36,7 @@ export function Tenancy() {
   const iv = t.inviteStatus || { state: 'none' };
   const invLabel = { joined: 'has joined', invited: 'invited', expired: 'invite expired', none: 'not invited' }[iv.state];
   const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });
-  const Body = { details: TenancyDetails, account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, activity: Activity }[tab];
+  const Body = { details: TenancyDetails, account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, insurance: InsuranceTab, activity: Activity }[tab];
   return (
     <>
       <div className="top">
@@ -51,6 +52,7 @@ export function Tenancy() {
         </Row>
       </div>
       {activeHolds(t).length > 0 && <Banner title="Hold active">All tenant contact and legal progress is paused: {activeHolds(t).map(x => holdLabel(x.type).toLowerCase()).join('; ')}. <Btn kind="link" onClick={() => setUI({ tab: 'recovery' })}>Review hold</Btn></Banner>}
+      <InsuranceBanner t={t} />
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
         [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],
