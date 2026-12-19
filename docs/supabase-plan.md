@@ -90,10 +90,19 @@ Each phase ends with a check that must pass before the next one starts.
 ### Phase 5: Background jobs (optional, about 1 day)
 - Keep the server's timers (simplest), or move the hourly rent and shortfall job to Supabase `pg_cron` calling a database function. The outbox stays in the server either way, because it re-checks the rules before sending.
 
-### Phase 6: Supabase Auth (a later decision, about 4 to 6 days if chosen)
-- **Gains:** managed password reset and verification emails, an authenticator-app MFA (TOTP) instead of the demo code, built-in rate limits and session revocation.
+### Keeping RentWatch's own sign-in (decided)
+
+Supabase Auth waits until after the move (Phase 6). Until then, RentWatch's own sign-in goes to production, so these gaps must be closed first (about 2 to 3 days, in Phase 2):
+
+- **Real email and text delivery.** The outbox currently marks messages as delivered without sending anything, and demo mode shows sign-in codes, verification links, reset links and invite codes on screen. Production needs an email provider (and an SMS provider for text invitations) behind the outbox, with UK or EU data handling. Codes and links are then only ever sent, never shown.
+- **Rate limits that survive.** Failed sign-in and invite attempts are counted in the server's memory, so a restart clears them and a second machine wouldn't see them. Move the counts to a Postgres table with an expiry.
+- **Sessions and one-time tokens move to Postgres unchanged.** They're already stored hashed, never in plain text; scrypt password hashing stays.
+- **Production switches.** `DEMO_MODE=false` (demo mode is on unless this is set), `SECURE_COOKIES=true`, and a real `WEBHOOK_SECRET` (the server already refuses to start without one when demo mode is off).
+
+### Phase 6: Supabase Auth (later, after the move: about 4 to 6 days)
+- **Gains:** managed password reset and verification emails, an authenticator-app MFA (TOTP) instead of emailed codes, built-in rate limits and session revocation.
 - **Costs:** the tenant invite flow (code + postcode check), the generic sign-in errors and the session cookie all need reworking. The server must check every request's token, keep roles in `app_metadata` (never `user_metadata`, which users can edit), and keep tokens short-lived. If the browser uses Supabase's client library, the security policy's `connect-src` must allow the project host.
-- Recommended only once the move above is settled.
+- **Revisit when** the move has run smoothly for a few weeks, or sooner if authenticator-app MFA becomes a requirement.
 
 ## 4. Type mapping
 
@@ -142,7 +151,7 @@ Setup, in Phase 0 and Phase 2:
 - A `Dockerfile` on Node 22 that runs `npm ci`, `npm run build` and `node src/server/index.js`.
 - Secrets: the database URL, the webhook signing secret and later the Storage key, set with `fly secrets set`.
 - **Stay on one machine at first.** A second machine is safe only once the outbox claims jobs with `SKIP LOCKED` (Phase 2). The hourly rent job is already safe to run twice, because a unique index stops duplicate charges.
-- The demo mode (`DEMO=1`, seeded fictional data) stays off in production.
+- Demo mode (seeded fictional data, codes shown on screen) is **off** in production: set `DEMO_MODE=false`.
 
 ## 7. The clickable demo stays in the browser
 
@@ -168,8 +177,10 @@ Cost: about 1 to 2 extra days inside Phase 2.
 
 ## 8. Decisions still open
 
-1. **Supabase Auth now or later.** My suggestion is later (Phase 6).
+1. **Email and SMS provider** for sign-in codes, verification and reset links, invitations and supportive messages. It should handle data in the UK or EU. Pick one you have an account with, or let me recommend one.
 2. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
+
+Already decided: Fly.io in London, Supabase Postgres in London, the demo stays in the browser, RentWatch's own sign-in for now with Supabase Auth later.
 
 ## 9. Risks
 
@@ -179,8 +190,9 @@ Cost: about 1 to 2 extra days inside Phase 2.
 | Data lost or changed in the copy | Rehearsal, per-tenancy ledger checks, read-only SQLite fallback. |
 | Connection limits on small plans | One pooled connection set per server, sized to the plan's limits. |
 | Secrets leaking | Server-only secrets, unexposed schema, RLS deny-all. |
+| Demo shortcuts reaching production | `DEMO_MODE=false` in production; codes and links only ever sent, never shown; a deploy check that the demo routes return 404. |
 | Supabase features change | Check Supabase's changelog and docs at the start of each phase. This environment can't reach supabase.com, so this plan used Supabase's docs from its official GitHub repository. |
 
 ## 10. Effort
 
-About **10 to 14 working days** for Phases 1 to 4, including keeping the in-browser demo. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
+About **12 to 17 working days** for Phases 1 to 4, including the in-browser demo and making RentWatch's own sign-in production-ready. Add about 1 day for Phase 5, and 4 to 6 days later for Supabase Auth (Phase 6).
