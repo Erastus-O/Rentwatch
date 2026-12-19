@@ -344,3 +344,13 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 /* Buttons in table rows keep their label on one line. */
 .tbl button:not(.an-link) { white-space: nowrap; flex-shrink: 0; }
 .tbl-count { margin: var(--nok-space-2) 0 0; }
+
+/* Collapsible panels: the heading row toggles the content. */
+.panel.collapsible > details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); border-radius: 12px; }
+.panel.collapsible > details > summary::-webkit-details-marker { display: none; }
+.panel.collapsible > details > summary h2 { margin: 0; }
+.panel.collapsible > details > summary svg { color: var(--nok-color-icon-secondary); transition: transform .15s; flex-shrink: 0; }
+.panel.collapsible:not(.is-open) > details > summary svg { transform: rotate(-90deg); }
+.panel.collapsible > details > summary:focus-visible { outline: 2px solid var(--nok-color-border-focus, currentColor); outline-offset: 4px; }
+.panel.collapsible .panel-body { margin-top: var(--nok-space-3); }
+.panel.collapsible .panel-body > :last-child { margin-bottom: 0; }

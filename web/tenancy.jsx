@@ -225,7 +225,7 @@ function Recovery({ t }) {
   const status = s => act(() => api('POST', tPath(t, '/messages/status'), { status: s }));
   return (
     <>
-      <Panel title="Holds" intro="A dispute, a reported payment, unsafe contact or debt protection opens a hold. It cancels anything queued and pauses legal steps. Only an authorised review with a reason and evidence clears it. It never restarts on a timer.">
+      <Panel collapsible title="Holds" intro="A dispute, a reported payment, unsafe contact or debt protection opens a hold. It cancels anything queued and pauses legal steps. Only an authorised review with a reason and evidence clears it. It never restarts on a timer.">
         <Log empty="No holds." items={t.holds.slice().reverse().map(x => (
           <li key={x.id}><b>{holdLabel(x.type)}</b> · opened {fT(x.opened)} by {x.by}<br />{x.reason}
             {x.cleared ? <><br /><span className="ok">Cleared {fT(x.cleared.t)} by {x.cleared.by}: {x.cleared.reason} (evidence: {x.cleared.ev})</span></>
@@ -234,7 +234,7 @@ function Recovery({ t }) {
         ))} />
         <Row><Btn icon="Pause" iconPosition="left" onClick={openHold}>Open a hold</Btn></Row>
       </Panel>
-      <Panel title="Shortfall and first contact">
+      <Panel collapsible title="Shortfall and first contact">
         <p>Status: <b>{RECS[t.rec.state] || t.rec.state}</b>. {t.rec.state === 'unmatched' && 'RentWatch has alerted you. Nothing has been sent to the tenant.'}</p>
         {t.rec.state === 'unmatched' && <>
           <Gate tone="wait">Check your bank for pending or unmatched transfers, record any receipts, then confirm. A missing bank entry alone must never lead to an accusation.</Gate>
@@ -262,10 +262,10 @@ function Recovery({ t }) {
           </Row>}
         </>}
       </Panel>
-      <Panel title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
+      <Panel collapsible title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
         <PlanPanel t={t} side="owner" />
       </Panel>
-      <Panel title="Universal Credit"><UCPanel t={t} /></Panel>
+      <Panel collapsible title="Universal Credit"><UCPanel t={t} /></Panel>
     </>
   );
 }

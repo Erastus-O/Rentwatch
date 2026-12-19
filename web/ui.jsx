@@ -14,6 +14,7 @@ import { TableRow } from '@nokgridcore/ui/table-row';
 import { TableCell } from '@nokgridcore/ui/table-cell';
 import { TableHeaderCell } from '@nokgridcore/ui/table-header-cell';
 import { Modal } from '@nokgridcore/ui/modal';
+import { Icon } from '@nokgridcore/ui/icon';
 import { ModalHeader } from '@nokgridcore/ui/modal-header';
 import { ModalBody } from '@nokgridcore/ui/modal-body';
 import { ModalFooter } from '@nokgridcore/ui/modal-footer';
@@ -58,7 +59,20 @@ export function Figs({ items }) {
 }
 
 /* ---------- panels ---------- */
-export function Panel({ title, children, off, intro }) {
+// collapsible: the title becomes a button that shows or hides the panel's content. It starts open.
+export function Panel({ title, children, off, intro, collapsible }) {
+  const [open, setOpen] = useState(true);
+  if (collapsible) return (
+    <section className={'panel collapsible' + (off ? ' off' : '') + (open ? ' is-open' : '')}>
+      <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+        <summary><h2>{title}</h2><Icon name="ChevronDown" size="md" aria-hidden="true" /></summary>
+        <div className="panel-body">
+          {intro && <p className="intro">{intro}</p>}
+          {children}
+        </div>
+      </details>
+    </section>
+  );
   return (
     <section className={'panel' + (off ? ' off' : '')}>
       {title && <h2>{title}</h2>}
