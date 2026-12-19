@@ -1,0 +1,102 @@
+/* RentWatch theme for the NokGridCore components.
+   An airy, light interface: white space, hairline borders, generous rounding, soft grey wells,
+   pastel tints for status and one hot-pink accent for the main action on each screen.
+   Loaded after @nokgridcore/ui/styles.css, so these token values win. */
+:root:root {
+  --rw-pink: #f03c96;
+  --rw-pink-hover: #db2c84;
+  --rw-pink-pressed: #c22072;
+  --rw-pink-tint: #fef0f7;
+  --rw-pink-tint-2: #fce0ee;
+  --rw-pink-ink: #c81f72;
+  --rw-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* type */
+  --nok-typography-font-family-body: var(--rw-font);
+  --nok-typography-font-family-brand: var(--rw-font);
+
+  /* brand and actions */
+  --nok-color-background-brand: var(--rw-pink);
+  --nok-color-background-brand-subtle: var(--rw-pink-tint);
+  --nok-color-text-brand: var(--rw-pink-ink);
+  --nok-color-icon-brand: var(--rw-pink);
+  --nok-color-border-focus: var(--rw-pink);
+
+  --nok-color-action-primary-default: var(--rw-pink);
+  --nok-color-action-primary-hover: var(--rw-pink-hover);
+  --nok-color-action-primary-pressed: var(--rw-pink-pressed);
+  --nok-color-action-primary-disabled: #f9cfe4;
+  --nok-color-action-primary-text: #ffffff;
+
+  /* secondary: the soft pink pill beside a primary action */
+  --nok-color-action-secondary-default: var(--rw-pink-tint);
+  --nok-color-action-secondary-hover: var(--rw-pink-tint-2);
+  --nok-color-action-secondary-pressed: #f9cfe4;
+  --nok-color-action-secondary-disabled: #f7f7f8;
+  --nok-color-action-secondary-disabled-text: #b4b4b4;
+  --nok-color-action-secondary-text: var(--rw-pink-ink);
+
+  /* tertiary: white with a hairline */
+  --nok-color-action-tertiary-background: #ffffff;
+  --nok-color-action-tertiary-border: #ebebeb;
+  --nok-color-action-tertiary-hover: #f7f7f8;
+  --nok-color-action-tertiary-pressed: #efefef;
+  --nok-color-action-tertiary-text: #131313;
+  --nok-color-action-tertiary-disabled-background: #ffffff;
+  --nok-color-action-tertiary-disabled-border: #f0f0f0;
+  --nok-color-action-tertiary-disabled-text: #c4c4c4;
+
+  /* surfaces */
+  --nok-color-background-canvas: #ffffff;
+  --nok-color-background-surface: #ffffff;
+  --nok-color-background-sunken: #f9f9f9;
+  --nok-color-background-overlay: #f5f5f5;
+  --nok-color-border-default: #f0f0f0;
+  --nok-color-border-strong: #e3e3e3;
+
+  /* text */
+  --nok-color-text-primary: #131313;
+  --nok-color-text-secondary: #7d7d7d;
+  --nok-color-text-tertiary: #a6a6a6;
+  --nok-color-text-link: var(--rw-pink-ink);
+  --nok-color-icon-default: #131313;
+  --nok-color-icon-secondary: #9b9b9b;
+
+  /* status, as pastel tints with clear ink */
+  --nok-color-background-error: #fff1f2;
+  --nok-color-border-error: #ffd3d8;
+  --nok-color-text-error: #e0294a;
+  --nok-color-icon-error: #e0294a;
+  --nok-color-background-success: #eefbf3;
+  --nok-color-border-success: #c9f0d8;
+  --nok-color-text-success: #1a8f55;
+  --nok-color-icon-success: #21a665;
+  --nok-color-background-warning: #fff8e6;
+  --nok-color-border-warning: #fbe6b0;
+  --nok-color-text-warning: #9a6a06;
+  --nok-color-icon-warning: #d99a0b;
+  --nok-color-background-info: #f2f4ff;
+  --nok-color-border-info: #d9dfff;
+  --nok-color-text-info: #3b55e6;
+  --nok-color-icon-info: #4b6bfb;
+
+  /* rounder corners throughout */
+  --nok-spacing-radius-xs: 6px;
+  --nok-spacing-radius-sm: 10px;
+  --nok-spacing-radius-md: 12px;
+  --nok-spacing-radius-lg: 16px;
+  --nok-spacing-radius-xl: 20px;
+  --nok-spacing-radius-2xl: 24px;
+  --nok-radius-50: 6px;
+  --nok-radius-75: 10px;
+  --nok-radius-100: 12px;
+  --nok-radius-150: 16px;
+  --nok-radius-200: 20px;
+
+  /* the sidebar sits on the page, not on a panel */
+  --nok-sidebar-background: #ffffff;
+}
+
+/* Some components set their font inline; keep one typeface everywhere. */
+body, body * { font-family: var(--rw-font) !important; }
+.draft textarea, .mono textarea { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace !important; }

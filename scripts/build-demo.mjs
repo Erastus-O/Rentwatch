@@ -28,7 +28,7 @@ const html = `<!DOCTYPE html>
 <meta name="claude:search" content="Clickable demo of RentWatch, a rent account and arrears tool for small private landlords in England. Sign in as a landlord or tenant to record receipts, review holds, agree repayment plans and walk through possession steps. Clean app interface with cards, tabs, tables and dialogs, using fictional Leeds data.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>${css}</style>
 </head>
 <body>

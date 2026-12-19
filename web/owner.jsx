@@ -64,8 +64,9 @@ export function Portfolio() {
         <div className="cards">
           {list.map(t => {
             const b = bal(t);
+            const tone = t.status === 'draft' ? 'draft' : t.status !== 'active' ? 'quiet' : activeHolds(t).length ? 'hold' : b > 0 ? 'owed' : 'ok';
             return (
-              <Card key={t.id} size="md" showMedia={false} className="tcard" style={{ width: 'auto' }}
+              <Card key={t.id} size="md" showMedia={false} className={'tcard tone-' + tone} style={{ width: 'auto' }}
                 title={t.address || 'New tenancy'}
                 description={<span className="tcard-body">
                   <span>{t.tenant.name || 'Tenant not added'}{t.rent ? ' · ' + gbp(t.rent) + ' a month' : ''}</span>
