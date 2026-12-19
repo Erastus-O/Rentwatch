@@ -321,3 +321,19 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
   .tf-cols { grid-template-columns: 1fr; gap: var(--nok-space-2); }
   .tf-pop { right: 0; width: auto; }
 }
+
+/* documents: inventory reports */
+.docblock { display: flex; flex-direction: column; gap: var(--nok-space-2); margin: var(--nok-space-2) 0 var(--nok-space-3); }
+.docrow { display: flex; align-items: center; gap: var(--nok-space-3); flex-wrap: wrap; padding: 12px 14px; border: 1px solid #f0f0f0; border-radius: 14px; background: #fff; }
+.doc-ic { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--rw-pink-tint); color: var(--rw-pink-ink); flex: none; }
+.doc-meta { display: flex; flex-direction: column; flex: 1 1 220px; min-width: 0; }
+.doc-meta b { font-weight: 500; overflow-wrap: anywhere; }
+.doc-meta small { color: var(--nok-color-text-secondary); font-size: 13px; }
+.docempty { display: flex; align-items: center; gap: var(--nok-space-3); flex-wrap: wrap; }
+.docempty .note { margin: 0; }
+.docold summary { cursor: pointer; font-size: 14px; color: var(--nok-color-text-secondary); margin: 4px 0; }
+.docold .docrow { margin-top: 8px; background: var(--nok-color-background-sunken); }
+.file-btn.busy { opacity: .6; pointer-events: none; }
+.setup-doc { margin-top: var(--nok-space-5); border-top: 1px solid #f0f0f0; padding-top: var(--nok-space-4); }
+.setup-doc h3, .doc-h, .tinv-doc h3 { font-size: 16px; font-weight: 500; margin: var(--nok-space-3) 0 0; }
+.tinv-doc + .tinv { border-top: 1px solid #f0f0f0; padding-top: var(--nok-space-4); margin-top: var(--nok-space-2); }

@@ -9,6 +9,7 @@ import {
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
+import { DocumentBlock } from './documents.jsx';
 
 /* ---------- shared dialogs ---------- */
 export function inviteDialog({ openDialog, S }, code, expires) {
@@ -297,7 +298,11 @@ function SetupStep({ t, s }) {
         <Note>{why}</Note>
         <Fields fields={fields.filter(f => f.name.startsWith(k + '.'))} values={v} set={set} cols={2} />
       </Details>
-    ))}</>;
+    ))}
+    <section className="setup-doc" aria-labelledby="ci-h">
+      <h3 id="ci-h">Check-in report</h3>
+      <DocumentBlock t={t} kind="checkin" canEdit intro={<p className="note">Upload the inventory report from move-in, with its photos. Your tenant can open it once they join RentWatch, and agree with it or add comments. It uploads straight away; you can skip this and add it later on the Evidence tab.</p>} />
+    </section></>;
   if (s === 5) body = <><h2>Invite the tenant</h2>
     <p>Your tenant gets free access to their statement and can report a payment, ask for help or propose a plan. The invitation is single-use and expires after 48 hours.</p>
     {!me.verified && <Gate tone="wait">Verify your email before you can invite a tenant. You can still finish setup.</Gate>}

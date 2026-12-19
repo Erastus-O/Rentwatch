@@ -12,6 +12,7 @@ import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details
 import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
+import { DocumentBlock } from './documents.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['activity', 'Activity']];
 
@@ -363,7 +364,15 @@ function UCPanel({ t }) {
 /* ---------- evidence ---------- */
 function EvidenceTab({ t }) {
   const ctx = useApp();
+  const editable = ['draft', 'active'].includes(t.status);
   return (
+    <>
+    <Panel title="Inventory reports" intro="The tenant can open the current version in RentWatch. Replacing a report keeps the earlier version here for you.">
+      <h3 className="doc-h">Check-in report</h3>
+      <DocumentBlock t={t} kind="checkin" canEdit={editable} />
+      <h3 className="doc-h">Check-out report</h3>
+      <DocumentBlock t={t} kind="checkout" canEdit={editable} />
+    </Panel>
     <Panel title="Evidence" intro="Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
       {EVID.map(([k, l, kind, why]) => {
         const e = t.evidence[k] || {}, st = evStatus(t, k);
@@ -378,6 +387,7 @@ function EvidenceTab({ t }) {
         );
       })}
     </Panel>
+    </>
   );
 }
 

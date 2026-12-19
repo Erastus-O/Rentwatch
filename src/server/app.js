@@ -10,6 +10,7 @@ import { makeMarket } from './market.js';
 import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
 import { makePayments } from './payments.js';
+import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
@@ -49,7 +50,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const properties = makeProperties(db, repo);
   const settings = makeSettings(db, { demo });
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments };
+  const documents = makeDocuments(db, repo, { outbox });
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents };
   properties.migrate();
   repo.hooks.onShortfall = (t, amount) => notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. Open RentWatch to check before contacting the tenant.`, dedupe: `shortfall:${t.id}:${T0()}` });
 
@@ -60,7 +62,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!r) return { state: 'none' };
     return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
   }
-  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id) });
+  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), documents: documents.list(t.id) });
   // Tenants never receive internal notes, contact restrictions, hold reasons, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
@@ -70,7 +72,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
-    payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId),
+    payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
@@ -340,6 +342,12 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     setCookie(res, auth.createSession(user.id));
     return { ok: true };
   });
+
+  // Documents (check-in and check-out reports)
+  route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); return { ok: true, document: documents.upload(user, params.id, body) }; },
+    { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
+  route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => { access(user, params.id, ['owner', 'tenant']); return documents.get(user, params.id, params.doc); });
+  route('POST', '/api/tenancies/:id/documents/:doc/remove', ({ user, params }) => { access(user, params.id); return documents.remove(user, params.id, params.doc); });
 
   // Inventories
   route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));

@@ -82,12 +82,12 @@ Each phase ends with a check that must pass before the next one starts.
 
 **Done when:** every check matches and a landlord and a tenant can each sign in and see the same balances as before.
 
-### Phase 4: Photos in Supabase Storage (about 1 day)
-- Move listing photos out of the database into a **private** bucket. The server uploads with its server-only key and gives the browser short-lived signed URLs.
+### Phase 4: Photos and documents in Supabase Storage (about 1 to 2 days)
+- Move listing photos and tenancy documents (check-in and check-out reports, up to 5 MB each) out of the database into **private** buckets. The server uploads with its server-only key and gives the browser short-lived signed URLs.
 - Storage refuses every operation until a policy allows it, so no browser-facing policies are needed, because the browser never touches Storage directly.
 - Update the security policy's `img-src` to allow the Storage host.
 
-**Done when:** photos upload and display, and a draft listing's photo can't be fetched without the server's say-so.
+**Done when:** photos and reports upload and open, a draft listing's photo can't be fetched without the server's say-so, and a tenant can only open the current report on their own tenancy.
 
 ### Phase 5: Background jobs (optional, about 1 day)
 - Keep the server's timers (simplest), or move the hourly rent and shortfall job to Supabase `pg_cron` calling a database function. The outbox stays in the server either way, because it re-checks the rules before sending.

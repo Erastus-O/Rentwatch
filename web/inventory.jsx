@@ -3,6 +3,7 @@ import { T0, fD, fT, invLabel, currentInventory, inventoryNotes, INV_STATUS } fr
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Figs, Panel, Note, DataTable, Details, KeyVals } from './ui.jsx';
+import { DocumentBlock } from './documents.jsx';
 
 const short = a => (a || 'New tenancy').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const ATT = { confirmed: ['Tenant confirmed', 't-ok'], change: ['Tenant asked to move it', 't-warn'] };
@@ -77,9 +78,10 @@ function cancelDialog(ctx, t, i) {
   });
 }
 
-function Report({ i }) {
+function Report({ i, t }) {
   return (
     <div className="inv-report">
+      <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />
       <KeyVals label="Report" items={[
         ['Carried out', `${fD(i.completed)} by ${i.conductor === 'clerk' ? i.clerk?.name + (i.clerk?.company ? ', ' + i.clerk.company : '') : 'the landlord'}`],
         ['Report', i.reportRef],
@@ -155,7 +157,7 @@ export function Inventories() {
       <Panel title="Completed reports">
         {done.length ? done.map(({ t, i }) => (
           <Details key={i.id} summary={<span className="inv-sum"><b>{short(t.address)}</b> · {invLabel(i.type)} · {fD(i.completed)} {responseTag(i)}</span>}>
-            <Report i={i} />
+            <Report i={i} t={t} />
           </Details>
         )) : <Note>No reports yet.</Note>}
       </Panel>

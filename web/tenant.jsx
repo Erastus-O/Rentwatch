@@ -4,6 +4,7 @@ import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
+import { DocumentBlock } from './documents.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
 const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']];
@@ -119,7 +120,12 @@ export function TenantHome({ t, preview = false }) {
         <DataTable label="Your payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
           rows={t.payments.slice(0, 12).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} />
       </Panel>}
-      {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit."><TenantInventory t={t} preview={preview} /></Panel>}
+      {((t.inventories || []).length > 0 || (t.documents || []).length > 0) && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
+        {(t.documents || []).filter(d => d.status === 'current').map(d => (
+          <div key={d.id} className="tinv-doc"><h3>{d.kind === 'checkin' ? 'Check-in report' : 'Check-out report'}</h3><DocumentBlock t={t} kind={d.kind} /></div>
+        ))}
+        <TenantInventory t={t} preview={preview} />
+      </Panel>}
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
         <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>
@@ -172,7 +178,7 @@ function TenantInventory({ t, preview }) {
             ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : []),
             ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],
             ['Keys', i.keys ?? 'Not recorded'],
-            ['Full report', i.reportRef + ' (ask your landlord for a copy)'],
+            ['Full report', i.reportRef + ((t.documents || []).some(d => d.kind === i.type && d.status === 'current') ? ' (download it above)' : ' (ask your landlord for a copy)')],
           ]} />
           {i.tenantResponse ? (i.tenantResponse.answer === 'agreed'
             ? <Gate tone="ok" title="You agreed with this report">{fT(i.tenantResponse.t)}</Gate>

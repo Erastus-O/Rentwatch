@@ -64,6 +64,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   App.jsx          shell, dialogs, toasts, polling
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
   inventory.jsx    landlord inventories: book check-in and check-out, record reports
+  documents.jsx    upload, replace and download check-in and check-out reports
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
   homes.jsx        tenant home search, viewing requests and enquiries
@@ -86,6 +87,7 @@ src/server/
   properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
   payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
   settings.js      landlord settings and owner notifications
+  documents.js     check-in and check-out reports: upload checked by file contents, tenant access to the current version
   repo.js          tenancy aggregate, append-only ledger, charge posting, audit
   auth.js          scrypt passwords, sessions, hashed single-use tokens, MFA, rate limits
   outbox.js        durable message queue with a recheck right before dispatch

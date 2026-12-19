@@ -10,6 +10,21 @@ export const DEMO = {
   invite: { code: 'MRGN-4567', postcode: 'LS3 1HS' },
 };
 
+// A one-page PDF with plain text, for the demo's check-in report.
+function demoPdf(lines) {
+  const esc = x => x.replace(/[\\()]/g, m => '\\' + m);
+  const content = 'BT /F1 12 Tf 56 800 Td 18 TL ' + lines.map(l => `(${esc(l)}) '`).join(' ') + ' ET';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+  let out = '%PDF-1.4\n';
+  const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
+    `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 export async function seed({ db, repo, billing }) {
   const [ownerHash, tenantHash] = await Promise.all([hashPassword(DEMO.owner.password), hashPassword(DEMO.tenant.password)]);
   db.tx(() => {
@@ -54,6 +69,12 @@ export async function seed({ db, repo, billing }) {
     });
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', 'Jordan Ellis', ?,?,1,?, '0.1', ?)`, tenantId, orgId, DEMO.tenant.email, tenantHash, T1.id, ts);
     audit(T1, 'Owner confirmed a shortfall of £950 after reconciling.');
+    const pdf = demoPdf(['Check-in inventory: 12 Hawthorn Grove, Leeds (fictional demo)', 'Report INV-HG12-0921. Carried out by Dana Okafor, Aire Inventories (fictional).', '',
+      'Hallway: walls freshly painted, carpet good, two keys on hook.', 'Kitchen: oven, hob and fridge working. Worktops clean.',
+      'Living room: light wear to carpet by the door. Curtains clean.', 'Bathroom: small chip on basin (photo 31). Extractor fan working.',
+      'Bedrooms: carpets good, walls clean, windows lock.', '', 'Meters: electricity 04512, gas 01877. Keys handed over: 4.']);
+    db.run(`INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at) VALUES (?,?,?, 'checkin', ?, 'application/pdf', ?, ?, 'current', 'Sam Patel', ?)`,
+      uid(), orgId, T1.id, 'Check-in report - 12 Hawthorn Grove.pdf', pdf.length, pdf.toString('base64'), Date.parse(s1 + 'T15:00:00Z'));
     audit(T1, 'Supportive message sent by email.', 'shared');
     audit(T1, 'Landlord proposed version 1: £200 a month extra towards arrears.', 'shared');
 

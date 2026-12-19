@@ -136,6 +136,17 @@ CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
 CREATE TABLE IF NOT EXISTS payment_events (
   id TEXT PRIMARY KEY, payment_id TEXT, received_at INTEGER NOT NULL, outcome TEXT
 );
+CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
+  kind TEXT NOT NULL CHECK (kind IN ('checkin','checkout')),
+  name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('current','superseded')),
+  uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS documents_tenancy ON documents(tenancy_id, kind, created_at);
 CREATE TABLE IF NOT EXISTS listings (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL REFERENCES orgs(id),
@@ -195,6 +206,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }
