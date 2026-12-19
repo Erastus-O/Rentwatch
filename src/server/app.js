@@ -11,6 +11,7 @@ import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
 import { makePayments } from './payments.js';
 import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
+import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
@@ -51,9 +52,13 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const settings = makeSettings(db, { demo });
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings });
   const documents = makeDocuments(db, repo, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents };
+  const insurance = makeInsurance(db, repo, { outbox });
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance };
   properties.migrate();
-  repo.hooks.onShortfall = (t, amount) => notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. Open RentWatch to check before contacting the tenant.`, dedupe: `shortfall:${t.id}:${T0()}` });
+  repo.hooks.onShortfall = (t, amount) => {
+    notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. Open RentWatch to check before contacting the tenant.`, dedupe: `shortfall:${t.id}:${T0()}` });
+    insurance.onShortfall(t);
+  };
 
   /* ---------- views ---------- */
   function inviteStatus(t) {
@@ -348,6 +353,17 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
   route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => { access(user, params.id, ['owner', 'tenant']); return documents.get(user, params.id, params.doc); });
   route('POST', '/api/tenancies/:id/documents/:doc/remove', ({ user, params }) => { access(user, params.id); return documents.remove(user, params.id, params.doc); });
+
+  // Rent insurance: the landlord's own policies and claims (never shown to the tenant)
+  route('POST', '/api/tenancies/:id/policies', tcmd(C.addPolicy));
+  route('PUT', '/api/tenancies/:id/policies/:pid', ({ user, params, body }) => tcmd(C.updatePolicy)({ user, params, body: { ...body, policyId: params.pid } }));
+  route('POST', '/api/tenancies/:id/policies/:pid/remove', ({ user, params, body }) => tcmd(C.removePolicy)({ user, params, body: { ...body, policyId: params.pid } }));
+  route('POST', '/api/tenancies/:id/claims', tcmd(C.notifyInsurer));
+  route('POST', '/api/tenancies/:id/claims/:cid/approval', ({ user, params, body }) => tcmd(C.claimApproval)({ user, params, body: { ...body, claimId: params.cid } }));
+  route('POST', '/api/tenancies/:id/claims/:cid/decision', ({ user, params, body }) => tcmd(C.claimDecision)({ user, params, body: { ...body, claimId: params.cid } }));
+  route('POST', '/api/tenancies/:id/claims/:cid/payments', ({ user, params, body }) => tcmd(C.claimPayment)({ user, params, body: { ...body, claimId: params.cid } }));
+  route('POST', '/api/tenancies/:id/claims/:cid/notes', ({ user, params, body }) => tcmd(C.claimNote)({ user, params, body: { ...body, claimId: params.cid } }));
+  route('POST', '/api/tenancies/:id/claims/:cid/close', ({ user, params, body }) => tcmd(C.closeClaim)({ user, params, body: { ...body, claimId: params.cid } }));
 
   // Inventories
   route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));

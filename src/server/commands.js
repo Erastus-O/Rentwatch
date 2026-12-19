@@ -6,6 +6,7 @@ import {
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, invLabel, currentInventory, homeAddress, multiUnit,
+  POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -223,8 +224,17 @@ export function messageStatus(t, body, ctx) {
 }
 
 /* ---------------- plans ---------------- */
+// If the landlord's insurer must approve a repayment plan, the landlord can't propose or agree one until
+// that approval is recorded. A tenant can still suggest a plan.
+function insurerPlanGate(t, ctx) {
+  if (ctx.side !== 'owner') return;
+  const v = insuranceView(t);
+  if (v.policy?.planApproval && v.state !== 'before_cover' && !v.claim?.approvals?.plan)
+    throw conflict(`${v.policy.provider} must approve a repayment plan in writing first. Record their approval on the Insurance tab, then try again.`);
+}
 export function proposePlan(t, body, ctx) {
   requireActive(t);
+  insurerPlanGate(t, ctx);
   const side = ctx.side, cur = curPlan(t);
   const expected = body.expectedVersion == null || body.expectedVersion === '' ? null : Number(body.expectedVersion);
   if ((cur ? cur.v : null) !== expected) throw conflict('The proposal has changed. Review the current version first.');
@@ -243,6 +253,7 @@ export function proposePlan(t, body, ctx) {
 }
 // Only the counterparty can accept, and only the current version. The schedule is fixed once, at acceptance.
 export function acceptPlan(t, body, ctx) {
+  insurerPlanGate(t, ctx);
   const p = curPlan(t), v = Number(body.version);
   if (!p || p.v !== v || p.status !== 'proposed') throw conflict('This proposal has changed. Please review the current version.');
   if (p.by === ctx.side) throw new HttpError(403, 'Only the other party can accept.');
@@ -302,6 +313,11 @@ export function updateEvidence(t, body, ctx) {
 /* ---------------- legal review ---------------- */
 export function setReviewer(t, body, ctx) {
   const name = need(body.name, 'Enter a name.', 120), role = need(body.role, 'Enter a role.', 120);
+  // Legal expenses cover usually has to approve a solicitor before costs are incurred.
+  const v = insuranceView(t);
+  if (v.legalPolicy?.legalApproval && !v.claim?.approvals?.legal && body.withoutCover !== true && body.withoutCover !== '1')
+    throw conflict(`Your legal expenses cover with ${v.legalPolicy.provider} needs their approval before you instruct a solicitor. Record the approval on the Insurance tab, or choose to go ahead without cover.`);
+  if (v.legalPolicy?.legalApproval && !v.claim?.approvals?.legal) ctx.audit(`Solicitor instructed without recorded approval from ${v.legalPolicy.provider}; legal costs may not be covered.`);
   t.legal.reviewer = { name, role, assigned: now(), accessUntil: now() + 90 * 864e5 };
   ctx.audit(`Reviewer assigned: ${name}, ${role}.`);
 }
@@ -587,4 +603,130 @@ export function tenantInventoryResponse(t, body, ctx) {
   i.tenantResponse = { answer, text, t: now() };
   ctx.audit(answer === 'agreed' ? `Tenant agreed with the ${invLabel(i.type).toLowerCase()} report.` : `Tenant commented on the ${invLabel(i.type).toLowerCase()} report: ${text}`, 'shared');
   notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Inventory report: ${t.tenant.name} ${answer === 'agreed' ? 'agreed' : 'added comments'}`, body: 'Open RentWatch to see the response.', dedupe: `invresp:${i.id}` });
+}
+
+/* ---------------- rent insurance: policies and claims ----------------
+   The landlord's own records about their cover. Nothing here is shared with the tenant, and an insurance
+   payment is kept apart from the rent account: it never changes what the tenant owes. */
+const ins = t => (t.insurance = t.insurance || { policies: [], claims: [] });
+const days = (v, label, { optional = true, max = 365 } = {}) => {
+  if (optional && (v === '' || v == null)) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw bad(`Enter ${label} as a number of days from 1 to ${max}.`);
+  return n;
+};
+function cleanPolicy(body, prev = {}) {
+  const p = { ...prev };
+  p.provider = need(body.provider, 'Enter the insurer or provider.', 120);
+  p.number = str(body.number, 60);
+  p.type = oneOf(body.type || 'rent', POLICY_TYPES.map(x => x[0]), 'Choose the type of cover.');
+  p.start = date(body.start, 'Enter the date cover starts.');
+  p.end = optDate(body.end, 'Enter a valid end date, or leave it blank.');
+  if (p.end && p.end < p.start) throw bad('The end date must be after the start date.');
+  p.notifyDays = days(body.notifyDays, 'the notice period', { optional: false });
+  p.lateExcessDays = days(body.lateExcessDays, 'the excess period');
+  p.noPayDays = days(body.noPayDays, 'the final cut-off');
+  if (p.lateExcessDays && p.lateExcessDays < p.notifyDays) throw bad('The excess period should be the same as or longer than the notice period.');
+  if (p.noPayDays && p.noPayDays < (p.lateExcessDays || p.notifyDays)) throw bad('The final cut-off should be later than the other periods.');
+  p.contactDays = days(body.contactDays, 'the tenant contact period', { max: 60 });
+  p.monthlyLimit = money(body.monthlyLimit, 'Enter a valid monthly limit.', { min: 0, optional: true }) || null;
+  p.maxMonths = body.maxMonths === '' || body.maxMonths == null ? null : (Number.isInteger(Number(body.maxMonths)) && Number(body.maxMonths) > 0 && Number(body.maxMonths) <= 36 ? Number(body.maxMonths) : (() => { throw bad('Enter the maximum months as a whole number up to 36.'); })());
+  p.excess = money(body.excess, 'Enter a valid excess.', { min: 0, optional: true }) || 0;
+  p.planApproval = body.planApproval === true || body.planApproval === '1';
+  p.legalApproval = body.legalApproval === true || body.legalApproval === '1';
+  p.reportTo = str(body.reportTo, 300);
+  p.notes = str(body.notes, 1000);
+  return p;
+}
+export function addPolicy(t, body, ctx) {
+  if (!['draft', 'active'].includes(t.status)) throw bad('Add cover while the tenancy is being set up or is active.');
+  const p = { id: uid(), ...cleanPolicy(body), added: now(), by: ctx.actor };
+  ins(t).policies.push(p);
+  ctx.audit(`Insurance recorded: ${p.provider}${p.number ? ' ' + p.number : ''}, from ${fD(p.start)}${p.end ? ' to ' + fD(p.end) : ''}. Notify within ${p.notifyDays} days of the first missed rent.`);
+  return { id: p.id };
+}
+export function updatePolicy(t, body, ctx) {
+  const list = ins(t).policies, i = list.findIndex(p => p.id === body.policyId);
+  if (i < 0) throw bad('That policy was not found.');
+  const { id, added, by } = list[i];
+  list[i] = { id, added, by, ...cleanPolicy(body, list[i]) };
+  ctx.audit(`Insurance details updated: ${list[i].provider}.`);
+}
+export function removePolicy(t, body, ctx) {
+  const I = ins(t), p = I.policies.find(x => x.id === body.policyId);
+  if (!p) throw bad('That policy was not found.');
+  if (I.claims.some(c => c.policyId === p.id)) throw conflict('This policy has a claim recorded against it, so it is kept.');
+  I.policies = I.policies.filter(x => x.id !== p.id);
+  ctx.audit(`Insurance removed: ${p.provider}.`);
+}
+
+const findClaim = (t, id) => { const c = ins(t).claims.find(x => x.id === id); if (!c) throw bad('That claim was not found.'); return c; };
+const logClaim = (c, ctx, text) => (c.log = c.log || []).push({ t: now(), by: ctx.actor, text });
+
+// Records that the landlord notified the insurer, opening the claim for the current arrears.
+export function notifyInsurer(t, body, ctx) {
+  requireActive(t);
+  const v = insuranceView(t);
+  if (!v.first) throw bad('There is no shortfall to report.');
+  if (!v.policy) throw bad(v.state === 'before_cover' ? 'The arrears began before this cover started, so it is unlikely to cover them.' : 'No rent cover was in force when the first payment fell short.');
+  if (v.claim) throw conflict('The insurer has already been notified about these arrears.');
+  const on = date(body.date, 'Enter the date you notified the insurer.');
+  if (on > T0()) throw bad('The notification date cannot be in the future.');
+  if (on < v.first) throw bad('The notification date cannot be before the first missed rent.');
+  const method = oneOf(body.method, NOTIFY_METHODS.map(x => x[0]), 'Choose how you notified them.');
+  const ref = need(body.reference, 'Enter the reference or claim number the insurer gave you, or how you can prove they received it.', 120);
+  const due = addDays(v.first, v.policy.notifyDays), late = on > due;
+  const c = { id: uid(), policyId: v.policy.id, first: v.first, status: 'notified', notified: { date: on, method, ref, note: str(body.note, 500), docId: str(body.docId, 40) || null, late, at: now(), by: ctx.actor },
+    approvals: {}, payments: [], excess: 0, contacted: false, log: [] };
+  logClaim(c, ctx, `Notified ${v.policy.provider} by ${method} on ${fD(on)} (reference ${ref}).${late ? ` This was after the ${v.policy.notifyDays}-day window that ended ${fD(due)}.` : ''}`);
+  ins(t).claims.push(c);
+  ctx.audit(`Insurer notified: ${v.policy.provider}, reference ${ref}, on ${fD(on)}${late ? ' (after the notice window)' : ' (within the notice window)'}. First missed rent ${fD(v.first)}.`);
+  return { id: c.id, late };
+}
+export function claimApproval(t, body, ctx) {
+  const c = findClaim(t, body.claimId), kind = oneOf(body.kind, ['plan', 'legal'], 'Choose what the insurer approved.');
+  if (c.status === 'closed' || c.status === 'declined') throw conflict('This claim is no longer open.');
+  const on = date(body.date, 'Enter the date of the approval.');
+  if (on > T0()) throw bad('The approval date cannot be in the future.');
+  c.approvals[kind] = { date: on, ref: str(body.reference, 120), note: str(body.note, 500), by: ctx.actor };
+  logClaim(c, ctx, `Insurer approved ${kind === 'plan' ? 'a repayment plan' : 'instructing a solicitor'} on ${fD(on)}${c.approvals[kind].ref ? ' (' + c.approvals[kind].ref + ')' : ''}.`);
+  ctx.audit(`Insurer approval recorded: ${kind === 'plan' ? 'repayment plan' : 'legal costs'}.`);
+}
+export function claimDecision(t, body, ctx) {
+  const c = findClaim(t, body.claimId);
+  if (c.status !== 'notified') throw conflict('A decision is already recorded for this claim.');
+  const decision = oneOf(body.decision, ['accepted', 'declined'], 'Choose the insurer\'s decision.');
+  const on = date(body.date, 'Enter the date of the decision.');
+  if (on > T0()) throw bad('The decision date cannot be in the future.');
+  c.status = decision; c.decision = { date: on, note: str(body.note, 800), by: ctx.actor };
+  c.excess = decision === 'accepted' ? money(body.excess, 'Enter a valid excess.', { min: 0, optional: true }) : 0;
+  logClaim(c, ctx, decision === 'accepted' ? `Claim accepted on ${fD(on)}${c.excess ? `, excess ${gbp(c.excess)}` : ''}.` : `Claim declined on ${fD(on)}${c.decision.note ? ': ' + c.decision.note : ''}.`);
+  ctx.audit(`Insurance claim ${decision}.`);
+}
+// An insurer's payment to the landlord. Kept apart from the rent account: the tenant's balance is unchanged,
+// because the insurer may have the right to recover it from them.
+export function claimPayment(t, body, ctx) {
+  const c = findClaim(t, body.claimId);
+  if (c.status !== 'accepted') throw conflict('Record the insurer\'s acceptance before recording a payment.');
+  const amount = money(body.amount, 'Enter the amount the insurer paid.');
+  const on = date(body.date, 'Enter the date the payment arrived.');
+  if (on > T0()) throw bad('The payment date cannot be in the future.');
+  const ref = str(body.reference, 80);
+  if (c.payments.some(x => x.date === on && x.amount === amount && x.ref === ref)) throw conflict('This insurer payment is already recorded.');
+  c.payments.push({ id: uid(), date: on, amount, ref, by: ctx.actor, at: now() });
+  logClaim(c, ctx, `Insurer paid ${gbp(amount)} on ${fD(on)}${ref ? ' (' + ref + ')' : ''}. The tenant's balance is unchanged.`);
+  ctx.audit(`Insurance payment of ${gbp(amount)} recorded separately from rent. The tenant's balance is unchanged.`);
+}
+export function claimNote(t, body, ctx) {
+  const c = findClaim(t, body.claimId), kind = oneOf(body.kind || 'note', ['note', 'contacted', 'insurer_informed'], 'Choose what to record.');
+  const text = need(body.text, 'Write what happened.', 800);
+  if (kind === 'contacted') c.contacted = true;
+  logClaim(c, ctx, (kind === 'contacted' ? 'Tenant contacted: ' : kind === 'insurer_informed' ? 'Insurer informed: ' : '') + text);
+}
+export function closeClaim(t, body, ctx) {
+  const c = findClaim(t, body.claimId);
+  if (c.status === 'closed') throw conflict('This claim is already closed.');
+  c.status = 'closed'; c.closed = { date: T0(), note: str(body.note, 500), by: ctx.actor };
+  logClaim(c, ctx, `Claim closed${c.closed.note ? ': ' + c.closed.note : ''}.`);
+  ctx.audit('Insurance claim closed.');
 }

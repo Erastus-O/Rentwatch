@@ -66,6 +66,18 @@ export async function seed({ db, repo, billing }) {
       const c3 = ch[ch.length - 3], sentAt = Date.parse(addDays(c3.d, 2) + 'T10:00:00Z');
       t.rec = { state: 'negotiating', msgs: [{ t: sentAt, status: 'sent' }, { t: sentAt + 36e5, status: 'delivered' }], allowRepeat: false };
       t.plans = [{ id: uid(), v: 1, by: 'owner', extra: 20000, first: addDays(t0, 14), review: addMonths(t0, 3), status: 'proposed', t: ts - 5 * 864e5 }];
+      // Rent guarantee with legal expenses: notified in time, accepted, one insurer payment so far.
+      const first = c3.d, pid = uid();
+      t.insurance = {
+        policies: [{ id: pid, provider: 'Example Rent Guard (fictional)', number: 'ERG-11807', type: 'rent_legal', start: addMonths(s1, 1), end: addMonths(t0, 4), notifyDays: 31, lateExcessDays: null, noPayDays: null,
+          contactDays: 14, monthlyLimit: 250000, maxMonths: 6, excess: 0, planApproval: true, legalApproval: true, reportTo: 'Claims portal or 0113 496 0999 (fictional)', notes: '', added: ts, by: 'Sam Patel' }],
+        claims: [{ id: uid(), policyId: pid, first, status: 'accepted', notified: { date: addDays(first, 12), method: 'portal', ref: 'ERG-C-48213', note: '', docId: null, late: false, at: ts, by: 'Sam Patel' },
+          approvals: { plan: { date: addDays(t0, -6), ref: 'ERG-C-48213/P1', note: 'Plan of £200 a month extra approved by email.', by: 'Sam Patel' } },
+          decision: { date: addDays(first, 30), note: '', by: 'Sam Patel' }, excess: 0, contacted: true,
+          payments: [{ id: uid(), date: addDays(first, 46), amount: 95000, ref: 'ERG-PAY-1', by: 'Sam Patel', at: ts }],
+          log: [{ t: ts, by: 'Sam Patel', text: `Notified Example Rent Guard (fictional) through the portal on ${fT(Date.parse(addDays(first, 12) + 'T10:00:00Z'))} (reference ERG-C-48213).` },
+            { t: ts, by: 'Sam Patel', text: 'Claim accepted.' }, { t: ts, by: 'Sam Patel', text: 'Insurer paid £950. The tenant\'s balance is unchanged.' }] }],
+      };
     });
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', 'Jordan Ellis', ?,?,1,?, '0.1', ?)`, tenantId, orgId, DEMO.tenant.email, tenantHash, T1.id, ts);
     audit(T1, 'Owner confirmed a shortfall of £950 after reconciling.');
@@ -89,6 +101,9 @@ export async function seed({ db, repo, billing }) {
       ch.slice(0, -1).forEach(c => pay(t, c, 2));
       repo.addEntry(t, { type: 'receipt', p: -60000, d: addDays(ch[ch.length - 1].d, 1), ref: 'KR88-REID', src: 'Owner-confirmed bank statement', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
       t.rec.state = 'unmatched';
+      // Cover with a 45-day notice window and a 7-day tenant contact condition that clashes with the hold.
+      t.insurance = { policies: [{ id: uid(), provider: 'Aire Rent Protect (fictional)', number: 'ARP-2291', type: 'rent', start: addMonths(t0, -5), end: addMonths(t0, 7), notifyDays: 45, lateExcessDays: 45, noPayDays: 90,
+        contactDays: 7, monthlyLimit: 150000, maxMonths: 12, excess: 0, planApproval: false, legalApproval: false, reportTo: 'claims@aire-rent-protect.example', notes: '', added: ts, by: 'Sam Patel' }], claims: [] };
       t.holds = [{ id: uid(), type: 'reported', reason: 'Tenant says the remaining £550 was sent by bank transfer yesterday, reference KR88.', opened: ts - 5 * 36e5, by: 'Morgan Reid', cleared: null }];
       const expires = ts + 40 * 36e5;
       db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + DEMO.invite.code), t.id, 'text', expires, ts);
@@ -103,7 +118,12 @@ export async function seed({ db, repo, billing }) {
       start: s3, firstDue: s3, dueDay: Number(s3.slice(8)), shortMonth: 'last', rent: 82500, ref: 'CS5-KOWAL', deposit: 95100, lastRecon: ts - 2 * 36e5,
       evidence: full(i => addDays(t0, i === 2 ? 18 : 200 + i * 40)),
       inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')] });
-    finish(T3, t => { t.entries.filter(e => e.type === 'charge').forEach(c => pay(t, c, 0)); t.rec.state = 'none'; });
+    finish(T3, t => {
+      t.entries.filter(e => e.type === 'charge').forEach(c => pay(t, c, 0)); t.rec.state = 'none';
+      // Cover that ends soon, to show the renewal reminder.
+      t.insurance = { policies: [{ id: uid(), provider: 'Example Rent Guard (fictional)', number: 'ERG-20455', type: 'rent', start: addDays(addMonths(t0, -12), 21), end: addDays(t0, 20), notifyDays: 31, lateExcessDays: null, noPayDays: null,
+        contactDays: null, monthlyLimit: 150000, maxMonths: 6, excess: 0, planApproval: false, legalApproval: false, reportTo: '', notes: '', added: ts, by: 'Sam Patel' }], claims: [] };
+    });
 
     // 3b. A second flat in the same building as Flat 4. Pays in RentWatch; paid up.
     const s5 = addMonths(t0, -11);

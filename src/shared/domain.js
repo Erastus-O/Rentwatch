@@ -271,7 +271,10 @@ export function tags(t) {
   if (t.status === 'referred') return [['Referred for specialist handling', 't-warn']];
   if (t.status === 'returned') return [['Possession returned', 't-mute']];
   if (t.status === 'archived') return [['Archived', 't-mute']];
+  const iv = t.insurance ? insuranceView(t) : null, nd = iv && notifyDue(iv);
+  if (nd) out.push([nd.daysLeft < 0 ? 'Insurer notice overdue' : `Insurer notice due in ${nd.daysLeft}d`, 't-red']);
   if (activeHolds(t).length) out.push(['Hold: contact paused', 't-red']);
+  if (iv?.renewals.length) out.push([`Insurance ends in ${iv.renewals[0].days}d`, 't-warn']);
   if (t.rec.state !== 'none' && t.rec.state !== 'cleared') out.push([RECS[t.rec.state], 't-red']);
   if (bal(t) < 0) out.push(['Unallocated credit', 't-warn']);
   const bad = evBad(t).length;
@@ -283,6 +286,9 @@ export function tags(t) {
 }
 export function nextAction(t) {
   if (t.status !== 'active') return t.status === 'returned' ? 'Issue final statement and archive.' : t.status === 'referred' ? 'Specialist handling. No legal calculations.' : '';
+  // An insurer's notice deadline comes first: missing it can lose the whole claim.
+  const nd = t.insurance ? notifyDue(insuranceView(t)) : null;
+  if (nd) return `Notify ${insuranceView(t).policy.provider} by ${fD(nd.due)}${nd.daysLeft < 0 ? ' (overdue)' : ''}.`;
   if (activeHolds(t).length) return 'Review the hold before any contact.';
   if (!fresh(t)) return 'Reconcile against your bank statement.';
   if (t.rec.state === 'unmatched') return 'Confirm the shortfall after reconciling.';
@@ -597,3 +603,58 @@ export function suggestedPayment(t) {
 }
 // Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.
 export const maxPayment = t => Math.max(0, bal(t)) + t.rent;
+
+/* ---------------- rent insurance: policy and claim tracker ----------------
+   RentWatch does not sell, arrange or decide insurance. It records the landlord's own policy, starts the
+   insurer's clock at the first missed rent, flags clashes with holds and plans, and keeps insurer money
+   apart from rent: an insurance payment never reduces what the tenant owes. */
+export const POLICY_TYPES = [['rent', 'Rent guarantee'], ['rent_legal', 'Rent guarantee and legal expenses'], ['legal', 'Legal expenses only'], ['guarantor', 'Guarantor service']];
+export const policyTypeLabel = k => (POLICY_TYPES.find(x => x[0] === k) || [k, k])[1];
+export const NOTIFY_METHODS = [['email', 'Email'], ['phone', 'Phone'], ['portal', 'Online portal'], ['post', 'Post']];
+export const CLAIM_STATUS = { to_notify: ['Notify the insurer', 't-red'], notified: ['Notified', 't-info'], accepted: ['Claim accepted', 't-ok'], declined: ['Claim declined', 't-red'], closed: ['Closed', 't-mute'] };
+export const coversRent = p => ['rent', 'rent_legal', 'guarantor'].includes(p.type);
+export const coversLegal = p => ['rent_legal', 'legal'].includes(p.type);
+export const inForce = (p, d) => !!p.start && p.start <= d && (!p.end || d <= p.end);
+export const policyState = (p, d = T0()) => (d < p.start ? 'upcoming' : p.end && d > p.end ? 'expired' : 'active');
+
+export function insuranceView(t, today = T0()) {
+  const ins = t.insurance || {}, policies = ins.policies || [], claims = ins.claims || [];
+  const b = t.status === 'active' ? bal(t) : 0;
+  // One arrears episode at a time: an open claim keeps its own first-shortfall date even if later payments
+  // move the oldest unpaid charge forward.
+  const open = claims.find(c => c.status !== 'closed') || null;
+  const first = open ? open.first : b > 0 ? oldest(t) : null;
+  const renewals = policies.filter(p => p.end && p.end >= today && dayDiff(today, p.end) <= 30 && !policies.some(q => q !== p && q.start > p.start && q.start <= addDays(p.end, 1))).map(p => ({ p, days: dayDiff(today, p.end) }));
+  const legalPolicy = policies.find(p => coversLegal(p) && inForce(p, today)) || null;
+  const base = { policies, claims, renewals, legalPolicy, owed: b, deadlines: [], conflicts: [] };
+  if (!first) return { ...base, first: null, state: 'clear', claim: null, policy: null, received: 0, excess: 0, cashGap: 0 };
+  const claim = open;
+  const policy = (claim && policies.find(p => p.id === claim.policyId)) || policies.find(p => coversRent(p) && inForce(p, first)) || null;
+  const startedAfter = !policy && policies.some(p => coversRent(p) && p.start > first);
+  const state = policy ? (claim ? claim.status : 'to_notify') : startedAfter ? 'before_cover' : policies.some(coversRent) ? 'not_covered' : 'uninsured';
+  const deadlines = [], conflicts = [];
+  if (policy) {
+    const add = (key, label, days, done, kind = 'deadline') => {
+      if (!(days > 0)) return;
+      const due = addDays(first, days);
+      deadlines.push({ key, label, due, daysLeft: dayDiff(today, due), done: !!done, kind });
+    };
+    const notified = !!claim?.notified;
+    add('notify', `Notify ${policy.provider}`, policy.notifyDays, notified);
+    add('excess', 'Notice after this date carries an excess', policy.lateExcessDays, notified, 'info');
+    add('nopay', 'Notice after this date: the rent claim cannot be paid', policy.noPayDays, notified, 'info');
+    const firstMs = Date.parse(first + 'T00:00:00Z');
+    const contacted = (t.rec?.msgs || []).some(m => m.status === 'sent' && m.t >= firstMs) || !!claim?.contacted;
+    add('contact', 'Contact the tenant (an insurer condition)', policy.contactDays, contacted);
+    const holds = activeHolds(t);
+    if (policy.contactDays && !contacted && holds.length)
+      conflicts.push(`${policy.provider} expects the tenant to be contacted by ${fD(addDays(first, policy.contactDays))}, but contact is paused (${holdLabel(holds[0].type).toLowerCase()}). Keep contact paused, tell the insurer through their usual channel, and get professional advice if needed.`);
+    const plan = curPlan(t);
+    if (policy.planApproval && plan && !claim?.approvals?.plan)
+      conflicts.push(`${policy.provider} must approve a repayment plan in writing. Record their approval before you agree one.`);
+  }
+  const received = claim ? (claim.payments || []).reduce((a, x) => a + x.amount, 0) : 0;
+  return { ...base, first, state, claim, policy, deadlines, conflicts, received, excess: claim?.excess || 0, cashGap: Math.max(0, b - received) };
+}
+export const notifyDue = v => v.deadlines.find(d => d.key === 'notify' && !d.done) || null;
+export const dueText = d => (d.daysLeft < 0 ? `${-d.daysLeft} day${d.daysLeft === -1 ? '' : 's'} overdue` : d.daysLeft === 0 ? 'due today' : `${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'} left`);

@@ -124,7 +124,7 @@ test('release 6: suspended orders and missing writs cannot advance; a confirmed 
   for (const k of ['terms', 'deposit', 'gas', 'eicr', 'epc', 'alarms'])
     assert.equal((await o.put(P('/evidence/' + k), { applies: true, ref: 'NEW-' + k, delivered: addDays(T0(), -1), review: addDays(T0(), 300), verifier: 'Ravi Shah', owner: 'Sam Patel' })).status, 200);
   assert.equal((await o.post(P('/drafts'), { kind: 'notice' })).status, 400, 'no reviewer yet');
-  await o.put(P('/legal/reviewer'), { name: 'Alex Moor', role: 'Housing solicitor' });
+  await o.put(P('/legal/reviewer'), { name: 'Alex Moor', role: 'Housing solicitor', withoutCover: true });
   assert.equal((await ev('service', { date: addDays(T0(), -30), method: 'hand delivery', recipient: 'Jordan Ellis', evidence: 'N215' })).status, 400, 'no service without approval');
   const d = await o.post(P('/drafts'), { kind: 'notice' });
   assert.equal(d.status, 200, JSON.stringify(d.data));

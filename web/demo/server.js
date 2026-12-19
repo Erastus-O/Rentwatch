@@ -17,7 +17,7 @@ export async function startDemoServer() {
   await app.seed();
   const { outbox, repo } = app.deps;
   setInterval(() => { try { outbox.process(); } catch (e) { console.error(e); } }, 3000);
-  setInterval(() => { try { repo.syncAll(); app.deps.payments.sendReminders(); } catch (e) { console.error(e); } }, 36e5);
+  setInterval(() => { try { repo.syncAll(); app.deps.payments.sendReminders(); app.deps.insurance.sendReminders(); } catch (e) { console.error(e); } }, 36e5);
 
   const realFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
