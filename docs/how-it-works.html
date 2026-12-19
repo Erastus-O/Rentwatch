@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How RentWatch works</title>
+<meta name="claude:search" content="Flowcharts explaining how RentWatch works end to end: signing up, setting up a tenancy, inviting a tenant, the monthly rent check, what happens when rent falls short, repayment plans, possession as a last resort, and how the system fits together. Swimlane diagrams with landlord, automatic and tenant lanes in white and pink.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121014);--ink:light-dark(#131313,#f2eef1);--mute:light-dark(#6f6f6f,#a9a2a7);--line:light-dark(#ececec,#2c262b);
+--pink:#f03c96;--pink-ink:light-dark(#c81f72,#ff8cc4);--well:light-dark(#f9f9f9,#1b171a);
+--owner:light-dark(#ffffff,#1d191c);--owner-s:light-dark(#cfcfcf,#5a5258);
+--auto:light-dark(#fde6f1,#3a1a2b);--auto-s:light-dark(#f03c96,#f06aae);
+--tenant:light-dark(#efeaff,#241f3a);--tenant-s:light-dark(#8b74e8,#a493f0);
+--law:light-dark(#fff6dc,#33290f);--law-s:light-dark(#d4a514,#d9b44a);
+--dec:light-dark(#ffffff,#1d191c);--lane:light-dark(#fafafa,#171417);--lane2:light-dark(#fff7fb,#1c1419)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header.top{padding:56px 0 28px}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;color:var(--ink)}
+.mark{width:30px;height:30px;border-radius:9px;background:var(--pink);display:inline-grid;place-items:center}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.035em;font-weight:500;margin:22px 0 14px;max-width:820px}
+.lede{font-size:18px;color:var(--mute);max-width:680px;margin:0}
+.scroll{overflow-x:auto}
+nav.jump{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav.jump .wrap{display:flex;gap:6px;padding-top:10px;padding-bottom:10px;white-space:nowrap}
+nav.jump a{flex:none;text-decoration:none;color:var(--mute);font-size:14px;padding:8px 12px;border-radius:999px}
+nav.jump a:hover,nav.jump a:focus-visible{background:var(--well);color:var(--ink)}
+a:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+@media(max-width:900px){nav.jump{position:static}}
+.legend{list-style:none;padding:16px 18px;margin:28px 0 0;display:flex;flex-wrap:wrap;gap:10px 22px;background:var(--well);border-radius:16px;font-size:14px;color:var(--mute)}
+.legend li{display:flex;align-items:center;gap:8px}.legend svg{width:28px;height:18px}
+section{padding-top:72px}
+section h2{font-size:clamp(26px,3.4vw,36px);letter-spacing:-.03em;font-weight:500;line-height:1.1;margin:0 0 10px}
+.step{display:inline-block;font-size:13px;font-weight:500;color:var(--pink-ink);margin-bottom:10px}
+section > p{color:var(--mute);font-size:17px;max-width:720px;margin:0 0 24px}
+figure{margin:0;border:1px solid var(--line);border-radius:22px;padding:18px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink);font-family:inherit}
+figcaption{font-size:14px;color:var(--mute);margin-top:12px;padding:0 4px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px}
+.notes p{margin:0;background:var(--well);border-radius:16px;padding:16px 18px;font-size:15px}
+.notes b{font-weight:600}
+footer{margin-top:80px;border-top:1px solid var(--line);padding:24px 0 40px;font-size:13px;color:var(--mute)}
+/* diagram */
+.lane{fill:var(--lane)}.lane.l-auto{fill:var(--lane2)}
+.lane-t{font-size:13px;font-weight:600;fill:var(--mute)}
+.n{stroke-width:1.5}
+.n.owner{fill:var(--owner);stroke:var(--owner-s)}
+.n.auto{fill:var(--auto);stroke:var(--auto-s)}
+.n.tenant{fill:var(--tenant);stroke:var(--tenant-s)}
+.n.law{fill:var(--law);stroke:var(--law-s)}
+.n.dec{fill:var(--dec);stroke:currentColor;stroke-width:1.6}
+.n.start,.n.end{fill:var(--pink);stroke:var(--pink)}
+.t{font-size:12.5px;fill:currentColor}
+.t-inv{font-size:12.5px;fill:#fff;font-weight:500}
+.edge{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;opacity:.75}
+.edge.dash{stroke-dasharray:5 4}
+.lbl-bg{fill:var(--bg);stroke:var(--line)}
+.lbl{font-size:11.5px;fill:var(--pink-ink);font-weight:500}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+<span class="brand"><span class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>RentWatch</span>
+<h1>How RentWatch works, from first visit to a cleared balance</h1>
+<p class="lede">One rent account that landlord and tenant both see. These six charts follow it end to end: who does each step, what RentWatch does by itself, and where it deliberately stops and waits.</p>
+<ul class="legend" aria-label="Key">
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><rect class="n owner" x="1" y="1" width="26" height="16" rx="5"/></svg>Landlord does this</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><rect class="n auto" x="1" y="1" width="26" height="16" rx="5"/></svg>RentWatch does this automatically</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><rect class="n tenant" x="1" y="1" width="26" height="16" rx="5"/></svg>Tenant does this</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><rect class="n law" x="1" y="1" width="26" height="16" rx="5"/></svg>Solicitor, court or payment provider</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><polygon class="n dec" points="14,1 27,9 14,17 1,9"/></svg>A decision</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><line class="edge dash" x1="1" y1="9" x2="27" y2="9"/></svg>Optional or alternative path</li>
+<li><svg viewBox="0 0 28 18" aria-hidden="true"><rect class="n end" x="1" y="1" width="26" height="16" rx="8"/></svg>Start or finish</li>
+</ul>
+</div></header>
+<nav class="jump" aria-label="Charts"><div class="wrap scroll"><a href="#overview">1. The big picture</a><a href="#start">2. Getting started</a><a href="#monthly">3. Each month, and when rent falls short</a><a href="#plans">4. Agreeing and tracking a plan</a><a href="#possession">5. Possession, as a last resort</a><a href="#tech">6. Behind the scenes</a></div></nav>
+<main class="wrap">
+<section id="overview" aria-labelledby="overview-h">
+<span class="step">Chart 1 of 6</span>
+<h2 id="overview-h">The big picture</h2>
+<p>Every tenancy moves through the same loop: set up once, check rent each month, and step in early and kindly if it falls short.</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 1471" role="img" aria-label="Overview: a landlord signs up, sets up a tenancy and invites the tenant. Each month RentWatch posts the rent, the landlord records receipts, and a shortfall leads to a kind message, a plan and, only if that fails, possession." style="min-width:740px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="lane l-owner" x="19" y="8" width="230" height="1455" rx="14"/>
+<text class="lane-t" x="134.0" y="30" text-anchor="middle">Landlord</text>
+<rect class="lane l-auto" x="255" y="8" width="230" height="1455" rx="14"/>
+<text class="lane-t" x="370.0" y="30" text-anchor="middle">RentWatch (automatic)</text>
+<rect class="lane l-tenant" x="491" y="8" width="230" height="1455" rx="14"/>
+<text class="lane-t" x="606.0" y="30" text-anchor="middle">Tenant</text>
+<polyline class="edge" points="134.0,127.0 134.0,177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,227.0 134.0,277.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,302.0 370.0,302.0 370.0,377.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="464.0,402.0 606.0,402.0 606.0,477.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="512.0,502.0 370.0,502.0 370.0,577.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,602.0 134.0,602.0 134.0,677.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,702.0 370.0,702.0 370.0,763.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="462.0,802.0 488.0,802.0 488.0,602.0 464.0,602.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,841.0 370.0,877.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,902.0 134.0,902.0 134.0,977.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,1002.0 606.0,1002.0 606.0,1077.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="512.0,1102.0 370.0,1102.0 370.0,1177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,1227.0 370.0,1263.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,1341.0 370.0,1397.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="278.0,1302.0 134.0,1302.0 134.0,1397.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="273.8" y="292.0" width="50.4" height="20" rx="10"/>
+<text class="lbl" x="299.0" y="306.0" text-anchor="middle">Invite</text>
+<rect class="lbl-bg" x="415.8" y="492.0" width="50.4" height="20" rx="10"/>
+<text class="lbl" x="441.0" y="506.0" text-anchor="middle">Joined</text>
+<rect class="lbl-bg" x="163.8" y="592.0" width="82.4" height="20" rx="10"/>
+<text class="lbl" x="205.0" y="606.0" text-anchor="middle">Every month</text>
+<rect class="lbl-bg" x="434.0" y="692.0" width="108.0" height="20" rx="10"/>
+<text class="lbl" x="488.0" y="706.0" text-anchor="middle">Yes: next month</text>
+<rect class="lbl-bg" x="357.6" y="849.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="863.0" text-anchor="middle">No</text>
+<rect class="lbl-bg" x="183.0" y="892.0" width="44.0" height="20" rx="10"/>
+<text class="lbl" x="205.0" y="906.0" text-anchor="middle">Alert</text>
+<rect class="lbl-bg" x="388.6" y="992.0" width="56.8" height="20" rx="10"/>
+<text class="lbl" x="417.0" y="1006.0" text-anchor="middle">Message</text>
+<rect class="lbl-bg" x="354.4" y="1359.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="1373.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="193.6" y="1292.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="206.0" y="1306.0" text-anchor="middle">No</text>
+<rect class="n start" x="40.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="99.0" text-anchor="middle">Finds RentWatch</text>
+<text class="t-inv" x="134.0" y="114.0" text-anchor="middle">on the website</text>
+<rect class="n owner" x="40.0" y="177.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="199.0" text-anchor="middle">Creates an account</text>
+<text class="t" x="134.0" y="214.0" text-anchor="middle">14-day free trial</text>
+<rect class="n owner" x="40.0" y="277.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="299.0" text-anchor="middle">Sets up a tenancy</text>
+<text class="t" x="134.0" y="314.0" text-anchor="middle">in 7 guided steps</text>
+<rect class="n auto" x="276.0" y="377.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="399.0" text-anchor="middle">Sends the tenant</text>
+<text class="t" x="370.0" y="414.0" text-anchor="middle">an invitation</text>
+<rect class="n tenant" x="512.0" y="477.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="499.0" text-anchor="middle">Joins with invite</text>
+<text class="t" x="606.0" y="514.0" text-anchor="middle">code and postcode</text>
+<rect class="n auto" x="276.0" y="577.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="599.0" text-anchor="middle">Posts the rent charge</text>
+<text class="t" x="370.0" y="614.0" text-anchor="middle">on each due date</text>
+<rect class="n owner" x="40.0" y="677.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="699.0" text-anchor="middle">Records receipts from</text>
+<text class="t" x="134.0" y="714.0" text-anchor="middle">the bank statement</text>
+<polygon class="n dec" points="370.0,763.0 462.0,802.0 370.0,841.0 278.0,802.0"/>
+<text class="t" x="370.0" y="799.0" text-anchor="middle">Fully paid by</text>
+<text class="t" x="370.0" y="814.0" text-anchor="middle">the due date?</text>
+<rect class="n auto" x="276.0" y="877.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="899.0" text-anchor="middle">Flags the shortfall</text>
+<text class="t" x="370.0" y="914.0" text-anchor="middle">to the landlord only</text>
+<rect class="n owner" x="40.0" y="977.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="999.0" text-anchor="middle">Checks for holds, then</text>
+<text class="t" x="134.0" y="1014.0" text-anchor="middle">sends a kind message</text>
+<rect class="n tenant" x="512.0" y="1077.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="1099.0" text-anchor="middle">Pays, disputes or</text>
+<text class="t" x="606.0" y="1114.0" text-anchor="middle">suggests a plan</text>
+<rect class="n auto" x="276.0" y="1177.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="1199.0" text-anchor="middle">Repayment plan agreed</text>
+<text class="t" x="370.0" y="1214.0" text-anchor="middle">and tracked</text>
+<polygon class="n dec" points="370.0,1263.0 462.0,1302.0 370.0,1341.0 278.0,1302.0"/>
+<text class="t" x="370.0" y="1299.0" text-anchor="middle">Balance back</text>
+<text class="t" x="370.0" y="1314.0" text-anchor="middle">to zero?</text>
+<rect class="n end" x="276.0" y="1397.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="370.0" y="1419.0" text-anchor="middle">Cleared: back to</text>
+<text class="t-inv" x="370.0" y="1434.0" text-anchor="middle">the monthly cycle</text>
+<rect class="n end" x="40.0" y="1397.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="1419.0" text-anchor="middle">Possession route</text>
+<text class="t-inv" x="134.0" y="1434.0" text-anchor="middle">(last resort)</text>
+</svg></div><figcaption>Overview: a landlord signs up, sets up a tenancy and invites the tenant. Each month RentWatch posts the rent, the landlord records receipts, and a shortfall leads to a kind message, a plan and, only if that fails, possession.</figcaption></figure>
+<div class="notes"><p>The <b>pink</b> boxes are things RentWatch does by itself. The landlord and tenant only ever see the same rent account.</p><p>Most months the loop is short: rent is posted, the landlord ticks off the payment, and nothing else happens.</p></div>
+</section><section id="start" aria-labelledby="start-h">
+<span class="step">Chart 2 of 6</span>
+<h2 id="start-h">Getting started</h2>
+<p>A landlord can go from the website to an invited tenant in about ten minutes.</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 1271" role="img" aria-label="Getting started: the landlord creates and verifies an account, starts the trial, completes the seven setup steps, and RentWatch invites the tenant, who joins after the code and postcode are checked." style="min-width:740px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="lane l-owner" x="19" y="8" width="230" height="1255" rx="14"/>
+<text class="lane-t" x="134.0" y="30" text-anchor="middle">Landlord</text>
+<rect class="lane l-auto" x="255" y="8" width="230" height="1255" rx="14"/>
+<text class="lane-t" x="370.0" y="30" text-anchor="middle">RentWatch (automatic)</text>
+<rect class="lane l-tenant" x="491" y="8" width="230" height="1255" rx="14"/>
+<text class="lane-t" x="606.0" y="30" text-anchor="middle">Tenant</text>
+<polyline class="edge" points="134.0,127.0 134.0,177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,202.0 370.0,202.0 370.0,277.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,302.0 134.0,302.0 134.0,377.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,402.0 370.0,402.0 370.0,477.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,502.0 134.0,502.0 134.0,577.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,627.0 134.0,677.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,702.0 370.0,702.0 370.0,777.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="464.0,802.0 606.0,802.0 606.0,877.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,927.0 606.0,945.0 370.0,945.0 370.0,963.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="278.0,1002.0 256.0,1002.0 256.0,902.0 512.0,902.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="462.0,1002.0 606.0,1002.0 606.0,1063.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,1141.0 606.0,1197.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="514.0,1102.0 370.0,1102.0 370.0,1197.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="186.2" y="292.0" width="37.6" height="20" rx="10"/>
+<text class="lbl" x="205.0" y="306.0" text-anchor="middle">Code</text>
+<rect class="lbl-bg" x="163.8" y="492.0" width="82.4" height="20" rx="10"/>
+<text class="lbl" x="205.0" y="506.0" text-anchor="middle">Add tenancy</text>
+<rect class="lbl-bg" x="509.8" y="792.0" width="50.4" height="20" rx="10"/>
+<text class="lbl" x="535.0" y="806.0" text-anchor="middle">Invite</text>
+<rect class="lbl-bg" x="208.4" y="942.0" width="95.2" height="20" rx="10"/>
+<text class="lbl" x="256.0" y="956.0" text-anchor="middle">No: try again</text>
+<rect class="lbl-bg" x="518.4" y="992.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="534.0" y="1006.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="590.4" y="1159.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="606.0" y="1173.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="375.2" y="1092.0" width="133.6" height="20" rx="10"/>
+<text class="lbl" x="442.0" y="1106.0" text-anchor="middle">No: “This isn&#x27;t me”</text>
+<rect class="n start" x="40.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="99.0" text-anchor="middle">Clicks &quot;Start free trial&quot;</text>
+<text class="t-inv" x="134.0" y="114.0" text-anchor="middle">on the website</text>
+<rect class="n owner" x="40.0" y="177.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="199.0" text-anchor="middle">Enters name, email</text>
+<text class="t" x="134.0" y="214.0" text-anchor="middle">and password</text>
+<rect class="n auto" x="276.0" y="277.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="299.0" text-anchor="middle">Sends an email</text>
+<text class="t" x="370.0" y="314.0" text-anchor="middle">verification code</text>
+<rect class="n owner" x="40.0" y="377.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="399.0" text-anchor="middle">Verifies email, then signs</text>
+<text class="t" x="134.0" y="414.0" text-anchor="middle">in with a security code</text>
+<rect class="n auto" x="276.0" y="477.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="499.0" text-anchor="middle">Starts the 14-day trial</text>
+<text class="t" x="370.0" y="514.0" text-anchor="middle">(£15 a month after)</text>
+<rect class="n owner" x="40.0" y="577.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="599.0" text-anchor="middle">Steps 1–3: scope,</text>
+<text class="t" x="134.0" y="614.0" text-anchor="middle">property, agreement</text>
+<rect class="n owner" x="40.0" y="677.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="699.0" text-anchor="middle">Steps 4–7: rent, evidence,</text>
+<text class="t" x="134.0" y="714.0" text-anchor="middle">invitation, confirm</text>
+<rect class="n auto" x="276.0" y="777.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="799.0" text-anchor="middle">Sends the invitation by</text>
+<text class="t" x="370.0" y="814.0" text-anchor="middle">email, text or post</text>
+<rect class="n tenant" x="512.0" y="877.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="899.0" text-anchor="middle">Enters the invite</text>
+<text class="t" x="606.0" y="914.0" text-anchor="middle">code and postcode</text>
+<polygon class="n dec" points="370.0,963.0 462.0,1002.0 370.0,1041.0 278.0,1002.0"/>
+<text class="t" x="370.0" y="999.0" text-anchor="middle">Code and</text>
+<text class="t" x="370.0" y="1014.0" text-anchor="middle">postcode match?</text>
+<polygon class="n dec" points="606.0,1063.0 698.0,1102.0 606.0,1141.0 514.0,1102.0"/>
+<text class="t" x="606.0" y="1099.0" text-anchor="middle">Is this your</text>
+<text class="t" x="606.0" y="1114.0" text-anchor="middle">tenancy?</text>
+<rect class="n end" x="512.0" y="1197.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="606.0" y="1219.0" text-anchor="middle">Tenant login created:</text>
+<text class="t-inv" x="606.0" y="1234.0" text-anchor="middle">sees the statement</text>
+<rect class="n auto" x="276.0" y="1197.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="1219.0" text-anchor="middle">Invitation cancelled,</text>
+<text class="t" x="370.0" y="1234.0" text-anchor="middle">landlord told</text>
+</svg></div><figcaption>Getting started: the landlord creates and verifies an account, starts the trial, completes the seven setup steps, and RentWatch invites the tenant, who joins after the code and postcode are checked.</figcaption></figure>
+<div class="notes"><p>The seven setup steps are scope, property, agreement, rent, evidence, invitation and confirm. A half-finished setup is saved and can be resumed.</p><p>Tenants never pay. If the invite reaches the wrong person, they can cancel it and the landlord is told.</p></div>
+</section><section id="monthly" aria-labelledby="monthly-h">
+<span class="step">Chart 3 of 6</span>
+<h2 id="monthly-h">Each month, and when rent falls short</h2>
+<p>RentWatch never contacts a tenant on its own: it alerts the landlord, and blocks a message whenever contact would be unfair or unsafe.</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 1451" role="img" aria-label="Monthly cycle: on each due date RentWatch posts the charge, the landlord reconciles receipts, and anything still owed raises a private alert. The landlord checks for reasons to pause, then sends a supportive message only if every safety check passes." style="min-width:740px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="lane l-owner" x="19" y="8" width="230" height="1435" rx="14"/>
+<text class="lane-t" x="134.0" y="30" text-anchor="middle">Landlord</text>
+<rect class="lane l-auto" x="255" y="8" width="230" height="1435" rx="14"/>
+<text class="lane-t" x="370.0" y="30" text-anchor="middle">RentWatch (automatic)</text>
+<rect class="lane l-tenant" x="491" y="8" width="230" height="1435" rx="14"/>
+<text class="lane-t" x="606.0" y="30" text-anchor="middle">Tenant</text>
+<polyline class="edge" points="370.0,127.0 370.0,177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,202.0 134.0,202.0 134.0,277.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,327.0 134.0,377.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,402.0 370.0,402.0 370.0,463.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="462.0,502.0 488.0,502.0 488.0,102.0 464.0,102.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,541.0 370.0,569.5" marker-end="url(#ah)"/>
+<polyline class="edge" points="276.0,602.0 134.0,602.0 134.0,663.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="226.0,702.0 370.0,702.0 370.0,767.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,741.0 134.0,827.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,877.0 134.0,927.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,952.0 370.0,952.0 370.0,1023.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="278.0,1062.0 134.0,1062.0 134.0,1147.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="462.0,1062.0 606.0,1062.0 606.0,1147.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,1197.0 606.0,1257.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="512.0,1282.0 370.0,1282.0 370.0,1377.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,1307.0 606.0,1377.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="437.2" y="292.0" width="101.6" height="20" rx="10"/>
+<text class="lbl" x="488.0" y="306.0" text-anchor="middle">No: up to date</text>
+<rect class="lbl-bg" x="354.4" y="545.2" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="559.2" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="282.4" y="692.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="298.0" y="706.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="121.6" y="774.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="134.0" y="788.0" text-anchor="middle">No</text>
+<rect class="lbl-bg" x="193.6" y="1052.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="206.0" y="1066.0" text-anchor="middle">No</text>
+<rect class="lbl-bg" x="518.4" y="1052.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="534.0" y="1066.0" text-anchor="middle">Yes</text>
+<rect class="n start" x="276.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="370.0" y="106.5" text-anchor="middle">Rent due date arrives</text>
+<rect class="n auto" x="276.0" y="177.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="199.0" text-anchor="middle">Posts the charge</text>
+<text class="t" x="370.0" y="214.0" text-anchor="middle">from the agreement</text>
+<rect class="n owner" x="40.0" y="277.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="299.0" text-anchor="middle">Ticks off receipts from</text>
+<text class="t" x="134.0" y="314.0" text-anchor="middle">the bank statement</text>
+<rect class="n owner" x="40.0" y="377.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="399.0" text-anchor="middle">Marks the account</text>
+<text class="t" x="134.0" y="414.0" text-anchor="middle">reconciled</text>
+<polygon class="n dec" points="370.0,463.0 462.0,502.0 370.0,541.0 278.0,502.0"/>
+<text class="t" x="370.0" y="499.0" text-anchor="middle">Anything owed after</text>
+<text class="t" x="370.0" y="514.0" text-anchor="middle">the due date?</text>
+<rect class="n auto" x="276.0" y="569.5" width="188" height="65" rx="12"/>
+<text class="t" x="370.0" y="591.5" text-anchor="middle">Shortfall detected:</text>
+<text class="t" x="370.0" y="606.5" text-anchor="middle">landlord alerted,</text>
+<text class="t" x="370.0" y="621.5" text-anchor="middle">nothing sent to tenant</text>
+<polygon class="n dec" points="134.0,663.0 226.0,702.0 134.0,741.0 42.0,702.0"/>
+<text class="t" x="134.0" y="699.0" text-anchor="middle">Any reason to</text>
+<text class="t" x="134.0" y="714.0" text-anchor="middle">pause contact?</text>
+<rect class="n auto" x="276.0" y="767.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="789.0" text-anchor="middle">Hold opened: contact</text>
+<text class="t" x="370.0" y="804.0" text-anchor="middle">paused until cleared</text>
+<rect class="n owner" x="40.0" y="827.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="856.5" text-anchor="middle">Confirms the shortfall</text>
+<rect class="n owner" x="40.0" y="927.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="949.0" text-anchor="middle">Sends the supportive</text>
+<text class="t" x="134.0" y="964.0" text-anchor="middle">message RentWatch drafts</text>
+<polygon class="n dec" points="370.0,1023.0 462.0,1062.0 370.0,1101.0 278.0,1062.0"/>
+<text class="t" x="370.0" y="1066.5" text-anchor="middle">Safe to send now?</text>
+<rect class="n owner" x="40.0" y="1147.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="1169.0" text-anchor="middle">Held back; reason</text>
+<text class="t" x="134.0" y="1184.0" text-anchor="middle">shown to landlord</text>
+<rect class="n tenant" x="512.0" y="1147.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="1169.0" text-anchor="middle">Gets the message with</text>
+<text class="t" x="606.0" y="1184.0" text-anchor="middle">a link to the statement</text>
+<rect class="n tenant" x="512.0" y="1257.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="1286.5" text-anchor="middle">Replies in RentWatch</text>
+<rect class="n auto" x="276.0" y="1377.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="1399.0" text-anchor="middle">&quot;I&#x27;ve paid&quot; or &quot;looks wrong&quot;:</text>
+<text class="t" x="370.0" y="1414.0" text-anchor="middle">hold opened for a check</text>
+<rect class="n end" x="512.0" y="1377.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="606.0" y="1399.0" text-anchor="middle">Suggests an affordable</text>
+<text class="t-inv" x="606.0" y="1414.0" text-anchor="middle">amount: plan (chart 4)</text>
+</svg></div><figcaption>Monthly cycle: on each due date RentWatch posts the charge, the landlord reconciles receipts, and anything still owed raises a private alert. The landlord checks for reasons to pause, then sends a supportive message only if every safety check passes.</figcaption></figure>
+<div class="notes"><p><b>Reasons to pause</b> (holds): the tenant disputes the figures, reports a payment not yet matched, has restricted contact, is in Breathing Space, or there is an urgent court matter.</p><p><b>Safety checks before any message</b>: no active hold, the account was reconciled in the last 24 hours, money is still owed, it is between 8am and 8pm, and no earlier message is still unanswered.</p></div>
+</section><section id="plans" aria-labelledby="plans-h">
+<span class="step">Chart 4 of 6</span>
+<h2 id="plans-h">Agreeing and tracking a plan</h2>
+<p>Plans are recorded as versions both sides can see, and instalments are never added to the debt.</p>
+<figure><div class="scroll"><svg viewBox="0 0 740 1111" role="img" aria-label="Plans: either side proposes a plan, the other accepts or counters with a new version, and once agreed RentWatch applies each payment to current rent first and the plan second, until the balance is cleared or a review is needed." style="min-width:740px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="lane l-owner" x="19" y="8" width="230" height="1095" rx="14"/>
+<text class="lane-t" x="134.0" y="30" text-anchor="middle">Landlord</text>
+<rect class="lane l-auto" x="255" y="8" width="230" height="1095" rx="14"/>
+<text class="lane-t" x="370.0" y="30" text-anchor="middle">RentWatch (automatic)</text>
+<rect class="lane l-tenant" x="491" y="8" width="230" height="1095" rx="14"/>
+<text class="lane-t" x="606.0" y="30" text-anchor="middle">Tenant</text>
+<polyline class="edge" points="228.0,102.0 370.0,102.0 370.0,177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="512.0,102.0 370.0,102.0 370.0,177.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,227.0 370.0,283.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="462.0,322.0 492.0,322.0 492.0,202.0 464.0,202.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,361.0 370.0,417.0" marker-end="url(#ah)"/>
+<polyline class="edge dash" points="276.0,442.0 228.0,442.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,467.0 370.0,519.5" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,584.5 370.0,643.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,721.0 370.0,777.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="370.0,827.0 370.0,887.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="278.0,682.0 134.0,682.0 134.0,777.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,827.0 134.0,893.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="42.0,932.0 28.0,932.0 28.0,202.0 276.0,202.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,971.0 134.0,1037.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="422.0" y="252.0" width="140.0" height="20" rx="10"/>
+<text class="lbl" x="492.0" y="266.0" text-anchor="middle">Counter: new version</text>
+<rect class="lbl-bg" x="344.8" y="379.0" width="50.4" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="393.0" text-anchor="middle">Accept</text>
+<rect class="lbl-bg" x="354.4" y="739.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="753.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="168.0" y="672.0" width="76.0" height="20" rx="10"/>
+<text class="lbl" x="206.0" y="686.0" text-anchor="middle">No: behind</text>
+<rect class="lbl-bg" x="12.4" y="557.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="28.0" y="571.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="121.6" y="994.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="134.0" y="1008.0" text-anchor="middle">No</text>
+<rect class="n start" x="40.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="99.0" text-anchor="middle">Landlord proposes</text>
+<text class="t-inv" x="134.0" y="114.0" text-anchor="middle">a plan</text>
+<rect class="n start" x="512.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="606.0" y="99.0" text-anchor="middle">Tenant suggests</text>
+<text class="t-inv" x="606.0" y="114.0" text-anchor="middle">a plan</text>
+<rect class="n auto" x="276.0" y="177.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="199.0" text-anchor="middle">Saves it as a version</text>
+<text class="t" x="370.0" y="214.0" text-anchor="middle">both sides can see</text>
+<polygon class="n dec" points="370.0,283.0 462.0,322.0 370.0,361.0 278.0,322.0"/>
+<text class="t" x="370.0" y="319.0" text-anchor="middle">Other side&#x27;s</text>
+<text class="t" x="370.0" y="334.0" text-anchor="middle">answer?</text>
+<rect class="n auto" x="276.0" y="417.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="446.5" text-anchor="middle">Plan agreed</text>
+<rect class="n owner" x="40.0" y="417.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="439.0" text-anchor="middle">If on Universal Credit:</text>
+<text class="t" x="134.0" y="454.0" text-anchor="middle">ask for direct payments</text>
+<rect class="n auto" x="276.0" y="519.5" width="188" height="65" rx="12"/>
+<text class="t" x="370.0" y="541.5" text-anchor="middle">Each payment covers</text>
+<text class="t" x="370.0" y="556.5" text-anchor="middle">current rent first,</text>
+<text class="t" x="370.0" y="571.5" text-anchor="middle">then the plan</text>
+<polygon class="n dec" points="370.0,643.0 462.0,682.0 370.0,721.0 278.0,682.0"/>
+<text class="t" x="370.0" y="686.5" text-anchor="middle">On track?</text>
+<rect class="n auto" x="276.0" y="777.0" width="188" height="50" rx="12"/>
+<text class="t" x="370.0" y="806.5" text-anchor="middle">Balance reaches £0</text>
+<rect class="n end" x="276.0" y="887.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="370.0" y="916.5" text-anchor="middle">Cleared</text>
+<rect class="n owner" x="40.0" y="777.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="806.5" text-anchor="middle">Opens a review</text>
+<polygon class="n dec" points="134.0,893.0000000000001 226.0,932.0000000000001 134.0,971.0000000000001 42.0,932.0000000000001"/>
+<text class="t" x="134.0" y="929.0" text-anchor="middle">Agree a</text>
+<text class="t" x="134.0" y="944.0" text-anchor="middle">new plan?</text>
+<rect class="n end" x="40.0" y="1037.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="1059.0" text-anchor="middle">Possession route</text>
+<text class="t-inv" x="134.0" y="1074.0" text-anchor="middle">(chart 5)</text>
+</svg></div><figcaption>Plans: either side proposes a plan, the other accepts or counters with a new version, and once agreed RentWatch applies each payment to current rent first and the plan second, until the balance is cleared or a review is needed.</figcaption></figure>
+<div class="notes"><p>If the tenant falls behind, the landlord opens a review and can agree a new plan. Possession is only considered when that fails.</p><p>For tenants on Universal Credit, the landlord can prepare a request for direct (managed) payments with the figures filled in.</p></div>
+</section><section id="possession" aria-labelledby="possession-h">
+<span class="step">Chart 5 of 6</span>
+<h2 id="possession-h">Possession, as a last resort</h2>
+<p>RentWatch prepares working notes only. A solicitor approves the notice and the court decides.</p>
+<figure><div class="scroll"><svg viewBox="0 0 976 961" role="img" aria-label="Possession: RentWatch first checks Ground 8 (three or more months unpaid and the compliance evidence in place). Only then does a solicitor approve the notice, the landlord serves it, and the claim, hearing and enforcement follow. A tenancy closes only on a verified return." style="min-width:760px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="lane l-owner" x="19" y="8" width="230" height="945" rx="14"/>
+<text class="lane-t" x="134.0" y="30" text-anchor="middle">Landlord</text>
+<rect class="lane l-auto" x="255" y="8" width="230" height="945" rx="14"/>
+<text class="lane-t" x="370.0" y="30" text-anchor="middle">RentWatch (automatic)</text>
+<rect class="lane l-law" x="491" y="8" width="230" height="945" rx="14"/>
+<text class="lane-t" x="606.0" y="30" text-anchor="middle">Solicitor and court</text>
+<rect class="lane l-tenant" x="727" y="8" width="230" height="945" rx="14"/>
+<text class="lane-t" x="842.0" y="30" text-anchor="middle">Tenant</text>
+<polyline class="edge" points="228.0,102.0 370.0,102.0 370.0,166.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="257.0,222.0 134.0,222.0 134.0,317.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="483.0,222.0 606.0,222.0 606.0,317.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,367.0 606.0,402.0 134.0,402.0 134.0,437.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="228.0,342.0 370.0,342.0 370.0,278.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="134.0,487.0 134.0,572.0 512.0,572.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,597.0 606.0,657.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,707.0 606.0,767.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,817.0 606.0,852.0 370.0,852.0 370.0,887.0" marker-end="url(#ah)"/>
+<polyline class="edge dash" points="842.0,597.0 842.0,912.0 464.0,912.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="183.1" y="212.0" width="24.8" height="20" rx="10"/>
+<text class="lbl" x="195.5" y="226.0" text-anchor="middle">No</text>
+<rect class="lbl-bg" x="528.9" y="212.0" width="31.2" height="20" rx="10"/>
+<text class="lbl" x="544.5" y="226.0" text-anchor="middle">Yes</text>
+<rect class="lbl-bg" x="338.4" y="392.0" width="63.2" height="20" rx="10"/>
+<text class="lbl" x="370.0" y="406.0" text-anchor="middle">Approved</text>
+<rect class="lbl-bg" x="267.4" y="332.0" width="63.2" height="20" rx="10"/>
+<text class="lbl" x="299.0" y="346.0" text-anchor="middle">Re-check</text>
+<rect class="lbl-bg" x="265.8" y="562.0" width="114.4" height="20" rx="10"/>
+<text class="lbl" x="323.0" y="576.0" text-anchor="middle">Proof of service</text>
+<rect class="lbl-bg" x="430.8" y="842.0" width="114.4" height="20" rx="10"/>
+<text class="lbl" x="488.0" y="856.0" text-anchor="middle">Bailiff confirms</text>
+<rect class="lbl-bg" x="599.0" y="902.0" width="108.0" height="20" rx="10"/>
+<text class="lbl" x="653.0" y="916.0" text-anchor="middle">Hands back keys</text>
+<rect class="n start" x="40.0" y="77.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="99.0" text-anchor="middle">Plan failed or</text>
+<text class="t-inv" x="134.0" y="114.0" text-anchor="middle">no engagement</text>
+<polygon class="n dec" points="370.0,166.0 483.0,222.0 370.0,278.0 257.0,222.0"/>
+<text class="t" x="370.0" y="211.5" text-anchor="middle">Ground 8 check:</text>
+<text class="t" x="370.0" y="226.5" text-anchor="middle">3+ months unpaid,</text>
+<text class="t" x="370.0" y="241.5" text-anchor="middle">evidence in place?</text>
+<rect class="n owner" x="40.0" y="317.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="339.0" text-anchor="middle">Fixes the blocking</text>
+<text class="t" x="134.0" y="354.0" text-anchor="middle">reasons it lists</text>
+<rect class="n law" x="512.0" y="317.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="339.0" text-anchor="middle">Reviews and approves</text>
+<text class="t" x="606.0" y="354.0" text-anchor="middle">the notice worksheet</text>
+<rect class="n owner" x="40.0" y="437.0" width="188" height="50" rx="12"/>
+<text class="t" x="134.0" y="459.0" text-anchor="middle">Serves the notice</text>
+<text class="t" x="134.0" y="474.0" text-anchor="middle">and records how</text>
+<rect class="n law" x="512.0" y="547.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="569.0" text-anchor="middle">Files the claim</text>
+<text class="t" x="606.0" y="584.0" text-anchor="middle">(N5 and N119)</text>
+<rect class="n law" x="512.0" y="657.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="679.0" text-anchor="middle">Hearing and</text>
+<text class="t" x="606.0" y="694.0" text-anchor="middle">possession order</text>
+<rect class="n law" x="512.0" y="767.0" width="188" height="50" rx="12"/>
+<text class="t" x="606.0" y="789.0" text-anchor="middle">Enforcement: County</text>
+<text class="t" x="606.0" y="804.0" text-anchor="middle">Court bailiff by default</text>
+<rect class="n tenant" x="748.0" y="547.0" width="188" height="50" rx="12"/>
+<text class="t" x="842.0" y="569.0" text-anchor="middle">Can pay, dispute or</text>
+<text class="t" x="842.0" y="584.0" text-anchor="middle">hand back keys any time</text>
+<rect class="n end" x="276.0" y="887.0" width="188" height="50" rx="25.0"/>
+<text class="t-inv" x="370.0" y="909.0" text-anchor="middle">Verified return:</text>
+<text class="t-inv" x="370.0" y="924.0" text-anchor="middle">tenancy closed</text>
+</svg></div><figcaption>Possession: RentWatch first checks Ground 8 (three or more months unpaid and the compliance evidence in place). Only then does a solicitor approve the notice, the landlord serves it, and the claim, hearing and enforcement follow. A tenancy closes only on a verified return.</figcaption></figure>
+<div class="notes"><p>If the Ground 8 check fails, RentWatch lists exactly why, for example an unprotected deposit or missing safety records.</p><p>Any payment changes the balance, so the check runs again at every step. A court order alone never closes a tenancy.</p></div>
+</section><section id="tech" aria-labelledby="tech-h">
+<span class="step">Chart 6 of 6</span>
+<h2 id="tech-h">Behind the scenes</h2>
+<p>The screens only ask; the server decides. Every rule is checked again on the server before anything is saved or sent.</p>
+<figure><div class="scroll"><svg viewBox="0 0 976 249" role="img" aria-label="System: the website leads to the app, the app sends requests to the server, the server checks the rules and saves to the database. Background jobs post charges, spot shortfalls and re-check safety before sending any queued message, and the payment provider reports subscription changes with a signed update." style="min-width:760px">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<polyline class="edge" points="213.0,75.0 291.0,75.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="449.0,75.0 527.0,75.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="685.0,75.0 763.0,75.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="606.0,168.0 606.0,100.0" marker-end="url(#ah)"/>
+<polyline class="edge" points="842.0,160.5 842.0,100.0" marker-end="url(#ah)"/>
+<rect class="lbl-bg" x="223.6" y="65.0" width="56.8" height="20" rx="10"/>
+<text class="lbl" x="252.0" y="79.0" text-anchor="middle">Sign in</text>
+<rect class="lbl-bg" x="456.4" y="65.0" width="63.2" height="20" rx="10"/>
+<text class="lbl" x="488.0" y="79.0" text-anchor="middle">Requests</text>
+<rect class="lbl-bg" x="702.0" y="65.0" width="44.0" height="20" rx="10"/>
+<text class="lbl" x="724.0" y="79.0" text-anchor="middle">Saves</text>
+<rect class="lbl-bg" x="558.4" y="124.0" width="95.2" height="20" rx="10"/>
+<text class="lbl" x="606.0" y="138.0" text-anchor="middle">Signed update</text>
+<rect class="lbl-bg" x="784.8" y="120.2" width="114.4" height="20" rx="10"/>
+<text class="lbl" x="842.0" y="134.2" text-anchor="middle">Reads, re-checks</text>
+<rect class="n start" x="55.0" y="50.0" width="158" height="50" rx="25.0"/>
+<text class="t-inv" x="134.0" y="72.0" text-anchor="middle">Website (/)</text>
+<text class="t-inv" x="134.0" y="87.0" text-anchor="middle">public pages</text>
+<rect class="n owner" x="291.0" y="50.0" width="158" height="50" rx="12"/>
+<text class="t" x="370.0" y="72.0" text-anchor="middle">App (/app): landlord</text>
+<text class="t" x="370.0" y="87.0" text-anchor="middle">and tenant screens</text>
+<rect class="n auto" x="527.0" y="50.0" width="158" height="50" rx="12"/>
+<text class="t" x="606.0" y="72.0" text-anchor="middle">Server: checks every</text>
+<text class="t" x="606.0" y="87.0" text-anchor="middle">rule before saving</text>
+<rect class="n owner" x="763.0" y="50.0" width="158" height="50" rx="12"/>
+<text class="t" x="842.0" y="72.0" text-anchor="middle">Database: rent account,</text>
+<text class="t" x="842.0" y="87.0" text-anchor="middle">plans, evidence, audit</text>
+<rect class="n law" x="527.0" y="168.0" width="158" height="50" rx="12"/>
+<text class="t" x="606.0" y="190.0" text-anchor="middle">Payment provider</text>
+<text class="t" x="606.0" y="205.0" text-anchor="middle">(£15 subscription)</text>
+<rect class="n auto" x="763.0" y="160.5" width="158" height="65" rx="12"/>
+<text class="t" x="842.0" y="182.5" text-anchor="middle">Background jobs: post</text>
+<text class="t" x="842.0" y="197.5" text-anchor="middle">charges, spot shortfalls,</text>
+<text class="t" x="842.0" y="212.5" text-anchor="middle">send checked messages</text>
+</svg></div><figcaption>System: the website leads to the app, the app sends requests to the server, the server checks the rules and saves to the database. Background jobs post charges, spot shortfalls and re-check safety before sending any queued message, and the payment provider reports subscription changes with a signed update.</figcaption></figure>
+<div class="notes"><p>Money is stored in whole pence and dates use UK time, so balances never drift.</p><p>Corrections are added as new linked entries; nothing in the rent account is ever overwritten.</p></div>
+</section>
+</main>
+<footer><div class="wrap">Describes the RentWatch pilot build, England only. RentWatch prepares working notes, never official documents; a housing solicitor reviews anything before it is served or filed.</div></footer>
+</body>
+</html>

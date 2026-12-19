@@ -44,6 +44,10 @@ npm test
 
 `npm run build:demo` writes `dist/demo/index.html`, one self-contained page for the clickable demo link. It runs the real server code inside the page: `sql.js` (SQLite compiled to plain JavaScript, no WebAssembly) stands in for `node:sqlite`, and small shims in `web/demo/shims/` stand in for `node:crypto`, `Buffer` and the HTTP layer. The client's `/api` requests go straight to the same routes and commands. Data lives in memory and resets on reload. Demo passwords are stretched with iterated HMAC-SHA-256 instead of scrypt, which is fine for fictional accounts but never for real ones.
 
+## How it works
+
+`docs/how-it-works.html` explains the product end to end in six flowcharts: getting started, the monthly cycle and shortfalls, plans, possession and the system behind it. Regenerate it with `python3 scripts/flowcharts.py docs/how-it-works.html`.
+
 ## Website preview
 
 `npm run build:site-preview` writes `dist/site/index.html`, the website as one self-contained page. Its sign-up and demo buttons open the clickable demo; set `RW_APP_URL` to point them elsewhere.
