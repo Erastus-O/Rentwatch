@@ -1,19 +1,42 @@
-// Sign in, sign up, recovery and tenant invitation screens.
+// Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
+// way to the other screens in the top bar and under the form.
 import { useState } from 'react';
-import { TabGroup } from '@nokgridcore/ui/tab-group';
-import { Tab } from '@nokgridcore/ui/tab';
 import { gbp } from '../src/shared/domain.js';
 import { api, BROWSER_DEMO } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
 
-const TABS = [['signin', 'Sign in'], ['signup', 'Create account'], ['invite', 'I have a tenant invite']];
 const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', reset: 'signin', verify: 'signup', 'invite-confirm': 'invite' };
 
 // Working data for the access flow lives in memory only, never in storage.
 const A_ = {};
 
-function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) {
+// Password strength. Only the length is required (the server checks it too); the rest is advice.
+const PW_TIPS = [
+  [p => p.length >= 10, 'Use at least 10 characters.'],
+  [p => /\d/.test(p), 'Add a number.'],
+  [p => /[^A-Za-z0-9]/.test(p), 'Add a symbol, such as ! or #.'],
+  [p => /[a-z]/.test(p) && /[A-Z]/.test(p), 'Mix capital and small letters.'],
+  [p => p.length >= 14, 'Longer is stronger: try 14 characters or more.'],
+];
+export function pwStrength(p = '') {
+  const score = PW_TIPS.filter(([ok]) => ok(p)).length;
+  const tone = !p ? 'empty' : p.length < 10 ? 'weak' : score >= 4 ? 'strong' : 'fair';
+  const tip = tone === 'strong' ? 'Strong password.' : PW_TIPS.find(([ok]) => !ok(p))?.[1];
+  return { score, tip, tone };
+}
+function Meter({ value }) {
+  const { score, tip, tone } = pwStrength(value);
+  if (!value) return null;
+  return (
+    <div className={'pw-meter ' + tone}>
+      <div className="pw-bars" aria-hidden="true">{PW_TIPS.map((_, i) => <span key={i} className={i < score ? 'on' : ''} />)}</div>
+      <p className="pw-tip" aria-live="polite">{tone === 'weak' ? 'Too short. ' : tone === 'fair' ? 'Fair. ' : ''}{tip}</p>
+    </div>
+  );
+}
+
+function Form({ title, intro, fields, submitLabel, onSubmit, children, after, terms }) {
   const [v, set] = useValues(fields);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -22,8 +45,9 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) 
   // as the first, and always after a submit attempt.
   const hasConfirm = fields.some(f => f.name === 'confirm');
   const mismatch = hasConfirm && v.confirm !== v.password && (tried || (v.confirm && v.confirm.length >= v.password.length));
-  const shown = hasConfirm ? fields.map(f => f.name !== 'confirm' ? f
-    : { ...f, error: mismatch ? (v.confirm ? 'The passwords do not match.' : 'Enter the password again.') : '', help: v.confirm && v.confirm === v.password ? 'Passwords match.' : '' }) : fields;
+  const shown = (hasConfirm ? fields.map(f => f.name !== 'confirm' ? f
+    : { ...f, error: mismatch ? (v.confirm ? 'The passwords do not match.' : 'Enter the password again.') : '', help: v.confirm && v.confirm === v.password ? 'Passwords match.' : '' }) : fields)
+    .flatMap(f => (f.meter ? [f, { node: <Meter value={v[f.name]} /> }] : [f]));
   const submit = async e => {
     e.preventDefault(); setTried(true); setErr('');
     if (hasConfirm && v.password.length < 10) { setErr('Use at least 10 characters for your password.'); return; }
@@ -34,11 +58,13 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) 
   };
   return (
     <form onSubmit={submit} noValidate className="access-form">
-      <h2>{title}</h2>
+      <h1>{title}</h1>
       {intro}
       <Fields fields={shown} values={v} set={name => x => { setErr(''); set(name)(x); }} />
       <p className="err" role="alert">{err}</p>
-      <Row><Btn kind="primary" size="md" type="submit" disabled={busy}>{submitLabel}</Btn>{children}</Row>
+      {terms && <p className="auth-terms">{terms}</p>}
+      <Btn kind="primary" size="md" type="submit" disabled={busy} className="auth-submit">{busy ? 'Please wait…' : submitLabel}</Btn>
+      {children && <div className="auth-links">{children}</div>}
       {after}
     </form>
   );
@@ -49,13 +75,11 @@ export function Access() {
   const a = ui.access || 'signin';
   const to = access => setUI({ access });
   const group = GROUP[a] || a;
-  const tabIndex = TABS.findIndex(([k]) => k === group);
   let form;
 
   if (a === 'signin') form = (
-    <Form key="signin" title="Sign in" submitLabel="Sign in"
-      intro={demo && <Note>Demo landlord: demo@rentwatch.example / leeds-demo-2026. Demo tenant: jordan.ellis@example.com / tenant-demo-2026.</Note>}
-      fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
+    <Form key="signin" title="Sign in to RentWatch" submitLabel="Sign in"
+      fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username', placeholder: 'you@example.com' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
       onSubmit={async (v, raw) => {
         const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
         if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; to('mfa'); return; }
@@ -76,19 +100,18 @@ export function Access() {
     </Form>
   );
   if (a === 'signup') form = (
-    <Form key="signup" title="Create your landlord account" submitLabel="Create account"
-      intro={<Note>14-day free trial, then £15 a month for up to 5 tenancies. Tenants never pay.</Note>}
+    <Form key="signup" title="Create your landlord account" submitLabel="Create free account"
+      intro={<p className="auth-sub">14-day free trial, then £15 a month for up to 5 tenancies. Tenants never pay.</p>}
       fields={[
-        { name: 'name', label: 'Your name', required: true, attrs: { autoComplete: 'name' } },
-        { name: 'org', label: 'Business or trading name (optional)' },
-        { name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'email' } },
-        { name: 'password', label: 'Password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+        { name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'email', placeholder: 'you@example.com' } },
+        { name: 'name', label: 'Full name', required: true, attrs: { autoComplete: 'name', placeholder: 'Sam Patel' } },
+        { name: 'password', label: 'Password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
         { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
-        { name: 'terms', label: 'I accept the RentWatch terms (v0.1, 18 December 2026).', type: 'checkbox' },
-        { name: 'privacy', label: 'I have read how RentWatch uses personal information.', type: 'checkbox' },
       ]}
+      terms={<>By creating an account, you accept the <b>RentWatch terms</b> (v0.1, 18 December 2026) and how RentWatch uses personal information.</>}
       onSubmit={async (v, raw) => {
-        const r = await api('POST', '/api/auth/signup', { name: v.name, org: v.org, email: v.email, password: raw.password, confirm: raw.confirm, terms: v.terms, privacy: v.privacy });
+        // Pressing the button is the acceptance described under it.
+        const r = await api('POST', '/api/auth/signup', { name: v.name, email: v.email, password: raw.password, confirm: raw.confirm, terms: true, privacy: true });
         A_.email = r.email; A_.verifyToken = r.demo?.verifyToken || null; to('verify');
       }} />
   );
@@ -121,13 +144,13 @@ export function Access() {
   if (a === 'reset') form = (
     <Form key="reset" title="Choose a new password" submitLabel="Save password"
       intro={<Note>This signs you out on every device.</Note>}
-      fields={[{ name: 'password', label: 'New password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+      fields={[{ name: 'password', label: 'New password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
         { name: 'confirm', label: 'Confirm new password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } }]}
       onSubmit={async (v, raw) => { await api('POST', '/api/auth/reset', { token: A_.resetToken, password: raw.password, confirm: raw.confirm }); A_.resetToken = null; to('signin'); toast('Password changed. All sessions signed out.'); }} />
   );
   if (a === 'invite') form = (
-    <Form key="invite" title="Accept your tenant invitation" submitLabel="Check invitation"
-      intro={<p>Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
+    <Form key="invite" title="Join your rent account" submitLabel="Check invitation"
+      intro={<p className="auth-sub">Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
       fields={[{ name: 'code', label: 'Invitation code', required: true, attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
       onSubmit={async v => { const r = await api('POST', '/api/invites/check', { code: v.code, postcode: v.postcode }); Object.assign(A_, { invite: r.invite, code: v.code, postcode: v.postcode }); to('invite-confirm'); }}
       after={demo && <Note>Demo: code MRGN-4567 for Morgan Reid, postcode LS3 1HS. If it has expired, the landlord can reissue it from the tenancy page.</Note>} />
@@ -139,14 +162,14 @@ export function Access() {
       <Form key="tc" title="Is this you?" submitLabel="This is me, create my account"
         intro={<div className="whois"><p><b>{iv.name}</b><br />{iv.address}, {iv.postcode}</p><p>Rent {gbp(iv.rent)} a month. Landlord: {iv.landlord}.</p></div>}
         fields={[
-          { name: 'email', label: 'Your email', type: 'email', value: iv.email || '', required: true, attrs: { autoComplete: 'email' } },
-          { name: 'password', label: 'Create a password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+          { name: 'email', label: 'Email', type: 'email', value: iv.email || '', required: true, attrs: { autoComplete: 'email' } },
+          { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
-          { name: 'terms', label: 'I accept the tenant terms. RentWatch is free for tenants.', type: 'checkbox' },
         ]}
+        terms={<>By creating your account, you accept the <b>tenant terms</b>. RentWatch is free for tenants.</>}
         onSubmit={async (v, raw) => {
           try {
-            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: v.terms });
+            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true });
             for (const k of Object.keys(A_)) delete A_[k];
             await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
@@ -164,20 +187,34 @@ export function Access() {
     submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'portfolio' }); toast('Demo reset'); } catch (e) { return e.message; } },
   });
 
+  // The other way in, under an "or" divider: what the social sign-in buttons are in other products.
+  const ALT = {
+    signin: ['I have a tenant invite', 'invite', 'Ticket'],
+    signup: ['I\'m a tenant with an invite', 'invite', 'Ticket'],
+    invite: ['I\'m a landlord: sign in', 'signin', 'LogIn'],
+  }[group];
+  const showAlt = ALT && ['signin', 'signup', 'invite'].includes(a);
+
   return (
-    <div className="access">
-      <div className="hero">
-        <h1>Know if rent has arrived, what you agreed, and what to do next.</h1>
-        <p>RentWatch keeps one rent account that you and your tenant both see. It spots a shortfall the day after rent is due, helps you agree an affordable plan, prepares a Universal Credit request, keeps your compliance evidence current and, if it comes to it, prepares Section 8, court and enforcement working notes for a solicitor to review. England only.</p>
-        <ol className="steps-list"><li>Create your account and add a tenancy</li><li>Invite your tenant</li><li>Reconcile rent each month</li><li>Act early on any shortfall</li></ol>
-        {demo && <><Row><Btn kind="tertiary" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn></Row><Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note></>}
-      </div>
-      <div className="box">
-        <TabGroup appearance="elevated" width="fixed" activeIndex={tabIndex} onActiveIndexChange={i => to(TABS[i][0])} aria-label="Access">
-          {TABS.map(([k, l]) => <Tab key={k} label={l} size="small" />)}
-        </TabGroup>
-        {form}
-      </div>
+    <div className="auth">
+      {form}
+      {showAlt && <>
+        <div className="auth-or" role="separator"><span>or</span></div>
+        <Btn kind="secondary" size="md" icon={ALT[2]} iconPosition="left" className="auth-alt" onClick={() => to(ALT[1])}>{ALT[0]}</Btn>
+      </>}
+      {demo && a === 'signin' && <div className="auth-creds"><p><b>Demo landlord</b> demo@rentwatch.example · leeds-demo-2026</p><p><b>Demo tenant</b> jordan.ellis@example.com · tenant-demo-2026</p></div>}
+      {demo && <div className="auth-demo">
+        <Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note>
+        <Btn kind="link" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn>
+      </div>}
     </div>
   );
+}
+
+// The link on the right of the top bar while signed out: the way to the other main screen.
+export function AccessSwitch() {
+  const { ui, setUI } = useApp();
+  const group = GROUP[ui.access || 'signin'] || ui.access || 'signin';
+  const [q, label, to] = group === 'signin' ? ['New to RentWatch?', 'Create account', 'signup'] : ['Already have an account?', 'Sign in', 'signin'];
+  return <p className="auth-switch"><span>{q}</span> <Btn kind="link" onClick={() => setUI({ access: to })}>{label}</Btn></p>;
 }

@@ -375,3 +375,40 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
   .an-switch::-webkit-scrollbar { display: none; }
   .an-switch > * { flex-shrink: 0; }
 }
+
+/* ---------- signed-out screens: one short centred form ---------- */
+main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
+.auth { display: flex; flex-direction: column; }
+.auth .access-form { margin: 0; }
+.auth h1 { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; text-align: center; margin: 0 0 var(--nok-space-2); }
+.auth .auth-sub { text-align: center; color: var(--nok-color-text-secondary); margin: 0 0 var(--nok-space-5); }
+.auth .access-form > h1 + .stackf, .auth .access-form > h1 + * + .stackf { margin-top: var(--nok-space-5); }
+.auth .stackf { gap: var(--nok-space-3); }
+.auth .err:empty { display: none; }
+.auth .err { margin: var(--nok-space-3) 0 0; }
+.auth-submit { width: 100%; margin-top: var(--nok-space-4); justify-content: center; }
+.auth-links { display: flex; justify-content: center; gap: var(--nok-space-3); margin-top: var(--nok-space-3); }
+.auth-terms { font-size: 12px; color: var(--nok-color-text-secondary); text-align: center; margin: var(--nok-space-3) 0 0; }
+.auth-terms b { font-weight: 500; color: var(--nok-color-text-primary); }
+.auth-or { display: flex; align-items: center; gap: var(--nok-space-3); margin: var(--nok-space-5) 0; color: var(--nok-color-text-tertiary); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--nok-color-border-default); }
+.auth-alt { width: 100%; justify-content: center; }
+.auth-demo { margin-top: var(--nok-space-5); text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--nok-space-1); }
+.auth .whois { margin-bottom: var(--nok-space-2); }
+.auth-switch { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--nok-color-text-secondary); white-space: nowrap; }
+@media (max-width: 480px) { .auth-switch > span { display: none; } main.signed-out { padding-top: var(--nok-space-6); } }
+
+/* Password strength: five bars, red when too short, amber when fair, green when strong. */
+.pw-meter { margin-top: calc(-1 * var(--nok-space-1)); }
+.pw-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.pw-bars span { height: 4px; border-radius: 2px; background: var(--nok-color-border-default); }
+.pw-meter.weak .pw-bars span.on, .pw-meter.weak .pw-bars span:first-child { background: var(--nok-color-text-error); }
+.pw-meter.fair .pw-bars span.on { background: #d98a00; }
+.pw-meter.strong .pw-bars span.on { background: #1a9b4b; }
+.pw-tip { font-size: 12px; margin: 6px 0 0; color: var(--nok-color-text-secondary); }
+.pw-meter.weak .pw-tip { color: var(--nok-color-text-error); }
+.auth .stackf > div:empty { display: none; }
+.auth-terms { margin: var(--nok-space-4) 0 0; }
+.auth-creds { margin-top: var(--nok-space-5); background: var(--nok-color-background-sunken); border-radius: 12px; padding: var(--nok-space-3) var(--nok-space-4); font-size: 13px; color: var(--nok-color-text-secondary); }
+.auth-creds p { margin: 2px 0; overflow-wrap: anywhere; }
+.auth-creds b { font-weight: 500; color: var(--nok-color-text-primary); margin-right: 6px; }

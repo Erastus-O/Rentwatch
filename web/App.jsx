@@ -5,7 +5,7 @@ import { Toast } from '@nokgridcore/ui/toast';
 import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
 import { Btn, Banner, Dialog } from './ui.jsx';
-import { Access } from './access.jsx';
+import { Access, AccessSwitch } from './access.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
@@ -129,8 +129,8 @@ export function App() {
         <div className="content">
           {/* Signed out: a plain brand bar. Signed in: shown only on narrow screens, with the menu button. */}
           <TopBar className={'topbar' + (signedIn ? ' mobile-only' : '')} showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
-            showSearch={false} logo="Home" productName="RentWatch" showLeading={false} showActions={false} />
-          <main id="main" ref={mainRef} tabIndex={-1}>{body}</main>
+            showSearch={false} logo="Home" productName="RentWatch" showLeading={false} showActions={!signedIn && S !== undefined} actions={!signedIn ? <AccessSwitch /> : null} />
+          <main id="main" ref={mainRef} tabIndex={-1} className={signedIn ? '' : 'signed-out'}>{body}</main>
           <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no DWP integration or court submission. Rent paid in RentWatch is recorded automatically; other payments, dates and references are self-reported.</footer>
         </div>
       </div>
