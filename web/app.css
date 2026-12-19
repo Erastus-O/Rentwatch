@@ -366,3 +366,12 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .panel:has(> .tbl:first-child) { padding: 8px; }
 .panel:has(> .tbl:first-child) > .tbl { margin-top: 0; }
 .panel:has(> .tbl:first-child) > .tbl-count { padding: 0 8px 8px; }
+
+/* Analytics: one card, a switcher of questions, one answer at a time. */
+.an-switch { margin: 0 0 var(--nok-space-4); }
+.an-q { margin: 0 0 var(--nok-space-2); }
+@media (max-width: 640px) {
+  .an-switch { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--nok-space-4)); padding-right: var(--nok-space-4); }
+  .an-switch::-webkit-scrollbar { display: none; }
+  .an-switch > * { flex-shrink: 0; }
+}

@@ -1,11 +1,21 @@
-// Landlord analytics: six questions about rent, answered from the rent accounts.
+// Landlord analytics: six questions about rent, answered from the rent accounts. A switcher shows one at a time.
 import { ChartBar } from '@nokgridcore/ui/chart-bar';
 import { ChartFrame } from '@nokgridcore/ui/chart-frame';
+import { Chip } from '@nokgridcore/ui/chip';
 import { portfolioAnalytics, gbp, fD, T0, insuranceView, notifyDue, dueText, CLAIM_STATUS } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { Btn, Tag, Gate, Figs, Panel, Note, DataTable } from './ui.jsx';
 
 const pounds = v => '£' + Math.round(v).toLocaleString('en-GB');
+// The six questions, in the order the switcher shows them: [key, chip label, full question].
+const QUESTIONS = [
+  ['owed', 'How much am I owed?', 'How much am I owed?'],
+  ['unpaid', "Who hasn't paid me?", "Who hasn't paid me?"],
+  ['recovery', 'What is being done to recover it?', 'What is being done to recover it?'],
+  ['legal', 'Am I legally prepared?', 'Am I legally prepared if recovery fails?'],
+  ['risk', 'Who is at high risk?', 'Who is at high risk, and who is closest to possession?'],
+  ['paid', 'Who has paid me?', 'Who has paid me?'],
+];
 const RISK = { high: ['High', 't-red'], medium: ['Medium', 't-warn'], low: ['Low', 't-info'] };
 const STATUS = { paid: ['Paid in full', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };
 
@@ -17,7 +27,8 @@ function planText(p) {
 }
 
 export function Analytics() {
-  const { S, go } = useApp();
+  const { S, go, ui, setUI } = useApp();
+  const q = QUESTIONS.some(x => x[0] === ui.anq) ? ui.anq : 'owed';
   const A = portfolioAnalytics(S.tenancies);
   const T = A.totals;
   const home = (r, tab) => (
@@ -56,22 +67,12 @@ export function Analytics() {
         [`${T.paperReady} of ${T.active}`, 'Paperwork ready if it goes to court'],
       ]} />
 
-      <div className="grid2 an-pair">
-        <Panel title="1. Who has paid me?">
-          <Note>Tenancies with nothing owed. Received is what you recorded in {A.monthLabel}.</Note>
-          <DataTable label="Tenants who have paid" empty="No tenancy is fully paid up."
-            cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Received', num: true }, { label: 'Last payment' }]}
-            rows={A.paid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.received), fD(r.lastPaid)] }))} />
-        </Panel>
-        <Panel title="2. Who hasn't paid me?">
-          <Note>Tenancies with money owed, largest first.</Note>
-          <DataTable label="Tenants who have not paid" empty="Everyone is paid up."
-            cols={[{ label: 'Home', grow: 2 }, { label: 'Status', grow: 1.4 }, { label: 'Owed', num: true }, { label: 'Unpaid since' }]}
-            rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), <Tag c={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag>, gbp(r.balance), fD(r.oldest)] }))} />
-        </Panel>
-      </div>
-
-      <Panel title="3. How much am I owed?">
+      <Panel>
+        <div className="chips an-switch" role="group" aria-label="Choose a question">
+          {QUESTIONS.map(([k, l]) => <Chip key={k} label={l} appearance={q === k ? 'selected' : 'outline'} aria-pressed={q === k} onClick={() => setUI({ anq: k })} />)}
+        </div>
+        <h2 className="an-q">{QUESTIONS.find(x => x[0] === q)[2]}</h2>
+        {q === 'owed' && <>
         <p className="an-big"><b>{gbp(T.owed)}</b> owed across {T.owing} tenanc{T.owing === 1 ? 'y' : 'ies'}{T.credit > 0 ? `, with ${gbp(T.credit)} of tenant credit not yet allocated` : ''}.</p>
         <div className="grid2 an-charts">
           <ChartFrame title="Rent received against rent due" subtitle="Last 6 months; the full bar is the rent due" showSubtitle density="compact">
@@ -101,9 +102,14 @@ export function Analytics() {
                 gbp(v.received)] };
             })} />
         </>}
-      </Panel>
-
-      <Panel title="4. What is being done to recover it?">
+      </>}
+        {q === 'unpaid' && <>
+          <Note>Tenancies with money owed, largest first.</Note>
+          <DataTable label="Tenants who have not paid" empty="Everyone is paid up."
+            cols={[{ label: 'Home', grow: 2 }, { label: 'Status', grow: 1.4 }, { label: 'Owed', num: true }, { label: 'Unpaid since' }]}
+            rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), <Tag c={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag>, gbp(r.balance), fD(r.oldest)] }))} />
+        </>}
+        {q === 'recovery' && <>
         <Note>Each tenancy that owes money, most urgent first, with where recovery has got to and the next step.</Note>
         <DataTable label="Recovery by tenancy" empty="Nothing to recover."
           cols={[{ label: 'Home', grow: 1.6 }, { label: 'Stage', grow: 1.4 }, { label: 'Messages', num: true }, { label: 'Plan', grow: 1.8 }, { label: 'Next step', grow: 2.2 }]}
@@ -116,9 +122,8 @@ export function Analytics() {
               r.next,
             ],
           }))} />
-      </Panel>
-
-      <Panel title="5. Am I legally prepared if recovery fails?">
+      </>}
+        {q === 'legal' && <>
         <Note>Whether each tenancy's paperwork would support a rent-arrears possession claim (Ground 8). The paperwork can be ready long before the arrears reach the threshold.</Note>
         <DataTable label="Legal readiness by tenancy"
           cols={[{ label: 'Home', grow: 1.6 }, { label: 'Paperwork', grow: 1.3 }, { label: 'Evidence', num: true }, { label: 'Reviewer' }, { label: 'Ground 8 arrears', grow: 1.8 }]}
@@ -139,9 +144,8 @@ export function Analytics() {
             ))}
           </div>
         )}
-      </Panel>
-
-      <Panel title="6. Who is at high risk, and who is closest to possession?">
+      </>}
+        {q === 'risk' && <>
         <Gate tone="info" title="A ranking of facts, not a recommendation">Risk comes from how much is owed, how long, how often rent has been short and how a plan is going. Possession is a last resort: a tenancy with an active hold, such as Breathing Space, cannot move forward, and a solicitor decides whether to proceed.</Gate>
         <h3 className="an-h3">Risk of arrears growing</h3>
         <DataTable label="Risk by tenancy" empty="No one owes money."
@@ -155,6 +159,13 @@ export function Analytics() {
               <Btn kind="tertiary" size="sm" onClick={() => go('tenancy', { tid: r.id, tab: 'possession', preview: false, step: null })} aria-label={`Open possession for ${r.address}`}>Review</Btn>],
           }))} />
         <Note>Order puts cases already under way first, then those ready for a solicitor, then those with Ground 8 met but blockers to fix, then those closest to the 3-month threshold. Paused cases and plans on track come last.</Note>
+      </>}
+        {q === 'paid' && <>
+          <Note>Tenancies with nothing owed. Received is what you recorded in {A.monthLabel}.</Note>
+          <DataTable label="Tenants who have paid" empty="No tenancy is fully paid up."
+            cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Received', num: true }, { label: 'Last payment' }]}
+            rows={A.paid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.received), fD(r.lastPaid)] }))} />
+        </>}
       </Panel>
     </>
   );
