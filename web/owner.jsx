@@ -132,7 +132,7 @@ export function Portfolio() {
     <>
       {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
       <div className="top">
-        <div><h1>Portfolio</h1><Note>Your properties and the homes let in each. Properties needing attention come first.</Note></div>
+        <div><h1>Portfolio</h1><Note>Your properties, those needing attention first. Select View to see the tenants in a property.</Note></div>
         <Row>
           <Btn kind="secondary" size="md" icon="Building2" iconPosition="left" onClick={() => propertyDialog(ctx)}>Add property</Btn>
           <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenant</Btn>
@@ -156,7 +156,7 @@ export function Portfolio() {
         </div>
       )}
       {sorted.map(p => {
-        const homes = homesOf(p.id), multi = multiUnit(p.kind);
+        const homes = homesOf(p.id);
         const due = homes.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
         return (
           <section key={p.id} className="panel prop" aria-labelledby={'prop-' + p.id}>
@@ -167,9 +167,9 @@ export function Portfolio() {
               </div>
               <Row>
                 <Btn kind="tertiary" size="sm" icon="Pencil" iconPosition="left" onClick={() => propertyDialog(ctx, p)} aria-label={`Edit ${p.address}`}>Edit</Btn>
+                <Btn kind="secondary" size="sm" icon="Users" iconPosition="left" onClick={() => go('tenants', { tf: { props: [p.id], status: [], month: [], flags: [], sort: 'urgency' }, tq: '' })} aria-label={`View tenants at ${p.name || p.address}`}>View</Btn>
               </Row>
             </div>
-            <HomesTable list={homes} label={`Homes at ${p.address}`} multi={multi} monthStatus={monthStatus} open={open} />
           </section>
         );
       })}

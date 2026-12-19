@@ -282,6 +282,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 /* portfolio: properties and their homes */
 .prop { padding-top: 20px; }
 .prop-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--nok-space-3); flex-wrap: wrap; margin-bottom: var(--nok-space-2); }
+.prop-head:last-child { margin-bottom: 0; }
 .prop-head h2 { margin-bottom: 2px; }
 .owed { color: var(--nok-color-text-error); font-weight: 500; }
 .tagrow { display: inline-flex; flex-wrap: wrap; gap: 4px; }
