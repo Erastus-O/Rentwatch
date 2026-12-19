@@ -231,3 +231,12 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
   .sfoot-top { grid-template-columns: 1fr; }
   .stats b { font-size: 36px; }
 }
+
+/* hero photo: rooftop at dusk under a pink wash, so white type stays readable and the band stays on brand */
+.hero-photo { background: #3a1630; }
+.hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center 40%; background-repeat: no-repeat; }
+.hero-bg::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(25, 8, 22, .55) 0%, rgba(60, 12, 45, .45) 45%, rgba(240, 60, 150, .72) 100%); }
+.hero-photo::before { opacity: .35; z-index: 1; }
+.hero-photo .glow { opacity: .55; bottom: -62%; }
+.hero-photo .hero-in h1, .hero-photo .hero-in > p { text-shadow: 0 2px 24px rgba(20, 0, 15, .35); }

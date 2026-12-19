@@ -1,8 +1,8 @@
 // Builds the public website as one self-contained HTML file with inline JS and CSS.
-// Output: dist/site/index.html. Its sign-up and demo links open the clickable demo
+// Output: dist/site/index.html and dist/site/images/ (publish both). Its sign-up and demo links open the clickable demo
 // (set RW_APP_URL to point them elsewhere). Not part of the production app.
 import * as esbuild from 'esbuild';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 
 const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
 const r = await esbuild.build({
@@ -32,4 +32,6 @@ const html = `<!DOCTYPE html>
 `;
 mkdirSync('dist/site', { recursive: true });
 writeFileSync('dist/site/index.html', html);
+mkdirSync('dist/site/images', { recursive: true });
+copyFileSync('public/images/hero.jpg', 'dist/site/images/hero.jpg');
 console.log('dist/site/index.html', (html.length / 1024).toFixed(0), 'KB');

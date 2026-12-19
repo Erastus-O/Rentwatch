@@ -15,6 +15,9 @@ const EXTERNAL_APP = /^https?:/.test(APP);
 const appLink = hash => (EXTERNAL_APP ? APP : APP + (hash ? '#' + hash : ''));
 const ext = href => (/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
 
+/* Hero photo: a London rooftop terrace at dusk. A relative path, so it works at / and in the preview. */
+const HERO_IMG = 'images/hero.jpg';
+
 const PRICE_GBP = '£' + PRICE / 100;
 
 const NAV = [['#features', 'Features'], ['#how', 'How it works'], ['#pricing', 'Pricing'], ['#tenants', 'For tenants']];
@@ -86,7 +89,8 @@ function TopNav() {
 function Hero() {
   return (
     <section className="wrap" aria-labelledby="hero-title">
-      <div className="hero-block">
+      <div className="hero-block hero-photo">
+        <div className="hero-bg" style={{ backgroundImage: `url(${HERO_IMG})` }} aria-hidden="true" />
         <div className="hero-in">
           <Pill tone="on-pink">Pilot · For private landlords in England</Pill>
           <h1 id="hero-title">Know if rent has arrived, what you agreed, and what to do next</h1>
