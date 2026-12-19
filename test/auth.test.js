@@ -83,3 +83,16 @@ test('password reset ends every session', async () => {
   assert.equal((await b.post('/api/auth/signin', DEMO.tenant)).status, 401);
   assert.equal((await b.post('/api/auth/signin', { email: DEMO.tenant.email, password: 'brand-new-pass-1' })).status, 200);
 });
+
+test('a repeated password that does not match is refused at signup, reset and invite', async () => {
+  const c = env.client();
+  const base = { name: 'Ana Cruz', email: 'ana@example.com', password: 'long-password-1', terms: true, privacy: true };
+  const bad = await c.post('/api/auth/signup', { ...base, confirm: 'long-password-2' });
+  assert.equal(bad.status, 400); assert.equal(bad.data.error, 'The passwords do not match.');
+  assert.equal((await c.post('/api/auth/signin', { email: base.email, password: base.password })).status, 401, 'no account was created');
+  assert.equal((await c.post('/api/auth/signup', { ...base, confirm: base.password })).status, 200);
+  const reset = await c.post('/api/auth/reset', { token: 'anything', password: 'long-password-3', confirm: 'long-password-4' });
+  assert.equal(reset.status, 400); assert.equal(reset.data.error, 'The passwords do not match.');
+  const inv = await c.post('/api/invites/accept', { code: 'MRGN-4567', postcode: 'LS3 1HS', email: 'm@example.com', password: 'long-password-5', confirm: 'nope', terms: true });
+  assert.equal(inv.status, 400); assert.equal(inv.data.error, 'The passwords do not match.');
+});

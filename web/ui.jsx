@@ -133,7 +133,8 @@ export function Field({ f, value, onChange }) {
   }
   return (
     <Input {...common} size="md" type={f.type || 'text'} value={value ?? ''} onChange={e => onChange(e.target.value)}
-      helperText={f.help} hideHelperText={!f.help} revealable={f.type === 'password'} state={f.disabled ? 'disabled' : 'default'} {...f.attrs} />
+      helperText={f.error || f.help} hideHelperText={!f.error && !f.help} revealable={f.type === 'password'}
+      state={f.disabled ? 'disabled' : f.error ? 'error' : 'default'} aria-invalid={f.error ? true : undefined} {...f.attrs} />
   );
 }
 export const initValues = fields => Object.fromEntries(fields.filter(f => f.name).map(f => [f.name, f.value ?? (f.type === 'checkbox' ? false : '')]));

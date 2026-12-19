@@ -82,7 +82,11 @@ export function App() {
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
       await refresh();
     })();
-    const onHash = () => { const v = location.hash.slice(1); if (NAV.some(([k]) => k === v)) setUI({ view: v, preview: false }); };
+    const onHash = () => {
+      const v = location.hash.slice(1);
+      if (NAV.some(([k]) => k === v)) setUI({ view: v, preview: false });
+      if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
+    };
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);

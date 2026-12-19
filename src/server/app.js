@@ -29,6 +29,11 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
+// When a client sends the repeated password, it must match. (Older clients that omit it are still accepted.)
+function checkConfirm(body, pw) {
+  if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
+}
+
 export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', secureCookies = false, dispatchDelayMs = 30e3, log = () => {} } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
@@ -110,6 +115,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!name) throw bad('Enter your name.');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email.');
     if (pw.length < 10) throw bad('Use at least 10 characters.');
+    checkConfirm(body, pw);
     if (!body.terms || !body.privacy) throw bad('Accept the terms and privacy information.');
     // The same response is given whether or not the email exists, so membership is not revealed.
     if (db.get('SELECT id FROM users WHERE email = ?', email)) return { ok: true, email };
@@ -168,6 +174,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/auth/reset', async ({ body }) => {
     const pw = String(body.password || '');
     if (pw.length < 10) throw bad('Use at least 10 characters.');
+    checkConfirm(body, pw);
     const hash = await hashPassword(pw);
     const userId = auth.consumeToken('reset', String(body.token || ''));
     if (!userId) throw bad('This link has expired or has already been used.');
@@ -199,6 +206,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     const email = String(body.email || '').trim().toLowerCase(), pw = String(body.password || '');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email.');
     if (pw.length < 10) throw bad('Use at least 10 characters.');
+    checkConfirm(body, pw);
     if (!body.terms) throw bad('Accept the tenant terms.');
     const hash = await hashPassword(pw);
     const userId = db.tx(() => {

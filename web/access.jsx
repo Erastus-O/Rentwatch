@@ -17,8 +17,18 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) 
   const [v, set] = useValues(fields);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [tried, setTried] = useState(false);
+  // A form with a "confirm" field checks it against "password": live once the second entry is as long
+  // as the first, and always after a submit attempt.
+  const hasConfirm = fields.some(f => f.name === 'confirm');
+  const mismatch = hasConfirm && v.confirm !== v.password && (tried || (v.confirm && v.confirm.length >= v.password.length));
+  const shown = hasConfirm ? fields.map(f => f.name !== 'confirm' ? f
+    : { ...f, error: mismatch ? (v.confirm ? 'The passwords do not match.' : 'Enter the password again.') : '', help: v.confirm && v.confirm === v.password ? 'Passwords match.' : '' }) : fields;
   const submit = async e => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault(); setTried(true); setErr('');
+    if (hasConfirm && v.password.length < 10) { setErr('Use at least 10 characters for your password.'); return; }
+    if (hasConfirm && v.confirm !== v.password) { setErr('The passwords do not match. Enter the same password in both boxes.'); return; }
+    setBusy(true);
     try { await onSubmit(trim(v), v); } catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -26,7 +36,7 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after }) 
     <form onSubmit={submit} noValidate className="access-form">
       <h2>{title}</h2>
       {intro}
-      <Fields fields={fields} values={v} set={set} />
+      <Fields fields={shown} values={v} set={name => x => { setErr(''); set(name)(x); }} />
       <p className="err" role="alert">{err}</p>
       <Row><Btn kind="primary" size="md" type="submit" disabled={busy}>{submitLabel}</Btn>{children}</Row>
       {after}
@@ -73,11 +83,12 @@ export function Access() {
         { name: 'org', label: 'Business or trading name (optional)' },
         { name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'email' } },
         { name: 'password', label: 'Password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+        { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
         { name: 'terms', label: 'I accept the RentWatch terms (v0.1, 18 December 2026).', type: 'checkbox' },
         { name: 'privacy', label: 'I have read how RentWatch uses personal information.', type: 'checkbox' },
       ]}
       onSubmit={async (v, raw) => {
-        const r = await api('POST', '/api/auth/signup', { name: v.name, org: v.org, email: v.email, password: raw.password, terms: v.terms, privacy: v.privacy });
+        const r = await api('POST', '/api/auth/signup', { name: v.name, org: v.org, email: v.email, password: raw.password, confirm: raw.confirm, terms: v.terms, privacy: v.privacy });
         A_.email = r.email; A_.verifyToken = r.demo?.verifyToken || null; to('verify');
       }} />
   );
@@ -110,8 +121,9 @@ export function Access() {
   if (a === 'reset') form = (
     <Form key="reset" title="Choose a new password" submitLabel="Save password"
       intro={<Note>This signs you out on every device.</Note>}
-      fields={[{ name: 'password', label: 'New password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } }]}
-      onSubmit={async (v, raw) => { await api('POST', '/api/auth/reset', { token: A_.resetToken, password: raw.password }); A_.resetToken = null; to('signin'); toast('Password changed. All sessions signed out.'); }} />
+      fields={[{ name: 'password', label: 'New password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+        { name: 'confirm', label: 'Confirm new password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } }]}
+      onSubmit={async (v, raw) => { await api('POST', '/api/auth/reset', { token: A_.resetToken, password: raw.password, confirm: raw.confirm }); A_.resetToken = null; to('signin'); toast('Password changed. All sessions signed out.'); }} />
   );
   if (a === 'invite') form = (
     <Form key="invite" title="Accept your tenant invitation" submitLabel="Check invitation"
@@ -129,11 +141,12 @@ export function Access() {
         fields={[
           { name: 'email', label: 'Your email', type: 'email', value: iv.email || '', required: true, attrs: { autoComplete: 'email' } },
           { name: 'password', label: 'Create a password (at least 10 characters)', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+          { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
           { name: 'terms', label: 'I accept the tenant terms. RentWatch is free for tenants.', type: 'checkbox' },
         ]}
         onSubmit={async (v, raw) => {
           try {
-            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, terms: v.terms });
+            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: v.terms });
             for (const k of Object.keys(A_)) delete A_[k];
             await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
