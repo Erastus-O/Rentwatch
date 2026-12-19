@@ -102,7 +102,23 @@ export function Portfolio() {
   const sorted = props.filter(p => pf === 'all' || p.id === pf).sort((a, b) => Math.min(...homesOf(a.id).map(urgency), 99) - Math.min(...homesOf(b.id).map(urgency), 99));
   const inView = pf === 'all' ? all : all.filter(t => t.propertyId === pf);
   const viewOwed = inView.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
-  const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', pid ? { propertyId: pid } : {}); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
+  const addTenancy = pid => act(async () => { const r = await api('POST', '/api/tenancies', { propertyId: pid }); await refresh(); setUI({ step: 0 }); go('setup', { tid: r.id }); });
+  // A tenant is always added to a property that already exists: choose it first, or add one.
+  const chooseProperty = () => {
+    if (!props.length) return ctx.openDialog({
+      title: 'Add a property first', ok: 'Add property',
+      intro: <p>Tenants are added to a property. Add the building or house first, then add the tenant to it.</p>,
+      submit: async () => { setTimeout(() => propertyDialog(ctx), 0); },
+    });
+    ctx.openDialog({
+      title: 'Add a tenant', ok: 'Continue',
+      intro: <p>Choose the property the new tenant is joining. You'll add the flat or room next.</p>,
+      fields: [{ name: 'propertyId', label: 'Property', type: 'select', required: true, value: pf !== 'all' ? pf : sorted[0]?.id || props[0].id,
+        options: props.map(p => [p.id, `${label(p)}, ${p.postcode}`]) }],
+      extra: () => <Note>Not listed? Cancel, choose <b>Add property</b>, then add the tenant to it.</Note>,
+      submit: async v => { setTimeout(() => addTenancy(v.propertyId), 0); },
+    });
+  };
   const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
   const full = blocked || active.length >= LIMIT;
 
@@ -112,7 +128,7 @@ export function Portfolio() {
         <div><h1>Portfolio</h1><Note>Your properties and the homes let in each. Properties needing attention come first.</Note></div>
         <Row>
           <Btn kind="secondary" size="md" icon="Building2" iconPosition="left" onClick={() => propertyDialog(ctx)}>Add property</Btn>
-          <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => addTenancy(null)} disabled={full}>Add tenancy</Btn>
+          <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenancy</Btn>
         </Row>
       </div>
       <Figs items={pf === 'all' ? [
@@ -184,20 +200,11 @@ function stepFields(s, t, u, props = []) {
     { name: 'monthly', type: 'checkbox', label: 'Rent is a fixed monthly amount, and no court proceedings are already under way.', value: !!t.scope.monthly },
     { name: 'auth', type: 'checkbox', label: 'I am the landlord, or authorised to act for the landlord.', value: !!t.scope.auth },
   ];
-  if (s === 1) {
-    const pid = t.propertyId || (props.length ? props[0].id : 'new');
-    const isNew = v => v.propertyId === 'new';
-    return [
-      { name: 'propertyId', label: 'Property', type: 'select', value: pid, full: true, options: [...props.map(p => [p.id, (p.name ? p.name + ' · ' : '') + p.address + ', ' + p.postcode]), ['new', 'Add a new property']] },
-      { name: 'address', label: 'Property address (without the flat number)', required: true, value: '', full: true, when: isNew, help: 'For example "88 Kirkstall Road, Leeds".' },
-      { name: 'postcode', label: 'Postcode', required: true, value: '', when: isNew, attrs: { autoComplete: 'postal-code' } },
-      { name: 'kind', label: 'Type of property', type: 'select', value: 'house', options: PROPERTY_KINDS, when: isNew },
-      { name: 'authority', label: 'Local council', value: '', when: isNew },
-      { name: 'licensing', label: 'Licensing scheme for this property', type: 'select', options: LICENSING, value: 'none', when: isNew },
-      { name: 'unit', label: 'Flat or room', value: t.unit || '', help: 'For example "Flat 2" or "Room 3". Leave blank if the tenant rents the whole house.' },
-    ];
-  }
-  if (s === 2) return [
+  if (s === 1) return [
+    { name: 'propertyId', label: 'Property', type: 'select', required: true, value: t.propertyId || props[0]?.id || '', full: true,
+      options: props.map(p => [p.id, (p.name ? p.name + ' · ' : '') + p.address + ', ' + p.postcode]), help: 'Not listed? Save and exit, add the property on the Portfolio page, then come back.' },
+    { name: 'unit', label: 'Flat or room', value: t.unit || '', help: 'For example "Flat 2" or "Room 3". Leave blank if the tenant rents the whole house.' },
+  ];  if (s === 2) return [
     { name: 'name', label: 'Tenant full name', required: true, value: t.tenant.name },
     { name: 'start', label: 'Tenancy start date', type: 'date', required: true, value: t.start },
     { name: 'email', label: 'Tenant email', type: 'email', value: t.tenant.email },

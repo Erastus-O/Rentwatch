@@ -34,11 +34,13 @@ test('signup, single-use verification, and unverified owners cannot invite', asy
   assert.equal(dup.status, 200); assert.equal(dup.data.demo, undefined, 'existing email gets the same reply, no token');
   const r = await c.post('/api/auth/signin', { email: 'kim@example.com', password: 'long-password-1' });
   await c.post('/api/auth/mfa', { pending: r.data.pending, code: r.data.demo.code });
-  const id = (await c.post('/api/tenancies')).data.id;
+  // Properties come first; the tenancy is added to one.
+  const pid = (await c.post('/api/properties', { address: '1 Test Row, Leeds', postcode: 'LS1 1AA', kind: 'house', licensing: 'none' })).data.id;
+  const id = (await c.post('/api/tenancies', { propertyId: pid })).data.id;
   // Walk setup to activation without verification.
   const steps = [
     { eng: true, type: true, single: true, monthly: true, auth: true },
-    { address: '1 Test Row, Leeds', postcode: 'LS1 1AA', licensing: 'none' },
+    { propertyId: pid },
     { name: 'Pat Doe', start: '2026-12-01', email: 'pat@example.com' },
     { rent: '800', firstDue: '2026-12-01', ref: 'PAT1', deposit: '900' },
     {},
@@ -63,11 +65,14 @@ test('signup, single-use verification, and unverified owners cannot invite', asy
 
 test('deposit cap and duplicate address are enforced', async () => {
   const c = await env.client().owner();
-  const id = (await c.post('/api/tenancies')).data.id;
+  const props = (await c.get('/api/state')).data.properties;
+  const chapel = props.find(p => p.address === '5 Chapel Street, Leeds');
+  const id = (await c.post('/api/tenancies', { propertyId: chapel.id })).data.id;
   await c.put(`/api/tenancies/${id}/setup`, { step: 0, data: { eng: true, type: true, single: true, monthly: true, auth: true } });
-  const dup = await c.put(`/api/tenancies/${id}/setup`, { step: 1, data: { address: '5 Chapel Street, Leeds', postcode: 'ls6 3jr' } });
-  assert.equal(dup.status, 400);
-  await c.put(`/api/tenancies/${id}/setup`, { step: 1, data: { address: '9 New Road, Leeds', postcode: 'LS6 9ZZ' } });
+  const dup = await c.put(`/api/tenancies/${id}/setup`, { step: 1, data: { propertyId: chapel.id } });
+  assert.equal(dup.status, 400, 'the whole house is already let');
+  const nr = (await c.post('/api/properties', { address: '9 New Road, Leeds', postcode: 'LS6 9ZZ', kind: 'house' })).data.id;
+  await c.put(`/api/tenancies/${id}/setup`, { step: 1, data: { propertyId: nr } });
   await c.put(`/api/tenancies/${id}/setup`, { step: 2, data: { name: 'Sam Two', start: '2027-01-01' } });
   const cap = await c.put(`/api/tenancies/${id}/setup`, { step: 3, data: { rent: '1000', firstDue: '2027-01-01', ref: 'R', deposit: '1200' } });
   assert.equal(cap.status, 400); assert.match(cap.data.error, /5-week cap/);

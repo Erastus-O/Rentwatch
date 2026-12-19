@@ -42,6 +42,18 @@ test('flats in one building are grouped under one property', async () => {
   assert.ok(s.tenancies.every(t => t.propertyId), 'every tenancy has a property');
 });
 
+test('a tenant can only be added to a property that already exists', async () => {
+  const o = await env.client().owner();
+  const none = await o.post('/api/tenancies', {});
+  assert.equal(none.status, 400); assert.match(none.data.error, /Add the property first/);
+  assert.equal((await o.post('/api/tenancies', { propertyId: 'not-a-property' })).status, 400);
+  // Setup's property step cannot create a property on the fly.
+  const draft = await tenancyByAddress(o, '21 Otley');
+  const r = await o.put(`/api/tenancies/${draft.id}/setup`, { step: 1, data: { propertyId: 'new', address: '7 Elsewhere Road, Leeds', postcode: 'LS6 1AB', kind: 'house' } });
+  assert.equal(r.status, 400); assert.match(r.data.error, /Choose the property this tenant is joining/);
+  assert.ok(!(await o.get('/api/state')).data.properties.some(p => p.address === '7 Elsewhere Road, Leeds'), 'no property was created');
+});
+
 test('a landlord adds a building, lets two flats in it, and cannot let the same flat twice', async () => {
   const o = await env.client().owner(), t = await env.client().tenant();
   assert.equal((await o.post('/api/properties', { address: '3 Mill Yard, Leeds', postcode: 'nope', kind: 'flats' })).status, 400, 'postcode checked');

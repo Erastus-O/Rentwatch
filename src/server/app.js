@@ -251,7 +251,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     const active = db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, user.org_id).n;
     if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
     const t = db.tx(() => {
-      const pid = body?.propertyId && properties.get(user.org_id, String(body.propertyId)) ? String(body.propertyId) : null;
+      const pid = String(body?.propertyId || '');
+      if (!pid || !properties.get(user.org_id, pid)) throw bad('Add the property first, then add the tenant to it.');
       const created = repo.create(C.newTenancyDoc({ orgId: user.org_id, actorName: user.name, propertyId: pid }));
       repo.audit({ orgId: user.org_id, tid: created.id, actor: user.name, text: 'Setup started.' });
       return created;

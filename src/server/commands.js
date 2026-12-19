@@ -9,7 +9,6 @@ import {
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
-import { cleanProperty } from './properties.js';
 import { notifyOwner } from './settings.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
@@ -66,24 +65,12 @@ export function setupStep(t, body, ctx) {
     }
   }
   if (s === 1) {
-    // Either one of the landlord's properties, or a new one created here.
-    let p;
-    if (d.propertyId && d.propertyId !== 'new') {
-      const r = ctx.db.get('SELECT * FROM properties WHERE id = ? AND org_id = ?', str(d.propertyId, 40), t.orgId);
-      if (!r) throw bad('Choose one of your properties.');
-      p = { ...JSON.parse(r.doc), id: r.id };
-    } else {
-      const doc = cleanProperty(d);
-      const clash = ctx.db.all('SELECT id, doc FROM properties WHERE org_id = ?', t.orgId).map(r => ({ id: r.id, ...JSON.parse(r.doc) }))
-        .find(x => normPC(x.postcode) === normPC(doc.postcode) && x.address.toLowerCase() === doc.address.toLowerCase());
-      if (clash) p = clash;
-      else {
-        const id = uid();
-        ctx.db.run('INSERT INTO properties (id, org_id, doc, created_at, updated_at) VALUES (?,?,?,?,?)', id, t.orgId, JSON.stringify(doc), now(), now());
-        p = { ...doc, id };
-        ctx.audit(`Property added: ${doc.address}, ${doc.postcode}.`);
-      }
-    }
+    // A tenant always joins a property the landlord has already added; setup never creates one.
+    const pid = str(d.propertyId, 40);
+    if (!pid || pid === 'new') throw bad('Choose the property this tenant is joining. Add the property first if it is not listed.');
+    const r = ctx.db.get('SELECT * FROM properties WHERE id = ? AND org_id = ?', pid, t.orgId);
+    if (!r) throw bad('Choose one of your properties.');
+    const p = { ...JSON.parse(r.doc), id: r.id };
     const unit = str(d.unit, 60);
     if (multiUnit(p.kind) && !unit) throw bad('Enter the flat or room within the property, for example "Flat 2".');
     const dup = ctx.db.all(`SELECT doc FROM tenancies WHERE org_id = ? AND status = 'active' AND id <> ?`, t.orgId, t.id)
