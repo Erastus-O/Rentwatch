@@ -25,4 +25,6 @@ export const UI_KEY = 'rentwatch.ui';
 export const loadUI = () => {
   try { return JSON.parse(sessionStorage.getItem(UI_KEY) || '{}'); } catch { return {}; }
 };
-export const saveUI = ui => sessionStorage.setItem(UI_KEY, JSON.stringify(ui));
+export const saveUI = ui => { try { sessionStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* storage unavailable */ } };
+// True in the self-contained browser demo, where the server runs inside the page.
+export const BROWSER_DEMO = typeof __RW_BROWSER_DEMO__ !== 'undefined';

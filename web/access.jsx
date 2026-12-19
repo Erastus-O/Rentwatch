@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { gbp } from '../src/shared/domain.js';
-import { api } from './core.js';
+import { api, BROWSER_DEMO } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
 
@@ -157,7 +157,7 @@ export function Access() {
         <h1>Know if rent has arrived, what you agreed, and what to do next.</h1>
         <p>RentWatch keeps one rent account that you and your tenant both see. It spots a shortfall the day after rent is due, helps you agree an affordable plan, prepares a Universal Credit request, keeps your compliance evidence current and, if it comes to it, prepares Section 8, court and enforcement working notes for a solicitor to review. England only.</p>
         <ol className="steps-list"><li>Create your account and add a tenancy</li><li>Invite your tenant</li><li>Reconcile rent each month</li><li>Act early on any shortfall</li></ol>
-        {demo && <><Row><Btn kind="tertiary" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn></Row><Note>Demo server: fictional data only. Do not enter real records.</Note></>}
+        {demo && <><Row><Btn kind="tertiary" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn></Row><Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note></>}
       </div>
       <div className="box">
         <TabGroup appearance="elevated" width="fixed" activeIndex={tabIndex} onActiveIndexChange={i => to(TABS[i][0])} aria-label="Access">

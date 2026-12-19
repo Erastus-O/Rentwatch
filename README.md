@@ -40,6 +40,10 @@ npm test
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
 
+## Browser demo
+
+`npm run build:demo` writes `dist/demo/index.html`, one self-contained page for the clickable demo link. It runs the real server code inside the page: `sql.js` (SQLite compiled to plain JavaScript, no WebAssembly) stands in for `node:sqlite`, and small shims in `web/demo/shims/` stand in for `node:crypto`, `Buffer` and the HTTP layer. The client's `/api` requests go straight to the same routes and commands. Data lives in memory and resets on reload. Demo passwords are stretched with iterated HMAC-SHA-256 instead of scrypt, which is fine for fictional accounts but never for real ones.
+
 ## Design system
 
 The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcore/ui) (React 19) for buttons, fields, selects, checkboxes, alerts, badges, KPI figures, cards, tabs, chips, tables, modals, progress and toasts. Its stylesheet supplies the tokens; `web/app.css` only lays out pages and styles plain content, using those tokens. Two small fixes for the library live at the end of `app.css`: visually hidden labels are kept at 1px (the library's `w-full` otherwise widens the page), and read-only drafts are shown as readable text instead of a disabled field.
