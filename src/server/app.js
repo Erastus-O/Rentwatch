@@ -13,8 +13,11 @@ import { now, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows } f
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
-  '/': ['public/index.html', 'text/html; charset=utf-8'],
-  '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
+  '/': ['public/site.html', 'text/html; charset=utf-8'],
+  '/index.html': ['public/site.html', 'text/html; charset=utf-8'],
+  '/app': ['public/index.html', 'text/html; charset=utf-8'],
+  '/build/site.js': ['public/build/site.js', 'text/javascript; charset=utf-8'],
+  '/build/site.css': ['public/build/site.css', 'text/css; charset=utf-8'],
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
 };

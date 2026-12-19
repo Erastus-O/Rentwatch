@@ -14,7 +14,8 @@
     "start": "node --disable-warning=ExperimentalWarning src/server/index.js",
     "dev": "node scripts/build.mjs --dev && (node scripts/build.mjs --dev --watch & node --disable-warning=ExperimentalWarning --watch src/server/index.js)",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "build:demo": "node scripts/build-demo.mjs"
+    "build:demo": "node scripts/build-demo.mjs",
+    "build:site-preview": "node scripts/build-site-preview.mjs"
   },
   "dependencies": {
     "@nokgridcore/ui": "^0.4.0",

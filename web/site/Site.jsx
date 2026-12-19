@@ -1,0 +1,438 @@
+// The public website: what RentWatch is, how it works and what it costs.
+// Built from the same design system and theme as the app.
+import { useEffect, useState } from 'react';
+import { Button } from '@nokgridcore/ui/button';
+import { Badge } from '@nokgridcore/ui/badge';
+import { Kpi } from '@nokgridcore/ui/kpi';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Icon } from '@nokgridcore/ui/icon';
+import { ADVICE, LIMIT, PRICE, TRIAL_DAYS } from '../../src/shared/domain.js';
+
+/* Where the app lives. The self-contained preview build points these at the clickable demo. */
+const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/app';
+const EXTERNAL_APP = /^https?:/.test(APP);
+const appLink = hash => (EXTERNAL_APP ? APP : APP + (hash ? '#' + hash : ''));
+const ext = href => (/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
+
+const PRICE_GBP = '£' + PRICE / 100;
+
+const NAV = [['#features', 'Features'], ['#how', 'How it works'], ['#pricing', 'Pricing'], ['#tenants', 'For tenants']];
+
+/* ---------- small pieces ---------- */
+/* A link styled with the design system's Button classes, so navigation stays a real <a>. */
+const BTN_BASE = 'inline-flex items-center justify-center font-body font-medium leading-none rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nok-color-border-focus)]';
+const BTN_VARIANT = {
+  primary: 'bg-action-primary-default text-action-primary-text hover:bg-action-primary-hover active:bg-action-primary-pressed',
+  secondary: 'bg-action-secondary-default text-action-secondary-text hover:bg-action-secondary-hover active:bg-action-secondary-pressed',
+  tertiary: 'bg-action-tertiary-background border border-action-tertiary-border text-action-tertiary-text hover:bg-action-tertiary-hover hover:border-border-strong active:bg-action-tertiary-pressed',
+};
+const BTN_SIZE = {
+  sm: 'h-control-sm py-component-sm px-component-md gap-component-sm text-sm',
+  md: 'h-control-md py-component-md px-component-lg gap-component-md text-base',
+  lg: 'h-control-lg py-component-lg px-component-xl gap-component-lg text-base',
+};
+function Cta({ kind = 'primary', size = 'md', href, icon, children, className = '', ...p }) {
+  return (
+    <a href={href} className={[BTN_BASE, BTN_VARIANT[kind], BTN_SIZE[size], 'cta', className].join(' ')} {...ext(href)} {...p}>
+      {children}{icon && <Icon name={icon} size={size} aria-hidden="true" />}
+    </a>
+  );
+}
+const Pill = ({ children, tone = '' }) => <span className={'pill ' + tone}>{children}</span>;
+const SectionHead = ({ pill, title, sub, id }) => (
+  <header className="s-head">
+    {pill && <Pill>{pill}</Pill>}
+    <h2 id={id}>{title}</h2>
+    {sub && <p>{sub}</p>}
+  </header>
+);
+const Mark = ({ size = 32 }) => (
+  <span className="mark" style={{ width: size, height: size }} aria-hidden="true"><Icon name="Home" size="sm" color="white" /></span>
+);
+const Tick = ({ children, off }) => (
+  <li className={off ? 'off' : ''}><Icon name={off ? 'X' : 'Check'} size="sm" aria-hidden="true" /><span>{children}</span></li>
+);
+
+/* ---------- top navigation ---------- */
+function TopNav() {
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    const close = e => e.key === 'Escape' && setMenu(false);
+    addEventListener('keydown', close);
+    return () => removeEventListener('keydown', close);
+  }, []);
+  return (
+    <nav className="topnav" aria-label="Main">
+      <div className="wrap topnav-in">
+        <a className="brand" href="#top"><Mark /><span>RentWatch</span></a>
+        <ul className={'links' + (menu ? ' open' : '')} id="site-menu">
+          {NAV.map(([h, l]) => <li key={h}><a href={h} onClick={() => setMenu(false)}>{l}</a></li>)}
+          <li className="links-cta"><Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta></li>
+          <li className="links-cta"><Cta size="sm" href={appLink('signup')}>Start free trial</Cta></li>
+        </ul>
+        <div className="topnav-ctas">
+          <Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta>
+          <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>
+        </div>
+        <Button className="menu-btn" variant="tertiary" size="sm" icon={menu ? 'X' : 'Menu'} iconPosition="only"
+          aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="site-menu" onClick={() => setMenu(m => !m)} />
+      </div>
+    </nav>
+  );
+}
+
+/* ---------- hero ---------- */
+function Hero() {
+  return (
+    <section className="wrap" aria-labelledby="hero-title">
+      <div className="hero-block">
+        <div className="hero-in">
+          <Pill tone="on-pink">Pilot · For private landlords in England</Pill>
+          <h1 id="hero-title">Know if rent has arrived, what you agreed, and what to do next</h1>
+          <p>One rent account that you and your tenant both see. RentWatch spots a shortfall the day after rent is due and helps you sort it out early and fairly.</p>
+          <div className="hero-ctas">
+            <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start your {TRIAL_DAYS}-day free trial</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink()} icon="ArrowRight">Try the live demo</Cta>
+          </div>
+          <p className="hero-small">{PRICE_GBP} a month after the trial. Free for tenants. No card needed to look around.</p>
+        </div>
+        <div className="glow" aria-hidden="true" />
+      </div>
+    </section>
+  );
+}
+
+/* ---------- one account, two views ---------- */
+function LedgerMock() {
+  const rows = [
+    ['1 Dec', 'Rent due', '£950', '£950'],
+    ['2 Dec', 'Payment received', '−£950', '£0'],
+    ['1 Jan', 'Rent due', '£950', '£950'],
+    ['2 Jan', 'Payment received', '−£500', '£450'],
+  ];
+  return (
+    <figure className="ledger" aria-label="Example rent account">
+      <div className="ledger-top">
+        <div><b>12 Hawthorn Grove</b><span>Shared rent account</span></div>
+        <Badge variant="error" appearance="tinted" size="small" label="Shortfall detected" />
+      </div>
+      <table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Item</th><th scope="col" className="n">Amount</th><th scope="col" className="n">Balance</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r[0] + r[1]}>{r.map((c, i) => <td key={i} className={i > 1 ? 'n' : ''}>{c}</td>)}</tr>)}</tbody>
+      </table>
+      <div className="ledger-foot"><span>Balance</span><b>£450 owed</b></div>
+    </figure>
+  );
+}
+function TwoViews() {
+  return (
+    <section className="wrap section" id="features" aria-labelledby="two-title">
+      <SectionHead id="two-title" pill="The rent account" title="One rent account. Two views."
+        sub="Landlord and tenant see the same figures, so conversations start from facts rather than from whose spreadsheet is right." />
+      <div className="diagram">
+        <div className="node">
+          <span className="node-ic"><Icon name="Building2" size="md" /></span>
+          <b>Landlord</b>
+          <p>Records receipts from the bank statement, agrees plans and keeps evidence in one place.</p>
+          <div className="callout"><strong>Day 1</strong><span>A shortfall is flagged the day after rent is due, not months later.</span></div>
+        </div>
+        <div className="wire" aria-hidden="true" />
+        <LedgerMock />
+        <div className="wire" aria-hidden="true" />
+        <div className="node">
+          <span className="node-ic"><Icon name="User" size="md" /></span>
+          <b>Tenant</b>
+          <p>Sees the same statement, can say "I've paid", suggest an affordable amount or ask for help.</p>
+          <div className="callout"><strong>Same figures</strong><span>Internal notes stay private. The balance and history are shared.</span></div>
+        </div>
+      </div>
+      <div className="three">
+        {[
+          ['Receipt', 'Reconcile every month', 'Match what arrived against what was due in a few minutes, with a clear next action.'],
+          ['ShieldAlert', 'Act early, calmly', 'Holds pause contact while you check. Supportive messages are drafted for you.'],
+          ['HandCoins', 'Plans both sides can keep', 'Affordable repayment plans that never add instalments to the debt.'],
+        ].map(([ic, t, d]) => (
+          <div key={t} className="mini"><Icon name={ic} size="md" color="brand" aria-hidden="true" /><b>{t}</b><p>{d}</p></div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- built around the rules ---------- */
+function Grounded() {
+  const rules = [
+    ['FileText', 'Pre-action steps for rent arrears'], ['Wallet', 'Universal Credit managed payments'], ['Clock', 'Breathing Space pauses'],
+    ['ShieldCheck', 'Deposit protection'], ['Flag', 'Gas safety and EPC records'], ['ClipboardList', 'Section 8 working notes'],
+    ['Scan', 'How to Rent guide'], ['Users', 'Free debt advice signposting'],
+  ];
+  return (
+    <section className="wrap section" aria-labelledby="grounded-title">
+      <SectionHead id="grounded-title" title={<>Built around the steps landlords<br className="br-wide" /> in England already follow</>}
+        sub="RentWatch keeps the records and prompts. A housing solicitor reviews anything before it is served or filed." />
+      <div className="stats">
+        <div><b>1</b><span>rent account, shared</span></div>
+        <div><b>7</b><span>guided setup steps</span></div>
+        <div><b>0%</b><span>taken from arrears</span></div>
+        <div><b>{PRICE_GBP}</b><span>a month, flat</span></div>
+      </div>
+      <ul className="rules" aria-label="What RentWatch keeps track of">
+        {rules.map(([ic, l]) => <li key={l}><Icon name={ic} size="sm" aria-hidden="true" />{l}</li>)}
+      </ul>
+    </section>
+  );
+}
+
+/* ---------- why RentWatch ---------- */
+function Why() {
+  return (
+    <section className="wrap section" aria-labelledby="why-title">
+      <SectionHead id="why-title" title="Why landlords switch to RentWatch" sub="Most arrears start small. The difference is noticing early and keeping a fair record." />
+      <div className="compare">
+        <div className="cmp cmp-old">
+          <h3>Chasing rent in a spreadsheet</h3>
+          <ul className="ticks">
+            <Tick off>Shortfalls noticed weeks later</Tick>
+            <Tick off>Tenant and landlord disagree on the balance</Tick>
+            <Tick off>Agreements live in text messages</Tick>
+            <Tick off>Certificates expire without warning</Tick>
+            <Tick off>Paperwork scramble if it reaches court</Tick>
+          </ul>
+        </div>
+        <div className="cmp cmp-new">
+          <h3>Keeping track with RentWatch</h3>
+          <ul className="ticks">
+            <Tick>A hold the day after rent is due</Tick>
+            <Tick>One statement you both see</Tick>
+            <Tick>Plans recorded, versioned and tracked</Tick>
+            <Tick>Evidence reminders before anything lapses</Tick>
+            <Tick>Working notes ready for your solicitor</Tick>
+          </ul>
+          <Cta kind="tertiary" className="btn-white" href={appLink('signup')} icon="ArrowRight">Start free trial</Cta>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- for landlords / for tenants ---------- */
+function Sides() {
+  const [i, setI] = useState(0);
+  const sides = [
+    {
+      label: 'For landlords', title: 'Ten minutes to set up. A few minutes a month after that.',
+      steps: [['Add a tenancy', 'Property, agreement, rent and the payment reference your tenant uses.'],
+        ['Invite your tenant', 'By email, text or post. Large print, easy read and translated formats.'],
+        ['Reconcile monthly', 'Tick off receipts from your bank statement. RentWatch works out the balance.'],
+        ['Act early', 'If rent falls short, follow a supportive, step-by-step route.']],
+      mock: (
+        <div className="mock">
+          <div className="mock-h"><b>Portfolio</b><span>3 of {LIMIT} active tenancies</span></div>
+          <div className="mock-figs">
+            <Kpi label="Rent outstanding" value="£450" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} className="kpi-alert" />
+            <Kpi label="Active holds" value="1" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+          </div>
+          <div className="mock-card tone-owed"><b>12 Hawthorn Grove</b><span className="owed">£450 owed</span><Badge variant="error" appearance="tinted" size="small" label="Hold: contact paused" /></div>
+          <div className="mock-card tone-ok"><b>5 Chapel Street</b><span>£0 owed</span><Badge variant="success" appearance="tinted" size="small" label="Paid up and compliant" /></div>
+        </div>
+      ),
+    },
+    {
+      label: 'For tenants', title: 'Always free. Always the same figures as your landlord.',
+      steps: [['Join with your invite code', 'Your landlord sends a code. Confirm it with your postcode.'],
+        ['See your statement', 'Every charge and payment, with the balance after each one.'],
+        ['Say what happened', 'Tell your landlord you have paid, or that something looks wrong.'],
+        ['Get help early', 'Suggest an affordable amount and find free, independent advice.']],
+      mock: (
+        <div className="mock">
+          <div className="mock-h"><b>Your rent account</b><span>12 Hawthorn Grove, Leeds</span></div>
+          <div className="mock-figs">
+            <Kpi label="Statement shows" value="£450" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} className="kpi-alert" />
+            <Kpi label="Next rent due" value="1 Feb" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+          </div>
+          <div className="mock-actions"><span className="fake-btn primary">I've paid</span><span className="fake-btn">Something looks wrong</span><span className="fake-btn">Ask for help</span></div>
+          <div className="mock-card tone-hold"><b>Repayment plan</b><span>£50 a month extra from 1 Feb</span><Badge variant="info" appearance="tinted" size="small" label="Proposed by your landlord" /></div>
+        </div>
+      ),
+    },
+  ];
+  const s = sides[i];
+  return (
+    <section className="wrap section" id="how" aria-labelledby="how-title">
+      <span id="tenants" className="anchor" />
+      <SectionHead id="how-title" pill="How it works" title="Made for both sides of the tenancy" sub="Small landlords with up to five homes, and the tenants who live in them." />
+      <div className="tabs-c">
+        <TabGroup appearance="elevated" width="intrinsic" activeIndex={i} onActiveIndexChange={setI} aria-label="Choose a view">
+          {sides.map(x => <Tab key={x.label} label={x.label} size="medium" />)}
+        </TabGroup>
+      </div>
+      <div className="side-panel">
+        <div className="side-text">
+          <h3>{s.title}</h3>
+          <ol className="steps">{s.steps.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}</ol>
+        </div>
+        <div className="side-visual">{s.mock}</div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- feature grid ---------- */
+function Features() {
+  const f = [
+    ['Receipt', 'Monthly reconciliation', 'Charges are created from the agreement. Corrections are linked entries, so the original always stays visible.'],
+    ['ShieldAlert', 'Shortfall holds', 'Contact pauses automatically while you check for a missed payment, a dispute or a Breathing Space notice.'],
+    ['HandCoins', 'Payment plans', 'Propose, counter and accept plans with versions both sides can see. Progress is tracked against what was agreed.'],
+    ['Wallet', 'Universal Credit requests', 'Prepare a managed payment request with the figures already filled in.'],
+    ['ShieldCheck', 'Compliance evidence', 'Deposit, gas safety, EPC, electrical and How to Rent records, with reminders before anything expires.'],
+    ['ClipboardList', 'Possession working notes', 'If it comes to it: Section 8, court and enforcement checklists, prepared for a solicitor to review.'],
+  ];
+  return (
+    <section className="wrap section" aria-labelledby="feat-title">
+      <SectionHead id="feat-title" title="Everything a small landlord needs, nothing they don't" />
+      <div className="grid6">
+        {f.map(([ic, t, d]) => (
+          <div key={t} className="feat">
+            <span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span>
+            <h3>{t}</h3>
+            <p>{d}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- pricing ---------- */
+function Pricing() {
+  const plans = [
+    { name: 'Free trial', for: 'Try everything', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'),
+      items: ['Every landlord feature', `Up to ${LIMIT} active tenancies`, 'Invite your tenants', 'No card to start'] },
+    { name: 'Landlord', for: 'For small portfolios', price: PRICE_GBP, per: 'a month', cta: 'Start free trial', href: appLink('signup'), featured: true,
+      items: [`Up to ${LIMIT} active tenancies`, 'Reconciliation, holds and plans', 'Evidence tracking and reminders', 'Cancel any time, effective at the end of the paid month'] },
+    { name: 'Tenant', for: 'For people renting', price: 'Free', per: 'always', cta: 'I have an invite', href: appLink('invite'),
+      items: ['Your statement, always up to date', "Tell your landlord you've paid", 'Suggest an affordable plan', 'Free independent advice links'] },
+  ];
+  const fees = [
+    ['Monthly subscription', `${PRICE_GBP} a month for up to ${LIMIT} active tenancies`],
+    ['Percentage of arrears', 'None'],
+    ['Late payment fees', 'None'],
+    ['Eviction or referral fees', 'None'],
+    ['Tenant accounts', 'Free'],
+    ['Legal and court costs', 'Quoted separately by your solicitor'],
+  ];
+  return (
+    <section className="wrap section" id="pricing" aria-labelledby="price-title">
+      <SectionHead id="price-title" pill="Pricing" title="One flat price. Tenants never pay." sub="No percentage of arrears, no late fees, no referral fees." />
+      <div className="plans">
+        {plans.map(p => (
+          <div key={p.name} className={'plan' + (p.featured ? ' featured' : '')}>
+            <div className="plan-h"><b>{p.name}</b>{p.featured && <Pill tone="on-pink">Most landlords</Pill>}</div>
+            <span className="plan-for">{p.for}</span>
+            <div className="plan-price"><b>{p.price}</b><span>{p.per}</span></div>
+            <ul className="ticks">{p.items.map(x => <Tick key={x}>{x}</Tick>)}</ul>
+            <Cta kind={p.featured ? 'tertiary' : 'secondary'} className={p.featured ? 'btn-white' : ''} href={p.href}>{p.cta}</Cta>
+          </div>
+        ))}
+      </div>
+      <div className="fees">
+        <h3>What you pay, and what you don't</h3>
+        <table>
+          <thead><tr><th scope="col">Item</th><th scope="col">Cost</th></tr></thead>
+          <tbody>{fees.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}</tbody>
+        </table>
+        <p className="fine">Pilot pricing, England only. You'll continue to a secure checkout run by our payment provider.</p>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- principle ---------- */
+function Principle() {
+  return (
+    <section className="wrap section" aria-label="Our approach">
+      <div className="principle">
+        <blockquote>
+          <p>RentWatch prepares working notes, never official documents. It has no bank connection, DWP integration or court submission, and a housing solicitor reviews anything before it is served or filed.</p>
+        </blockquote>
+        <div className="principle-side"><Icon name="ShieldCheck" size="lg" color="brand" aria-hidden="true" /><b>Our approach</b><span>Early, fair and on the record</span></div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- closing band ---------- */
+function Closing() {
+  const facts = ['One shared rent account', 'Shortfalls flagged the day after rent is due', 'Free for tenants', 'No percentage of arrears',
+    'Plans never added to the debt', 'Evidence reminders before anything lapses', 'Working notes for your solicitor'];
+  const strip = facts.map(f => <span key={f}><Icon name="CircleCheck" size="xs" aria-hidden="true" />{f}</span>);
+  return (
+    <section className="wrap" aria-labelledby="close-title">
+      <div className="close-block">
+        <div className="hero-in">
+          <h2 id="close-title">Start with one tenancy today</h2>
+          <p>Set up takes about ten minutes. Try it free for {TRIAL_DAYS} days, or click around the demo first.</p>
+          <div className="hero-ctas">
+            <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start free trial</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink()} icon="ArrowRight">Try the live demo</Cta>
+          </div>
+        </div>
+        <div className="glow" aria-hidden="true" />
+        <div className="ticker" aria-label="Highlights"><div className="ticker-in"><div>{strip}</div><div aria-hidden="true">{strip}</div></div></div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------- footer ---------- */
+function Footer() {
+  const cols = [
+    ['Product', [['#features', 'Features'], ['#how', 'How it works'], ['#pricing', 'Pricing'], [appLink(), 'Live demo']]],
+    ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Sign in'], [appLink('invite'), 'I have a tenant invite']]],
+    ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
+  ];
+  return (
+    <footer className="sfoot">
+      <div className="wrap">
+        <div className="sfoot-top">
+          <div className="sfoot-brand">
+            <a className="brand" href="#top"><Mark /><span>RentWatch</span></a>
+            <p>One rent account that landlord and tenant both see. For private landlords in England.</p>
+          </div>
+          {cols.map(([h, links]) => (
+            <nav key={h} aria-label={h}>
+              <h3>{h}</h3>
+              <ul>{links.map(([u, l]) => <li key={l}><a href={u} {...ext(u)}>{l}</a></li>)}</ul>
+            </nav>
+          ))}
+        </div>
+        <div className="sfoot-bottom">
+          <span>© 2026 RentWatch · Pilot build, England only</span>
+          <span>Drafts are working notes, never official documents. Dates and references are self-reported.</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+export default function Site() {
+  return (
+    <>
+      <a className="skip" href="#content">Skip to content</a>
+      <TopNav />
+      <main id="content">
+        <Hero />
+        <TwoViews />
+        <Grounded />
+        <Why />
+        <Sides />
+        <Features />
+        <Pricing />
+        <Principle />
+        <Closing />
+      </main>
+      <Footer />
+    </>
+  );
+}

@@ -1,8 +1,8 @@
-// Bundles the React client into public/build. Run with --watch to rebuild on change.
+// Bundles the React app and the public website into public/build. Run with --watch to rebuild on change.
 import * as esbuild from 'esbuild';
 
 const options = {
-  entryPoints: { app: 'web/main.jsx' },
+  entryPoints: { app: 'web/main.jsx', site: 'web/site/main.jsx' },
   bundle: true,
   outdir: 'public/build',
   format: 'esm',

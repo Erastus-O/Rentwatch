@@ -15,7 +15,7 @@ npm start
 
 `npm start` builds the browser client first (`npm run build`), then starts the server. For development, `npm run dev` rebuilds the client and restarts the server when files change.
 
-Open http://localhost:3000. The first start seeds a fictional Leeds account:
+Open http://localhost:3000 for the public website and http://localhost:3000/app for the app. The website's buttons go to `/app#signup`, `/app#signin` and `/app#invite`, which open the matching tab. The first start seeds a fictional Leeds account:
 
 | Role | Email | Password |
 |---|---|---|
@@ -44,6 +44,10 @@ npm test
 
 `npm run build:demo` writes `dist/demo/index.html`, one self-contained page for the clickable demo link. It runs the real server code inside the page: `sql.js` (SQLite compiled to plain JavaScript, no WebAssembly) stands in for `node:sqlite`, and small shims in `web/demo/shims/` stand in for `node:crypto`, `Buffer` and the HTTP layer. The client's `/api` requests go straight to the same routes and commands. Data lives in memory and resets on reload. Demo passwords are stretched with iterated HMAC-SHA-256 instead of scrypt, which is fine for fictional accounts but never for real ones.
 
+## Website preview
+
+`npm run build:site-preview` writes `dist/site/index.html`, the website as one self-contained page. Its sign-up and demo buttons open the clickable demo; set `RW_APP_URL` to point them elsewhere.
+
 ## Design system
 
 The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcore/ui) (React 19) for buttons, fields, selects, checkboxes, alerts, badges, KPI figures, cards, tabs, chips, tables, modals, progress and toasts. Its stylesheet supplies the tokens; `web/app.css` only lays out pages and styles plain content, using those tokens. Two small fixes for the library live at the end of `app.css`: visually hidden labels are kept at 1px (the library's `w-full` otherwise widens the page), and read-only drafts are shown as readable text instead of a disabled field.
@@ -57,8 +61,11 @@ web/               React client built on the NokGridCore design system (@nokgrid
   ui.jsx           wrappers mapping RentWatch patterns onto design-system components
   access.jsx owner.jsx tenancy.jsx possession.jsx tenant.jsx   screens
   app.css          page layout using the design-system tokens
-scripts/build.mjs  esbuild bundle into public/build (not committed)
-public/index.html  page shell that loads public/build/app.js and app.css
+  theme.css        RentWatch theme: overrides the design system's tokens (pink accent, Inter, radii)
+  site/            public website (Site.jsx, site.css), same design system and theme
+scripts/build.mjs  esbuild bundle of the app and the website into public/build (not committed)
+public/site.html   website shell, served at /
+public/index.html  app shell, served at /app
 src/shared/        domain.js: money, scheduling, evidence, plan and Ground 8 rules (used by both sides)
 src/server/
   app.js           HTTP routes, role-scoped views, access checks, idempotency

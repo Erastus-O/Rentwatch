@@ -1,0 +1,35 @@
+// Builds the public website as one self-contained HTML file with inline JS and CSS.
+// Output: dist/site/index.html. Its sign-up and demo links open the clickable demo
+// (set RW_APP_URL to point them elsewhere). Not part of the production app.
+import * as esbuild from 'esbuild';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
+const r = await esbuild.build({
+  entryPoints: ['web/site/main.jsx'], bundle: true, format: 'iife', jsx: 'automatic', minify: true, write: false,
+  outdir: 'dist/site', target: ['es2022'],
+  define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL) },
+});
+const js = r.outputFiles.find(f => f.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');
+const css = r.outputFiles.find(f => f.path.endsWith('.css')).text.replace(/<\/style/gi, '<\\/style');
+const html = `<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RentWatch</title>
+<meta name="claude:search" content="Marketing website for RentWatch, a shared rent account for small private landlords in England and their tenants. Pink hero band, one-account diagram, landlord and tenant tabs, feature grid, flat pricing and a closing call to action. Light, airy layout with hairline cards and pastel product mock-ups.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>${css}</style>
+</head>
+<body id="top">
+<div id="root"></div>
+<script>${js}</script>
+</body>
+</html>
+`;
+mkdirSync('dist/site', { recursive: true });
+writeFileSync('dist/site/index.html', html);
+console.log('dist/site/index.html', (html.length / 1024).toFixed(0), 'KB');

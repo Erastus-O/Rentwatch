@@ -15,6 +15,7 @@ const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 const NAV = PAGES;
+const ACCESS = ['signin', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
 export function App() {
@@ -76,6 +77,8 @@ export function App() {
       try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
+      if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
       await refresh();
     })();
     const onHash = () => { const v = location.hash.slice(1); if (NAV.some(([k]) => k === v)) setUI({ view: v, preview: false }); };
