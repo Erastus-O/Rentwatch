@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
 import { gbp, fD, typeLabel, furnLabel, depositCap, holdingCap } from '../src/shared/domain.js';
 import { api } from './core.js';
-import { Tag } from './ui.jsx';
+import { Tag, Btn } from './ui.jsx';
 
 // Photos are fetched through the API (not a plain <img src>), so they also work in the in-browser demo.
 const cache = new Map();
@@ -41,7 +41,7 @@ export function ListingCard({ l, onOpen, status, footer, cta = 'View' }) {
         <p className="lcard-facts">{[bedsText(l), l.type && l.type !== 'studio' ? typeLabel(l.type) : '', l.furnished ? furnLabel(l.furnished) : '', l.bills ? 'Bills included' : ''].filter(Boolean).join(' · ')}</p>
         {l.available && <p className="lcard-avail">Available from {fD(l.available)}</p>}
         {footer}
-        {onOpen && <button type="button" className="lcard-open" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}<Icon name="ArrowRight" size="xs" aria-hidden="true" /></button>}
+        {onOpen && <Btn kind="secondary" size="sm" className="lcard-cta" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}</Btn>}
       </div>
     </article>
   );

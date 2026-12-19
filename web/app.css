@@ -442,3 +442,9 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 @media (max-width: 960px) { .riskmap { grid-template-columns: 1fr; } }
 .auth-links:has(> .auth-alt) { display: block; }
 .guide h1 { font-size: 22px; }
+/* Listing cards: tighter spacing, and the open action is a secondary button. */
+.lcard-body { padding: 12px 14px 14px; gap: 2px; }
+.lcard-body p { margin: 0; }
+.lcard h3 { margin: 0; }
+.lcard-body > .lcard-cta { margin-top: auto; align-self: flex-start; }
+.lcard-body > :has(+ .lcard-cta) { margin-bottom: 8px; }
