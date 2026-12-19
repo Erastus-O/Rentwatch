@@ -115,7 +115,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .kv dd { font-variant-numeric: tabular-nums; }
 
 /* tables */
-.tbl { margin-top: var(--nok-space-4); overflow-x: auto; }
+.tbl { margin: 8px 0; overflow-x: auto; }
 .tbl > div { border: 0 !important; border-radius: 0 !important; }
 .tbl [role=columnheader], .tbl [role=columnheader] * { color: var(--nok-color-text-secondary) !important; font-size: 13px !important; font-weight: 400 !important; }
 .tbl-hrow { border-bottom: 0; }
@@ -182,7 +182,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
   /* tables become stacked cards with each cell labelled */
   .tbl .tbl-hrow { display: none; }
   .tbl [role=row] { flex-wrap: wrap; padding: var(--nok-space-2) 0; }
-  .tbl [role=cell] { flex: 1 1 50% !important; padding-top: 4px !important; padding-bottom: 4px !important; justify-content: flex-start !important; }
+  .tbl [role=cell] { flex: 1 1 50% !important; padding-top: 8px !important; padding-bottom: 8px !important; justify-content: flex-start !important; }
   .tbl [role=cell] > div { align-items: flex-start !important; }
   .tbl [role=cell][data-l]::before { content: attr(data-l); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--nok-color-text-tertiary); margin-right: 6px; min-width: 64px; }
   .tbl [role=cell] { flex-direction: column; align-items: flex-start !important; }
@@ -358,3 +358,11 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 /* Figure cards in a row share a height; the label stays at the top and the value sits on the same
    baseline in every card, however many lines the label takes. */
 .figs > * > div { flex: 1 1 auto; align-self: stretch; justify-content: space-between; }
+
+/* Tables: 8px padding in every cell and 8px around the table. A card that holds only a table
+   (such as the Tenants list) has 8px padding too. */
+.tbl [role=columnheader], .tbl [role=cell] { padding: 8px !important; }
+.tbl:last-child { margin-bottom: 0; }
+.panel:has(> .tbl:first-child) { padding: 8px; }
+.panel:has(> .tbl:first-child) > .tbl { margin-top: 0; }
+.panel:has(> .tbl:first-child) > .tbl-count { padding: 0 8px 8px; }
