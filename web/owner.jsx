@@ -130,6 +130,7 @@ export function Portfolio() {
 
   return (
     <>
+      {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
       <div className="top">
         <div><h1>Portfolio</h1><Note>Your properties and the homes let in each. Properties needing attention come first.</Note></div>
         <Row>
@@ -148,7 +149,6 @@ export function Portfolio() {
         [gbp(viewOwed), 'Rent outstanding in this property', viewOwed > 0],
         [inView.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
       ]} />
-      {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
       {props.length > 1 && (
         <div className="pfilter" role="search" aria-label="Filter properties">
           <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
