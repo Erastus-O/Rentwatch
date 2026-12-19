@@ -440,3 +440,4 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .rm-body { margin: 0 0 8px; font-size: 13px; color: var(--nok-color-text-secondary); }
 .rm-go { font-size: 13px; }
 @media (max-width: 960px) { .riskmap { grid-template-columns: 1fr; } }
+.auth-links:has(> .auth-alt) { display: block; }

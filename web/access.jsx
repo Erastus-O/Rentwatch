@@ -96,7 +96,7 @@ export function Access() {
         await api('POST', '/api/auth/mfa', { pending: A_.pending, code: v.code });
         A_.pending = A_.mfaCode = null; setUI({ view: 'portfolio', preview: false }); await refresh();
       }}>
-      <Btn kind="link" onClick={() => to('signin')}>Back</Btn>
+      <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
   );
   if (a === 'signup') form = (
@@ -130,7 +130,7 @@ export function Access() {
     <Form key="recover" title="Reset your password" submitLabel="Send reset link"
       fields={[{ name: 'email', label: 'Email', type: 'email', required: true }]}
       onSubmit={async v => { const r = await api('POST', '/api/auth/recover', { email: v.email }); A_.resetToken = r.demo?.resetToken || null; to('recover-sent'); }}>
-      <Btn kind="link" onClick={() => to('signin')}>Back</Btn>
+      <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
   );
   if (a === 'recover-sent') form = (
