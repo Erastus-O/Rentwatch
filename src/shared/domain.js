@@ -400,3 +400,109 @@ Deposit: ${gbp(t.deposit)}, handled through the scheme's process: ${r.deposit}
 Forwarding preference: ${r.forwarding}
 Future charges stopped. Tenant access limited to this statement. Records retained under the retention schedule.`;
 }
+
+/* ---------------- portfolio analytics ----------------
+   Answers the landlord's questions from the rent account alone: who has paid, who hasn't, what is owed,
+   what is being done, whether the paperwork would stand up, and who is most at risk. Every figure comes
+   from recorded entries, so it is only as current as the last reconciliation. */
+const ym = s => s.slice(0, 7);
+const monthsBack = (n, today = T0()) => {
+  const d = parse(today), out = [];
+  for (let i = n - 1; i >= 0; i--) out.push(iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1))).slice(0, 7));
+  return out;
+};
+const shortMonth = m => parse(m + '-01').toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+const receivedIn = (t, m) => -t.entries.filter(e => ym(e.d) === m && (e.type === 'receipt' || (e.type === 'reversal' && t.entries.find(x => x.id === e.rev)?.type === 'receipt'))).reduce((a, e) => a + e.p, 0);
+const chargedIn = (t, m) => t.entries.filter(e => e.type === 'charge' && ym(e.d) === m).reduce((a, e) => a + e.p, 0);
+const lastReceipt = t => t.entries.filter(e => e.type === 'receipt').map(e => e.d).sort().pop() || null;
+
+// Unpaid part of each charge, oldest first (credits pay the oldest charge first, as in oldest()).
+export function unpaidCharges(t) {
+  const ch = t.entries.filter(e => e.p > 0 && e.type !== 'reversal').sort((a, b) => (a.d < b.d ? -1 : 1));
+  let credit = ch.reduce((a, e) => a + e.p, 0) - bal(t);
+  const out = [];
+  for (const c of ch) {
+    if (credit >= c.p) { credit -= c.p; continue; }
+    out.push({ d: c.d, amt: c.p - Math.max(credit, 0) }); credit = 0;
+  }
+  return out;
+}
+
+const PAPER_ONLY = r => !/^(Qualifying unpaid rent|Active hold|The tenancy is not active)/.test(r[0]);
+
+export function riskOf(t, today = T0()) {
+  const b = bal(t);
+  if (b <= 0 || !t.rent) return { score: 0, level: 'none', factors: [] };
+  const months = b / t.rent, o = oldest(t), age = o ? Math.max(0, dayDiff(o, today)) : 0;
+  const recent = monthsBack(6, today).filter(m => chargedIn(t, m) > 0);
+  const missed = recent.filter(m => receivedIn(t, m) < chargedIn(t, m)).length;
+  const p = curPlan(t), agreed = p?.status === 'accepted', behind = agreed && planProgress(t, p).behind;
+  const sent = t.rec.msgs.some(m => m.status === 'sent'), quiet = sent && !p;
+  // Three months owed (the Ground 8 level) carries most weight; age, repeated shortfalls and plan trouble add to it.
+  const score = Math.round(Math.min(months, 3) / 3 * 45 + Math.min(age, 90) / 90 * 20 + (recent.length ? missed / recent.length : 0) * 20
+    + (behind || t.rec.state === 'review' ? 10 : 0) + (quiet ? 5 : 0));
+  const factors = [`${months.toFixed(1)} months of rent owed`];
+  if (age) factors.push(`oldest unpaid rent ${age} days ago`);
+  if (recent.length) factors.push(`short in ${missed} of the last ${recent.length} months`);
+  if (behind) factors.push('behind on the agreed plan');
+  else if (t.rec.state === 'review') factors.push('plan needs review');
+  if (quiet) factors.push('message sent, no plan yet');
+  if (agreed && !behind) factors.push('plan on track');
+  return { score: Math.min(100, score), level: score >= 60 ? 'high' : score >= 30 ? 'medium' : 'low', factors };
+}
+
+const STAGE_ORDER = ['Enforcement', 'Return to verify', 'Court', 'Notice served', 'Notice drafting'];
+export function possessionPosition(t) {
+  const b = bal(t);
+  if (b <= 0) return null;
+  const stage = legalStage(t), g = g8(t), blocks = legalBlocks(t);
+  const p = curPlan(t), onTrack = p?.status === 'accepted' && !planProgress(t, p).behind;
+  if (activeHolds(t).length) return { rank: 90, label: 'Paused: hold active', detail: holdLabel(activeHolds(t)[0].type), tone: 't-mute' };
+  if (STAGE_ORDER.includes(stage) || stage.startsWith('Order')) return { rank: stage.startsWith('Order') ? 2 : STAGE_ORDER.indexOf(stage), label: 'Under way: ' + stage.toLowerCase(), tone: 't-red' };
+  if (onTrack) return { rank: 80, label: 'Plan on track', detail: 'Possession not appropriate', tone: 't-ok' };
+  if (!blocks.length) return { rank: 10, label: 'Ready for solicitor review', tone: 't-red' };
+  if (g.ok) return { rank: 20, label: 'Ground 8 met, not ready', detail: `${blocks.length} blocker${blocks.length > 1 ? 's' : ''} to fix first`, tone: 't-warn' };
+  return { rank: 30 + Math.round((1 - g.q / g.thr) * 40), label: 'Below Ground 8', detail: `${gbp(g.thr - g.q)} short of 3 months' rent`, tone: 't-info' };
+}
+
+export function portfolioAnalytics(tenancies, today = T0()) {
+  const active = tenancies.filter(t => t.status === 'active');
+  const month = ym(today), months = monthsBack(6, today);
+  const rows = active.map(t => {
+    const b = bal(t), due = chargedIn(t, month), got = receivedIn(t, month);
+    const status = b <= 0 ? 'paid' : got > 0 ? 'part' : 'unpaid';
+    const p = curPlan(t), prog = p?.status === 'accepted' ? planProgress(t, p) : null;
+    const paper = legalBlocks(t).filter(PAPER_ONLY), g = g8(t);
+    return {
+      t, id: t.id, address: t.address, tenant: t.tenant?.name || '', rent: t.rent, balance: b, due, received: got, status,
+      lastPaid: lastReceipt(t), fresh: fresh(t), oldest: b > 0 ? oldest(t) : null, monthsOwed: t.rent ? Math.max(0, b) / t.rent : 0,
+      stage: RECS[t.rec.state], holds: activeHolds(t).map(h => holdLabel(h.type)),
+      sent: t.rec.msgs.filter(m => m.status === 'sent').length, lastSent: t.rec.msgs.filter(m => m.status === 'sent').map(m => m.t).pop() || null,
+      plan: p ? { status: p.status, by: p.by, baseline: p.baseline, extra: p.extra, repaid: prog?.toPlan || 0, behind: !!prog?.behind } : null,
+      uc: t.uc?.relevant ? (t.uc.decision && t.uc.decision !== 'none' ? 'UC direct payment: ' + t.uc.decision : 'UC direct payment: not requested yet') : '',
+      next: nextAction(t), legalStage: legalStage(t), paper, g8: g, evidenceOK: EVID.length - evBad(t).length - EVID.filter(([k]) => evStatus(t, k) === 'n/a').length,
+      evidenceDue: EVID.filter(([k]) => evStatus(t, k) !== 'n/a').length, reviewer: !!t.legal.reviewer,
+      risk: riskOf(t, today), position: possessionPosition(t),
+    };
+  });
+  const owing = rows.filter(r => r.balance > 0);
+  const aging = [['0 to 30 days', 0, 30], ['31 to 60 days', 31, 60], ['61 to 90 days', 61, 90], ['Over 90 days', 91, 1e9]].map(([label, lo, hi]) => ({
+    label, amount: active.reduce((a, t) => a + unpaidCharges(t).filter(c => { const d = dayDiff(c.d, today); return d >= lo && d <= hi; }).reduce((s, c) => s + c.amt, 0), 0),
+  }));
+  return {
+    month, monthLabel: monthLabel(today),
+    totals: {
+      active: active.length, owing: owing.length, owed: owing.reduce((a, r) => a + r.balance, 0),
+      credit: rows.filter(r => r.balance < 0).reduce((a, r) => a - r.balance, 0),
+      dueThisMonth: rows.reduce((a, r) => a + r.due, 0), receivedThisMonth: rows.reduce((a, r) => a + r.received, 0),
+      high: rows.filter(r => r.risk.level === 'high').length, paperReady: rows.filter(r => !r.paper.length).length, stale: rows.filter(r => !r.fresh).length,
+    },
+    trend: months.map(m => ({ m, label: shortMonth(m), due: active.reduce((a, t) => a + chargedIn(t, m), 0), received: active.reduce((a, t) => a + receivedIn(t, m), 0) })),
+    aging, rows,
+    paid: rows.filter(r => r.status === 'paid'),
+    unpaid: rows.filter(r => r.status !== 'paid').sort((a, b) => b.balance - a.balance),
+    recovery: owing.slice().sort((a, b) => urgency(a.t) - urgency(b.t)),
+    risk: owing.slice().sort((a, b) => b.risk.score - a.risk.score),
+    possession: owing.filter(r => r.position).sort((a, b) => a.position.rank - b.position.rank || b.balance - a.balance),
+  };
+}

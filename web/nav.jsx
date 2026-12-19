@@ -12,7 +12,7 @@ import { gbp, bal, urgency } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'],
+  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['analytics', 'Analytics', 'BarChart3'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['billing', 'Billing', 'CreditCard'],
   ['guide', 'Landlord guide', 'FileText'],

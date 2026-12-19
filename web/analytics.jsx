@@ -1,0 +1,147 @@
+// Landlord analytics: six questions about rent, answered from the rent accounts.
+import { ChartBar } from '@nokgridcore/ui/chart-bar';
+import { ChartFrame } from '@nokgridcore/ui/chart-frame';
+import { portfolioAnalytics, gbp, fD, T0 } from '../src/shared/domain.js';
+import { useApp } from './App.jsx';
+import { Btn, Tag, Gate, Figs, Panel, Note, DataTable } from './ui.jsx';
+
+const pounds = v => '£' + Math.round(v).toLocaleString('en-GB');
+const RISK = { high: ['High', 't-red'], medium: ['Medium', 't-warn'], low: ['Low', 't-info'] };
+const STATUS = { paid: ['Paid in full', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };
+
+function planText(p) {
+  if (!p) return 'No plan';
+  if (p.status === 'proposed') return p.by === 'tenant' ? 'Tenant proposed: your reply needed' : 'You proposed: waiting for tenant';
+  if (p.status === 'accepted') return `Agreed: ${gbp(p.repaid)} of ${gbp(p.baseline)} repaid${p.behind ? ', behind' : ', on track'}`;
+  return p.status;
+}
+
+export function Analytics() {
+  const { S, go } = useApp();
+  const A = portfolioAnalytics(S.tenancies);
+  const T = A.totals;
+  const home = (r, tab) => (
+    <button type="button" className="an-link" onClick={() => go('tenancy', { tid: r.id, tab: tab || 'account', preview: false, step: null })} aria-label={`Open ${r.address}`}>{short(r.address)}</button>
+  );
+  const pct = T.dueThisMonth ? Math.round(T.receivedThisMonth / T.dueThisMonth * 100) : null;
+
+  if (!T.active) {
+    return (
+      <>
+        <div className="top"><div><h1>Analytics</h1><Note>Answers about your rent once you have an active tenancy.</Note></div></div>
+        <Panel title="No active tenancies yet"><p>Finish setting up a tenancy and its rent account will feed these figures.</p></Panel>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="top">
+        <div>
+          <h1>Analytics</h1>
+          <Note>From your rent accounts on {fD(T0())}. A payment counts once you record it from your bank statement.</Note>
+        </div>
+      </div>
+      {T.stale > 0 && <Gate tone="wait" title={`${T.stale} tenanc${T.stale > 1 ? 'ies have' : 'y has'} not been reconciled in the last 24 hours`}>Recent payments may be missing, so some tenants could show as owing when they have paid.</Gate>}
+
+      <Figs items={[
+        [pct === null ? gbp(T.receivedThisMonth) : `${pct}%`, `Collected in ${A.monthLabel}: ${gbp(T.receivedThisMonth)} of ${gbp(T.dueThisMonth)} due`],
+        [gbp(T.owed), 'Owed to you across all homes', T.owed > 0],
+        [`${T.owing} of ${T.active}`, 'Tenancies in arrears', T.owing > 0],
+        [T.high, 'High-risk tenancies', T.high > 0],
+        [`${T.paperReady} of ${T.active}`, 'Paperwork ready if it goes to court'],
+      ]} />
+
+      <div className="grid2 an-pair">
+        <Panel title="1. Who has paid me?">
+          <Note>Tenancies with nothing owed. Received is what you recorded in {A.monthLabel}.</Note>
+          <DataTable label="Tenants who have paid" empty="No tenancy is fully paid up."
+            cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Received', num: true }, { label: 'Last payment' }]}
+            rows={A.paid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.received), fD(r.lastPaid)] }))} />
+        </Panel>
+        <Panel title="2. Who hasn't paid me?">
+          <Note>Tenancies with money owed, largest first.</Note>
+          <DataTable label="Tenants who have not paid" empty="Everyone is paid up."
+            cols={[{ label: 'Home', grow: 2 }, { label: 'Status', grow: 1.4 }, { label: 'Owed', num: true }, { label: 'Unpaid since' }]}
+            rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), <Tag c={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag>, gbp(r.balance), fD(r.oldest)] }))} />
+        </Panel>
+      </div>
+
+      <Panel title="3. How much am I owed?">
+        <p className="an-big"><b>{gbp(T.owed)}</b> owed across {T.owing} tenanc{T.owing === 1 ? 'y' : 'ies'}{T.credit > 0 ? `, with ${gbp(T.credit)} of tenant credit not yet allocated` : ''}.</p>
+        <div className="grid2 an-charts">
+          <ChartFrame title="Rent received against rent due" subtitle="Last 6 months; the full bar is the rent due" showSubtitle density="compact">
+            <ChartBar layout="stacked" categories={A.trend.map(x => x.label)} showLegend showGridLines showYAxis formatValue={pounds} plotSize={180}
+              series={[{ label: 'Received', color: 1, values: A.trend.map(x => x.received / 100) }, { label: 'Not received', color: 'neutral', values: A.trend.map(x => Math.max(0, x.due - x.received) / 100) }]} />
+          </ChartFrame>
+          <ChartFrame title="How long it has been owed" subtitle="Unpaid rent by age, oldest charge paid first" showSubtitle density="compact"
+            state={T.owed > 0 ? 'default' : 'empty'} emptyText="Nothing is owed.">
+            <ChartBar categories={A.aging.map(x => x.label)} showGridLines showYAxis formatValue={pounds} plotSize={180}
+              series={[{ label: 'Owed', color: 1, values: A.aging.map(x => x.amount / 100) }]} />
+          </ChartFrame>
+        </div>
+        <DataTable label="Amount owed by tenancy" empty="Nothing is owed."
+          cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Owed', num: true }, { label: 'Months of rent', num: true }, { label: 'Monthly rent', num: true }]}
+          rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.balance), r.monthsOwed.toFixed(1), gbp(r.rent)] }))} />
+        <Note>Amounts and ages are in the table above, so the charts are never the only place a figure appears.</Note>
+      </Panel>
+
+      <Panel title="4. What is being done to recover it?">
+        <Note>Each tenancy that owes money, most urgent first, with where recovery has got to and the next step.</Note>
+        <DataTable label="Recovery by tenancy" empty="Nothing to recover."
+          cols={[{ label: 'Home', grow: 1.6 }, { label: 'Stage', grow: 1.4 }, { label: 'Messages', num: true }, { label: 'Plan', grow: 1.8 }, { label: 'Next step', grow: 2.2 }]}
+          rows={A.recovery.map(r => ({
+            key: r.id, cells: [
+              home(r, 'recovery'),
+              <span className="an-stack"><Tag c={r.holds.length ? 't-red' : 't-warn'}>{r.holds.length ? 'Hold: contact paused' : r.stage}</Tag>{r.holds.length ? <span className="note-i">{r.holds[0]}</span> : null}</span>,
+              r.sent ? `${r.sent} sent` : 'None',
+              <span className="an-stack"><span>{planText(r.plan)}</span>{r.uc && <span className="note-i">{r.uc}</span>}</span>,
+              r.next,
+            ],
+          }))} />
+      </Panel>
+
+      <Panel title="5. Am I legally prepared if recovery fails?">
+        <Note>Whether each tenancy's paperwork would support a rent-arrears possession claim (Ground 8). The paperwork can be ready long before the arrears reach the threshold.</Note>
+        <DataTable label="Legal readiness by tenancy"
+          cols={[{ label: 'Home', grow: 1.6 }, { label: 'Paperwork', grow: 1.3 }, { label: 'Evidence', num: true }, { label: 'Reviewer' }, { label: 'Ground 8 arrears', grow: 1.8 }]}
+          rows={A.rows.map(r => ({
+            key: r.id, cells: [
+              home(r, 'possession'),
+              <Tag c={r.paper.length ? 't-red' : 't-ok'}>{r.paper.length ? `${r.paper.length} gap${r.paper.length > 1 ? 's' : ''}` : 'Ready'}</Tag>,
+              `${r.evidenceOK} of ${r.evidenceDue}`,
+              r.reviewer ? 'Assigned' : 'None',
+              r.g8.ok ? `Met: ${gbp(r.g8.q)} of ${gbp(r.g8.thr)}` : `${gbp(Math.max(0, r.g8.q))} of ${gbp(r.g8.thr)} (${Math.max(0, Math.round(r.g8.q / r.g8.thr * 100))}%)`,
+            ],
+          }))} />
+        {A.rows.some(r => r.paper.length) && (
+          <div className="an-gaps">
+            <h3>Gaps to close</h3>
+            {A.rows.filter(r => r.paper.length).map(r => (
+              <div key={r.id}><b>{short(r.address)}</b><ul>{r.paper.map(([why, who]) => <li key={why}>{why} <span className="note-i">Responsible: {who}</span></li>)}</ul></div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="6. Who is at high risk, and who is closest to possession?">
+        <Gate tone="info" title="A ranking of facts, not a recommendation">Risk comes from how much is owed, how long, how often rent has been short and how a plan is going. Possession is a last resort: a tenancy with an active hold, such as Breathing Space, cannot move forward, and a solicitor decides whether to proceed.</Gate>
+        <h3 className="an-h3">Risk of arrears growing</h3>
+        <DataTable label="Risk by tenancy" empty="No one owes money."
+          cols={[{ label: 'Home', grow: 1.6 }, { label: 'Risk' }, { label: 'Score', num: true }, { label: 'Why', grow: 3 }]}
+          rows={A.risk.map(r => ({ key: r.id, cells: [home(r), <Tag c={RISK[r.risk.level][1]}>{RISK[r.risk.level][0]}</Tag>, `${r.risk.score}/100`, cap(r.risk.factors.join('; '))] }))} />
+        <h3 className="an-h3">Closest to possession</h3>
+        <DataTable label="Possession order" empty="No tenancy owes money."
+          cols={[{ label: 'Order', num: true }, { label: 'Home', grow: 1.6 }, { label: 'Owed', num: true }, { label: 'Position', grow: 2.4 }, { label: '' }]}
+          rows={A.possession.map((r, i) => ({
+            key: r.id, cells: [String(i + 1), home(r), gbp(r.balance), <span className="an-stack"><Tag c={r.position.tone}>{r.position.label}</Tag>{r.position.detail && <span className="note-i">{r.position.detail}</span>}</span>,
+              <Btn kind="tertiary" size="sm" onClick={() => go('tenancy', { tid: r.id, tab: 'possession', preview: false, step: null })} aria-label={`Open possession for ${r.address}`}>Review</Btn>],
+          }))} />
+        <Note>Order puts cases already under way first, then those ready for a solicitor, then those with Ground 8 met but blockers to fix, then those closest to the 3-month threshold. Paused cases and plans on track come last.</Note>
+      </Panel>
+    </>
+  );
+}
+
+const short = a => (a || 'New tenancy').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
