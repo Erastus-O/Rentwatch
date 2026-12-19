@@ -128,7 +128,7 @@ export function Portfolio() {
         <div><h1>Portfolio</h1><Note>Your properties and the homes let in each. Properties needing attention come first.</Note></div>
         <Row>
           <Btn kind="secondary" size="md" icon="Building2" iconPosition="left" onClick={() => propertyDialog(ctx)}>Add property</Btn>
-          <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenancy</Btn>
+          <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenant</Btn>
         </Row>
       </div>
       <Figs items={pf === 'all' ? [
@@ -161,7 +161,7 @@ export function Portfolio() {
               </div>
               <Row>
                 <Btn kind="tertiary" size="sm" icon="Pencil" iconPosition="left" onClick={() => propertyDialog(ctx, p)} aria-label={`Edit ${p.address}`}>Edit</Btn>
-                {(multi || !homes.some(t => t.status !== 'returned')) && <Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" disabled={full} onClick={() => addTenancy(p.id)}>{multi ? 'Add a flat or room' : 'Add tenancy'}</Btn>}
+                {(multi || !homes.some(t => t.status !== 'returned')) && <Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" disabled={full} onClick={() => addTenancy(p.id)}>Add tenant</Btn>}
               </Row>
             </div>
             <HomesTable list={homes} label={`Homes at ${p.address}`} multi={multi} monthStatus={monthStatus} open={open} />
