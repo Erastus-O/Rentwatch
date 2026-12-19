@@ -1,0 +1,140 @@
+# Moving RentWatch to Supabase
+
+**Recommendation:** move the database to Supabase Postgres in London and keep RentWatch's own Node server, sign-in and rules. Then add Supabase Storage for listing photos and, later, decide whether Supabase Auth is worth adopting. The browser keeps talking only to RentWatch's server, never to Supabase directly.
+
+This gets a managed, backed-up Postgres database without rewriting the business rules or weakening the security model. It is mostly a change to the database layer, not a rewrite.
+
+Status: plan only. Nothing has changed in the code yet.
+
+---
+
+## 1. Where things stand today
+
+| Part | Today |
+|---|---|
+| Database | SQLite through Node's built-in `node:sqlite`, one file (`data/rentwatch.db`). 17 tables. |
+| Database calls | About 130, across `repo.js`, `market.js`, `billing.js`, `auth.js`, `outbox.js`, `app.js` and `seed.js`. All are **synchronous**. |
+| Transactions | `db.tx()` wraps synchronous work in `BEGIN IMMEDIATE`, so no two requests can interleave. The code relies on this. |
+| Rules | All in the Node server and `src/shared/domain.js`. The browser never decides anything. |
+| Sign-in | RentWatch's own: scrypt passwords, hashed session tokens in an HttpOnly cookie, email codes, a demo MFA code, tenant invite codes checked against the postcode. |
+| Background jobs | `setInterval` in the server: outbox every 3 seconds, rent charges and shortfall checks hourly. |
+| Photos | Stored as data URLs in the `listings.photo` column. |
+| Tests | 27 tests on an in-memory SQLite database. |
+| Browser demo | The whole server runs inside the page on sql.js (SQLite compiled to JavaScript). |
+
+## 2. Target architecture
+
+```
+Browser ──HTTPS──> RentWatch Node server ──Postgres (TLS)──> Supabase Postgres (London)
+ (website + app)     rules, sign-in, jobs         │                    tables in a private schema
+                                                  └──Storage API──> Supabase Storage (private bucket: listing photos)
+```
+
+- **Supabase provides:** Postgres, backups, Storage, and (optionally, later) Auth and scheduled jobs.
+- **RentWatch's server keeps:** every rule, sign-in, the outbox and billing webhooks. It connects to Postgres with a server-only connection string that never reaches the browser.
+- **Hosting:** Supabase does not run a long-lived Node server. Its Edge Functions are short-lived Deno functions, not a home for this app. So the Node server needs a host of its own (for example Fly.io, Render or Railway) in a London or nearby region.
+
+### Why not have the browser talk to Supabase directly?
+
+Supabase's usual pattern is the browser calling the database through its Data API, protected by row-level security (RLS) policies. For RentWatch that would mean rewriting the rules (holds, safe-hours checks, Ground 8, plan allocation, advert rules) as SQL policies and functions, and keeping them in step with `domain.js`. It would also widen what an attacker can reach. Server-only access keeps one set of rules in one place.
+
+## 3. Phases
+
+Each phase ends with a check that must pass before the next one starts.
+
+### Phase 0: Decisions and setup (you, about half a day)
+- Create a Supabase project in the **London (eu-west-2) specific region**. Supabase's docs warn that its general "Europe" region can land outside the UK, and that the region can't be changed later.
+- Choose a host for the Node server (section 6).
+- Give me a database connection string and a scoped access token, through this environment's credential form, never in chat.
+- Allow this environment to reach your project's hosts (`<project-ref>.supabase.co` and the pooler host shown in the dashboard), so I can run migrations and tests from here.
+
+**Done when:** I can connect to the project and run `select 1`.
+
+### Phase 1: Schema in Postgres (about 2 days)
+- Write the schema as Supabase CLI migrations under `supabase/migrations/`, created with `supabase migration new`.
+- Put every table in a private schema, `app`, that is **not exposed** to the Data API. Enable RLS on every table with **no policies**, so even if the schema were exposed by mistake, the Data API would return nothing. The server connects as a role that is allowed through.
+- Map the types (section 4), and keep every `CHECK` and unique index. The partial unique indexes (one open enquiry per tenant per home, the idempotency keys) work the same way in Postgres.
+- Add indexes on every foreign key that has none.
+- Run Supabase's database advisors and fix what they find.
+
+**Done when:** migrations apply cleanly to a fresh project and the advisors report no security warnings.
+
+### Phase 2: An asynchronous database layer (about 4 to 6 days; the main work)
+- Replace `node:sqlite` with a Postgres driver (`postgres` or `pg`), with the version pinned and the lockfile committed.
+- Make every database call `await`ed. That ripples through `repo.js`, `market.js`, `billing.js`, `auth.js`, `outbox.js`, the route handlers in `app.js` and `seed.js`. The rules in `domain.js` and `commands.js` stay synchronous, because they work on an already-loaded tenancy.
+- Rebuild transactions on Postgres. Today, `BEGIN IMMEDIATE` and synchronous code mean nothing interleaves. On Postgres, requests really do run at the same time, so:
+  - `repo.mutate` loads the tenancy with `SELECT … FOR UPDATE` inside one transaction, keeps the existing revision check, and keeps transactions short (no network calls inside).
+  - The outbox worker claims jobs with `FOR UPDATE SKIP LOCKED`, so two workers never send the same message.
+  - Idempotency stays enforced by the unique index, as today.
+- Connection: a persistent server uses Supabase's direct connection, or the shared pooler in session mode on an IPv4-only host. Not transaction mode, which doesn't support prepared statements.
+- Tests: run all 27 against a real Postgres, using a local one started by the Supabase CLI or a disposable test database. Add concurrency tests: two simultaneous receipts, two outbox workers, a double-submitted idempotency key.
+
+**Done when:** all tests pass on Postgres, the new concurrency tests pass, and a full walkthrough of the app works against the Supabase project.
+
+### Phase 3: Move the data (about 1 day, plus a rehearsal)
+- Write a one-off script that copies every table from SQLite to Postgres, converting types as it goes.
+- Rehearse on a copy first. Then check, for every tenancy, that the number of ledger entries and the sum of pence match exactly, along with plans, holds, audit rows, listings and enquiries.
+- Cut over in a short maintenance window: stop writes, copy, check, switch the server's connection string, reopen.
+- Keep the SQLite file read-only for 30 days as a fallback.
+
+**Done when:** every check matches and a landlord and a tenant can each sign in and see the same balances as before.
+
+### Phase 4: Photos in Supabase Storage (about 1 day)
+- Move listing photos out of the database into a **private** bucket. The server uploads with its server-only key and gives the browser short-lived signed URLs.
+- Storage refuses every operation until a policy allows it, so no browser-facing policies are needed, because the browser never touches Storage directly.
+- Update the security policy's `img-src` to allow the Storage host.
+
+**Done when:** photos upload and display, and a draft listing's photo can't be fetched without the server's say-so.
+
+### Phase 5: Background jobs (optional, about 1 day)
+- Keep the server's timers (simplest), or move the hourly rent and shortfall job to Supabase `pg_cron` calling a database function. The outbox stays in the server either way, because it re-checks the rules before sending.
+
+### Phase 6: Supabase Auth (a later decision, about 4 to 6 days if chosen)
+- **Gains:** managed password reset and verification emails, an authenticator-app MFA (TOTP) instead of the demo code, built-in rate limits and session revocation.
+- **Costs:** the tenant invite flow (code + postcode check), the generic sign-in errors and the session cookie all need reworking. The server must check every request's token, keep roles in `app_metadata` (never `user_metadata`, which users can edit), and keep tokens short-lived. If the browser uses Supabase's client library, the security policy's `connect-src` must allow the project host.
+- Recommended only once the move above is settled.
+
+## 4. Type mapping
+
+| Today (SQLite) | Postgres | Notes |
+|---|---|---|
+| Money in pence, `INTEGER` | `bigint` | Stays integer pence, never floating point. |
+| Dates `TEXT` `YYYY-MM-DD` | `date` | Rent dates are UK calendar dates, so no time zone. |
+| Timestamps, milliseconds `INTEGER` | `timestamptz` | Convert at the database layer so the rest of the code is unchanged. |
+| `doc TEXT` holding JSON | `jsonb` | Tenancy and listing documents. |
+| Random text IDs | `text` primary keys, kept | Already short, random and stable. Changing them would ripple through URLs and tests for no benefit. |
+| `CHECK (… IN (…))` | Same `CHECK`s | Kept as they are. |
+| Partial unique indexes | Same | Supported unchanged. |
+| `PRAGMA journal_mode = WAL` | Removed | Not needed on Postgres. |
+
+## 5. Security checklist for the move
+
+- The database connection string and Supabase secret key live only in the server's environment secrets: never in the browser, the repository or chat.
+- Every RentWatch table sits in an unexposed schema with RLS enabled and no policies.
+- No `SECURITY DEFINER` functions in `public`. Any database function lives in the private schema.
+- No views. If one is added later, create it `WITH (security_invoker = true)`.
+- The server keeps its existing checks: CSRF header, role checks, the tenant-safe view, idempotency.
+- Use a scoped personal access token for the CLI and migrations, not the full-account token from the browser login.
+- Pin Supabase and Postgres package versions and commit the lockfile.
+- Choose the London region for UK data. Supabase's docs note that region choice controls where data is stored but isn't proof of compliance on its own.
+
+## 6. Decisions I need from you
+
+1. **Hosting for the Node server.** Supabase won't run it. Fly.io, Render or Railway are typical; pick one you have an account with, or let me recommend one.
+2. **The browser demo.** It runs SQLite in the page today. Either keep a SQLite adapter just for the demo (my suggestion, since it keeps the clickable link working), or let the demo point at a hosted demo server.
+3. **Supabase Auth now or later.** My suggestion is later (Phase 6).
+4. **Plan tier.** Backups and point-in-time recovery depend on the Supabase plan. Check the current pricing page before choosing.
+
+## 7. Risks
+
+| Risk | How the plan handles it |
+|---|---|
+| Real concurrency exposes races SQLite hid | Row locks in `repo.mutate`, `SKIP LOCKED` in the outbox, new concurrency tests in Phase 2. |
+| Data lost or changed in the copy | Rehearsal, per-tenancy ledger checks, read-only SQLite fallback. |
+| Connection limits on small plans | One pooled connection set per server, sized to the plan's limits. |
+| Secrets leaking | Server-only secrets, unexposed schema, RLS deny-all. |
+| Supabase features change | Check Supabase's changelog and docs at the start of each phase. This environment can't reach supabase.com, so this plan used Supabase's docs from its official GitHub repository. |
+
+## 8. Effort
+
+About **9 to 12 working days** for Phases 1 to 4. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
