@@ -59,8 +59,9 @@ Each phase ends with a check that must pass before the next one starts.
 
 **Done when:** migrations apply cleanly to a fresh project and the advisors report no security warnings.
 
-### Phase 2: An asynchronous database layer (about 4 to 6 days; the main work)
+### Phase 2: An asynchronous database layer (about 5 to 8 days, including the demo adapter; the main work)
 - Replace `node:sqlite` with a Postgres driver (`postgres` or `pg`), with the version pinned and the lockfile committed.
+- Put every query behind one small database adapter with two implementations: **Postgres** for production and tests, and **SQLite** for the in-browser demo (section 7). Both expose the same asynchronous calls, so the rest of the server doesn't know which one it is using.
 - Make every database call `await`ed. That ripples through `repo.js`, `market.js`, `billing.js`, `auth.js`, `outbox.js`, the route handlers in `app.js` and `seed.js`. The rules in `domain.js` and `commands.js` stay synchronous, because they work on an already-loaded tenancy.
 - Rebuild transactions on Postgres. Today, `BEGIN IMMEDIATE` and synchronous code mean nothing interleaves. On Postgres, requests really do run at the same time, so:
   - `repo.mutate` loads the tenancy with `SELECT … FOR UPDATE` inside one transaction, keeps the existing revision check, and keeps transactions short (no network calls inside).
@@ -143,11 +144,32 @@ Setup, in Phase 0 and Phase 2:
 - **Stay on one machine at first.** A second machine is safe only once the outbox claims jobs with `SKIP LOCKED` (Phase 2). The hourly rent job is already safe to run twice, because a unique index stops duplicate charges.
 - The demo mode (`DEMO=1`, seeded fictional data) stays off in production.
 
-## 7. Decisions still open
+## 7. The clickable demo stays in the browser
 
-1. **The browser demo.** Keep a SQLite adapter just for the demo (my suggestion, since it keeps the clickable link working), or let it point at a hosted demo server.
-2. **Supabase Auth now or later.** My suggestion is later (Phase 6).
-3. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
+**Decision:** keep the demo running entirely inside the page, as today. It needs no server, costs nothing to run, can't leak real data, and the existing demo link keeps working.
+
+How it fits the move:
+- **One adapter, two databases.** The server code talks to a small adapter (`query`, `get`, `all`, `run`, `transaction`). In production it uses Postgres; in the demo build it uses SQLite (sql.js), exactly as now. The adapter is chosen at build time, the same way the demo already swaps in its shims.
+- **Portable SQL where it's free, adapter translation where it isn't.**
+
+  | Postgres-only feature | In the demo's SQLite adapter |
+  |---|---|
+  | `jsonb` columns | Stored as text; the adapter parses and stringifies |
+  | `timestamptz` and `date` | Converted to the same values the code expects |
+  | `SELECT … FOR UPDATE` | Not needed: the demo serves one browser tab, one request at a time |
+  | `FOR UPDATE SKIP LOCKED` (outbox) | Not needed for the same reason |
+  | Placeholders `$1` and `?` | The adapter rewrites one to the other |
+
+- **Tested on both.** The full test suite runs against the SQLite adapter (fast, on every change) and against Postgres (the real target, plus the concurrency tests). A change that breaks either fails the tests.
+- **The schema is written twice.** Supabase migrations are the source of truth; a short SQLite schema for the demo is kept beside them. A test checks that both have the same tables and columns, so they can't drift apart unnoticed.
+- **No security trade-off.** The demo never connects to Supabase and carries no keys: only fictional, seeded data that resets on reload.
+
+Cost: about 1 to 2 extra days inside Phase 2.
+
+## Decisions still open
+
+1. **Supabase Auth now or later.** My suggestion is later (Phase 6).
+2. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
 
 ## 8. Risks
 
@@ -161,4 +183,4 @@ Setup, in Phase 0 and Phase 2:
 
 ## 9. Effort
 
-About **9 to 12 working days** for Phases 1 to 4. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
+About **10 to 14 working days** for Phases 1 to 4, including keeping the in-browser demo. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
