@@ -32,7 +32,7 @@ Browser ──HTTPS──> RentWatch Node server ──Postgres (TLS)──> Sup
 
 - **Supabase provides:** Postgres, backups, Storage, and (optionally, later) Auth and scheduled jobs.
 - **RentWatch's server keeps:** every rule, sign-in, the outbox and billing webhooks. It connects to Postgres with a server-only connection string that never reaches the browser.
-- **Hosting:** Supabase does not run a long-lived Node server. Its Edge Functions are short-lived Deno functions, not a home for this app. So the Node server needs a host of its own (for example Fly.io, Render or Railway) in a London or nearby region.
+- **Hosting:** Supabase does not run a long-lived Node server. Its Edge Functions are short-lived Deno functions, not a home for this app. The Node server runs on **Fly.io in London** (section 6).
 
 ### Why not have the browser talk to Supabase directly?
 
@@ -44,7 +44,7 @@ Each phase ends with a check that must pass before the next one starts.
 
 ### Phase 0: Decisions and setup (you, about half a day)
 - Create a Supabase project in the **London (eu-west-2) specific region**. Supabase's docs warn that its general "Europe" region can land outside the UK, and that the region can't be changed later.
-- Choose a host for the Node server (section 6).
+- Create a Fly.io account and organisation for the Node server (section 6).
 - Give me a database connection string and a scoped access token, through this environment's credential form, never in chat.
 - Allow this environment to reach your project's hosts (`<project-ref>.supabase.co` and the pooler host shown in the dashboard), so I can run migrations and tests from here.
 
@@ -118,14 +118,38 @@ Each phase ends with a check that must pass before the next one starts.
 - Pin Supabase and Postgres package versions and commit the lockfile.
 - Choose the London region for UK data. Supabase's docs note that region choice controls where data is stored but isn't proof of compliance on its own.
 
-## 6. Decisions I need from you
+## 6. Hosting: Fly.io, London
 
-1. **Hosting for the Node server.** Supabase won't run it. Fly.io, Render or Railway are typical; pick one you have an account with, or let me recommend one.
-2. **The browser demo.** It runs SQLite in the page today. Either keep a SQLite adapter just for the demo (my suggestion, since it keeps the clickable link working), or let the demo point at a hosted demo server.
-3. **Supabase Auth now or later.** My suggestion is later (Phase 6).
-4. **Plan tier.** Backups and point-in-time recovery depend on the Supabase plan. Check the current pricing page before choosing.
+**Decision:** run the RentWatch server on Fly.io in its London region.
 
-## 7. Risks
+Why Fly.io:
+- **A long-running server.** RentWatch runs background timers (outbox, hourly rent checks) inside the server process. Fly.io runs a normal always-on machine, not a function that sleeps between requests.
+- **London.** UK tenancy data stays in the UK, next to the Supabase project in London (eu-west-2), which keeps database round trips short.
+- **Direct database connection.** Supabase's docs name Fly.io machines as an example of the long-running backends that should use the direct connection. That connection is IPv6 unless you buy Supabase's IPv4 add-on, and Fly.io machines can make outbound IPv6 connections.
+- **Simple deploys.** One `fly.toml` and a `Dockerfile` in the repository; secrets set with `fly secrets set`, never committed.
+
+Not chosen:
+- **Render** and **Railway** run long-lived Node services well, but at last check neither offered a London region. Confirm on their sites if you prefer either; the plan works the same way on them.
+- **Supabase Edge Functions** are short-lived, so the background jobs and the server's in-memory request flow don't fit.
+
+To confirm when we set it up (I couldn't re-check these from this environment):
+- Fly.io's London region code (expected `lhr`) and that outbound IPv6 reaches Supabase's direct connection. If IPv6 doesn't work, use Supabase's shared pooler in session mode, which is IPv4.
+- Current Fly.io and Supabase prices for one small always-on machine and the plan tier you choose.
+
+Setup, in Phase 0 and Phase 2:
+- `fly.toml` with `primary_region` set to London, **one machine always running** (auto-stop off, because the timers must keep running), and an HTTP health check on a new `/api/health` route that also checks the database.
+- A `Dockerfile` on Node 22 that runs `npm ci`, `npm run build` and `node src/server/index.js`.
+- Secrets: the database URL, the webhook signing secret and later the Storage key, set with `fly secrets set`.
+- **Stay on one machine at first.** A second machine is safe only once the outbox claims jobs with `SKIP LOCKED` (Phase 2). The hourly rent job is already safe to run twice, because a unique index stops duplicate charges.
+- The demo mode (`DEMO=1`, seeded fictional data) stays off in production.
+
+## 7. Decisions still open
+
+1. **The browser demo.** Keep a SQLite adapter just for the demo (my suggestion, since it keeps the clickable link working), or let it point at a hosted demo server.
+2. **Supabase Auth now or later.** My suggestion is later (Phase 6).
+3. **Plan tiers.** Backups and point-in-time recovery depend on the Supabase plan. Check current Supabase and Fly.io pricing before choosing.
+
+## 8. Risks
 
 | Risk | How the plan handles it |
 |---|---|
@@ -135,6 +159,6 @@ Each phase ends with a check that must pass before the next one starts.
 | Secrets leaking | Server-only secrets, unexposed schema, RLS deny-all. |
 | Supabase features change | Check Supabase's changelog and docs at the start of each phase. This environment can't reach supabase.com, so this plan used Supabase's docs from its official GitHub repository. |
 
-## 8. Effort
+## 9. Effort
 
 About **9 to 12 working days** for Phases 1 to 4. Add about 1 day for Phase 5, and 4 to 6 days if Supabase Auth is adopted.
