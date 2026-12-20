@@ -477,6 +477,37 @@ export function unpaidCharges(t) {
   return out;
 }
 
+// The status of each rent charge, for the rent account table. Payments are applied to the oldest charge first.
+//   Confirmed: paid in full.  Reconcile: the tenant disputes it or says they paid, and the landlord is checking.
+//   Payment plan: being repaid under an agreed plan.  Overdue: not fully paid more than 10 days after the due date.
+//   Partial payment: some of it paid.  Unconfirmed: nothing received yet, or a payment didn't go through.
+export const OVERDUE_DAYS = 10;
+export const CHARGE_STATUS = {
+  confirmed: ['Confirmed', 't-ok'], reconcile: ['Reconcile', 't-info'], plan: ['Payment plan', 't-info'],
+  overdue: ['Overdue', 't-red'], partial: ['Partial payment', 't-warn'], unconfirmed: ['Unconfirmed', 't-mute'],
+};
+export function chargeStatuses(t, today = T0()) {
+  const reversed = id => t.entries.some(x => x.rev === id);
+  const ch = t.entries.filter(e => e.p > 0 && e.type !== 'reversal' && !reversed(e.id)).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  let credit = ch.reduce((a, e) => a + e.p, 0) - bal(t);
+  const disputed = activeHolds(t).some(h => h.type === 'dispute' || h.type === 'reported');
+  const p = curPlan(t), onPlan = p?.status === 'accepted';
+  const out = {};
+  for (const c of ch) {
+    const paid = Math.max(0, Math.min(c.p, credit)); credit -= paid;
+    const due = c.p - paid, late = dayDiff(c.d, today) > OVERDUE_DAYS;
+    let key;
+    if (due <= 0) key = 'confirmed';
+    else if (disputed) key = 'reconcile';
+    else if (onPlan && c.d < p.first) key = 'plan';
+    else if (late) key = 'overdue';
+    else if (paid > 0) key = 'partial';
+    else key = 'unconfirmed';
+    out[c.id] = { key, paid, due, detail: due > 0 && paid > 0 ? `${gbp(paid)} of ${gbp(c.p)} paid` : due > 0 ? `${gbp(due)} unpaid` : '' };
+  }
+  return out;
+}
+
 const PAPER_ONLY = r => !/^(Qualifying unpaid rent|Active hold|The tenancy is not active)/.test(r[0]);
 
 export function riskOf(t, today = T0()) {

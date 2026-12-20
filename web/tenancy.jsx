@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, DISPUTE_HOLDS, journey, JOURNEY, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
+  nextAction, agreementText, ucWorksheet, DISPUTE_HOLDS, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, OVERDUE_DAYS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -154,7 +154,7 @@ const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
 
 function Account({ t }) {
   const { act, run, openDialog } = useApp();
-  const rows = ledgerRows(t), ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t);
+  const rows = ledgerRows(t), ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t);
   const receipt = () => {
     const key = newKey();   // one key per dialog, so a double submit is recorded once
     openDialog({
@@ -185,19 +185,21 @@ function Account({ t }) {
         <Btn icon="CheckCircle" iconPosition="left" onClick={() => act(() => api('POST', tPath(t, '/reconcile')), 'Reconciled')} disabled={!live}>Mark reconciled with bank statement</Btn>
       </Row>
       <DataTable label="Rent account"
-        cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 2 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.8 }, { label: 'Actions', grow: 0.6 }]}
+        cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.8 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.8 }, { label: 'Status', grow: 1.1 }, { label: 'Actions', grow: 0.6 }]}
         rows={[
-          ...(live ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', ''] }] : []),
+          ...(live ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', 'Not yet due', ''] }] : []),
           ...rows.map(e => ({
             key: e.id, cls: e.reversed ? 'rev' : '',
             cells: [
               fD(e.d), LBL[e.type] + (e.reversed ? ' (reversed)' : ''),
               <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
               signed(e.p), gbp(e.run),
+              cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span> : e.type === 'receipt' && !e.reversed ? <span className="note-i">Payment received</span> : '',
               ['receipt', 'charge', 'opening'].includes(e.type) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
             ],
           })),
         ]} />
+      <Note>Status of each rent charge: <b>Confirmed</b> paid in full · <b>Unconfirmed</b> nothing received yet, or a payment didn't go through · <b>Partial payment</b> some of it paid · <b>Overdue</b> not fully paid {OVERDUE_DAYS} days after the due date · <b>Reconcile</b> the tenant disputes it or says they paid, so check your bank · <b>Payment plan</b> being repaid under an agreed plan. Payments count against the oldest rent first.</Note>
       <Note>One charge per rental period, created from the agreement. Corrections are added as linked entries and the original stays visible. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
