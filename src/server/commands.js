@@ -5,7 +5,7 @@ import {
   EVID, EVID_KEYS, HOLD_TYPES, holdLabel, LIMIT, INVITE_HOURS,
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
-  canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, invLabel, currentInventory, homeAddress, multiUnit,
+  canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
@@ -550,6 +550,20 @@ export function bookInventory(t, body, ctx) {
   return { id: inv.id };
 }
 
+// Book an inventory with a clerk from RentWatch's panel and pay for it in one step. The price is set here,
+// never by the browser. The payment is simulated in this build (the route only allows it in demo mode).
+const PANEL_CLERK = { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '' };
+export function orderInventory(t, body, ctx) {
+  const type = oneOf(body.type, INV_TYPES.map(x => x[0]), 'Choose check-in, mid-tenancy check or check-out.');
+  const method = oneOf(body.method, INV_PAY.map(x => x[0]), 'Choose how to pay.');
+  const amount = INV_PRICES[type];
+  const { id } = bookInventory(t, { ...body, type, conductor: 'clerk', clerkName: PANEL_CLERK.name, clerkCompany: PANEL_CLERK.company }, ctx);
+  const inv = findInv(t, id);
+  inv.order = { amount, method, status: 'paid', ref: 'INV-' + id.slice(0, 8).toUpperCase(), paidAt: now(), by: ctx.actor, simulated: true };
+  ctx.audit(`Paid ${gbp(amount)} for the ${invLabel(type).toLowerCase()} (${INV_PAY.find(m => m[0] === method)[1].toLowerCase()}, reference ${inv.order.ref}).`);
+  return { id, amount, ref: inv.order.ref, clerk: PANEL_CLERK.name };
+}
+
 export function rescheduleInventory(t, body, ctx) {
   const i = findInv(t, body.invId);
   if (i.status !== 'booked') throw conflict('Only a booked inventory can be moved.');
@@ -568,6 +582,12 @@ export function cancelInventory(t, body, ctx) {
   if (i.status !== 'booked') throw conflict('Only a booked inventory can be cancelled.');
   i.status = 'cancelled'; i.cancelled = { t: now(), reason: str(body.reason, 300) };
   ctx.audit(`${invLabel(i.type)} on ${whenText(i)} cancelled${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}.`, 'shared');
+  // A paid booking cancelled before the day is refunded in full; on the day, the clerk's fee is kept.
+  if (i.order?.status === 'paid') {
+    const refund = i.date > T0();
+    i.order.status = refund ? 'refunded' : 'kept'; i.order.closedAt = now();
+    ctx.audit(refund ? `${gbp(i.order.amount)} refunded for the cancelled ${invLabel(i.type).toLowerCase()}.` : `The ${gbp(i.order.amount)} fee is kept because the booking was cancelled on the day.`);
+  }
 }
 
 export function completeInventory(t, body, ctx) {

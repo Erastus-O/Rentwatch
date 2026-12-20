@@ -561,6 +561,14 @@ const str2 = v => String(v ?? '').trim();
    A check-in inventory records the home's condition when the tenant moves in; the check-out compares
    against it when they leave. Together they are the main evidence in a deposit dispute. */
 export const INV_TYPES = [['checkin', 'Check-in inventory'], ['midterm', 'Mid-tenancy check'], ['checkout', 'Check-out inventory']];
+// What RentWatch charges the landlord for an inventory carried out by a clerk from its panel (fictional prices).
+export const INV_PRICES = { checkin: 12000, midterm: 7500, checkout: 11000 };
+export const INV_DESC = {
+  checkin: 'Records the condition, contents and meter readings on the day the tenant moves in.',
+  midterm: 'A routine look at the condition of the home while the tenant lives there.',
+  checkout: 'Compares the home with the check-in when the tenant leaves, for any deposit deductions.',
+};
+export const INV_PAY = [['card', 'Debit or credit card'], ['bank', 'Pay by bank']];
 // A mid-tenancy check is a routine look at the home's condition during the tenancy. The tenant must get at
 // least 24 hours' written notice, so it can't be booked for today.
 export const invLabel = k => (INV_TYPES.find(x => x[0] === k) || [k, k])[1];

@@ -78,7 +78,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
-    inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
+    inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
   /* ---------- access ---------- */
@@ -367,6 +367,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
 
   // Inventories
   route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));
+  route('POST', '/api/tenancies/:id/inventories/order', args => {
+    if (!demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
+    return tcmd(C.orderInventory)(args);
+  });
   route('PUT', '/api/tenancies/:id/inventories/:iid', ({ user, params, body }) => tcmd(C.rescheduleInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/inventories/:iid/cancel', ({ user, params, body }) => tcmd(C.cancelInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/inventories/:iid/complete', ({ user, params, body }) => tcmd(C.completeInventory)({ user, params, body: { ...body, invId: params.iid } }));
