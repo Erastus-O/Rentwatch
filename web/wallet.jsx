@@ -5,15 +5,18 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { Chip } from '@nokgridcore/ui/chip';
 import { SearchInput } from '@nokgridcore/ui/search-input';
-import { gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS } from '../src/shared/domain.js';
+import { gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS, DISPUTE_FEE } from '../src/shared/domain.js';
 import { api, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
-const STATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], failed: ['Failed', 't-red'] };
+const STATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], failed: ['Failed', 't-red'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'] };
 const WD = { on_its_way: ['On its way', 't-info'], paid: ['Paid in', 't-ok'], failed: ['Failed', 't-red'] };
-const FILTERS = [['all', 'All'], ['available', 'Available'], ['pending', 'Clearing'], ['failed', 'Failed']];
+const FILTERS = [['all', 'All'], ['available', 'Available'], ['pending', 'Clearing'], ['disputed', 'Disputed'], ['failed', 'Failed']];
+const statusNote = p => p.state === 'pending' ? `Available ${fD(p.availableOn)}` : p.state === 'failed' ? p.failure || 'Nothing was taken'
+  : p.state === 'disputed' ? "Taken back while the tenant's bank decides" : p.state === 'reversed' ? `Returned to the tenant · ${gbp(p.dispute.fee)} fee`
+  : p.dispute?.status === 'won' ? 'Dispute won' : `Since ${fD(p.availableOn)}`;
 
 export function Payments() {
   const ctx = useApp();
@@ -29,6 +32,13 @@ export function Payments() {
   const q = (ui.wq || '').trim().toLowerCase();
   const list = w.payments.filter(p => (f === 'all' || p.state === f) && (!q || [p.address, p.tenant, payLabel(p.method)].join(' ').toLowerCase().includes(q)));
   const open = p => go('tenancy', { tid: p.tenancyId, tab: 'account', preview: false, step: null });
+
+  // Demo only: stand-ins for the tenant's bank disputing a card payment, and its decision.
+  const sim = (p, status, msg) => api('POST', `/api/payments/${p.id}/demo-dispute`, { status }).then(() => Promise.all([load(), ctx.refresh()])).then(() => toast(msg)).catch(e => toast(e.message));
+  const demoActions = p => p.method !== 'card' || p.state === 'failed' ? <span className="note-i">—</span>
+    : p.state === 'disputed' ? <Row className="tight"><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'won', 'Dispute won: the payment is back.')}>Bank: landlord wins</Btn><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'lost', 'Dispute lost: the payment stays off the rent account.')}>Bank: tenant wins</Btn></Row>
+    : p.dispute ? <span className="note-i">Decided</span>
+    : <Btn kind="tertiary" size="xs" onClick={() => sim(p, 'opened', 'Dispute opened: the payment was taken back and reminders are paused.')}>Simulate a dispute</Btn>;
 
   const withdraw = () => openDialog({
     title: 'Withdraw to your bank', ok: 'Withdraw', k: 'wd',
@@ -57,7 +67,9 @@ export function Payments() {
         [gbp(w.pending), 'Clearing'],
         [gbp(w.receivedThisMonth), 'Received this month'],
         [gbp(w.withdrawn), 'Withdrawn to date'],
+        w.disputed ? [gbp(w.disputed), 'Under dispute', true] : null,
       ]} />
+      {w.owed > 0 && <Gate tone="block" title={`You owe ${gbp(w.owed)} back`}>Disputed money had already been withdrawn. It will be taken from your next payments before anything is available to withdraw.</Gate>}
       {w.payout
         ? <Note className="note wallet-to">Withdrawals go to <b>{w.payout.holder} ••••{w.payout.last4}</b>. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>
         : <Gate tone="wait" title="No bank account connected">Connect one in Settings, Rent payments, to let tenants pay in RentWatch and to withdraw. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Open Settings</Btn></Gate>}
@@ -78,20 +90,22 @@ export function Payments() {
         </div>
         <Panel>
           <DataTable label="Payments received" empty={w.payments.length ? 'No payments match.' : 'No rent has been paid in RentWatch yet.'}
-            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Fee', num: true, grow: 0.6 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.3 }]}
+            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Fee', num: true, grow: 0.6 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.4 }, ...(ctx.demo ? [{ label: 'Demo', grow: 1.1 }] : [])]}
             rows={list.map(p => ({
               key: p.id, onOpen: () => open(p), label: `${gbp(p.amount)} from ${p.tenant}, ${fD(p.paidOn)}. Open the rent account.`,
               cells: [
                 fD(p.paidOn),
                 <span className="cell2"><button type="button" className="an-link" onClick={() => open(p)}>{short(p.address)}</button><small>{p.tenant}</small></span>,
                 payLabel(p.method),
-                gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', <b>{p.state === 'failed' ? '—' : gbp(p.net)}</b>,
-                <span className="an-stack"><Tag c={STATE[p.state][1]}>{STATE[p.state][0]}</Tag><span className="note-i">{p.state === 'pending' ? `Available ${fD(p.availableOn)}` : p.state === 'failed' ? p.failure || 'Nothing was taken' : `Since ${fD(p.availableOn)}`}</span></span>,
+                gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', <b className={p.state === 'disputed' || p.state === 'reversed' ? 'struck' : ''}>{p.state === 'failed' ? '—' : gbp(p.net)}</b>,
+                <span className="an-stack"><Tag c={STATE[p.state][1]}>{STATE[p.state][0]}</Tag><span className="note-i">{statusNote(p)}</span></span>,
+                ...(ctx.demo ? [demoActions(p)] : []),
               ],
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
         <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. Provider fees are charged to you, never the tenant: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
+        <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account and reminders pause. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>
           <DataTable label="Withdrawals" empty="No withdrawals yet."

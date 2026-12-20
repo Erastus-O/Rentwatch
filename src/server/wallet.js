@@ -22,19 +22,25 @@ export function makeWallet(db, repo, { demo, settings, outbox }) {
     const payments = db.all(`SELECT * FROM payments WHERE org_id = ? AND status IN ('succeeded','failed') ORDER BY created_at DESC`, orgId).map(p => {
       const fee = p.status === 'succeeded' ? payFee(p.method, p.amount) : 0;
       const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
-      const state = p.status === 'failed' ? 'failed' : availableOn <= today ? 'available' : 'pending';
-      return { id: p.id, tenancyId: p.tenancy_id, ...tenancy(p.tenancy_id), amount: p.amount, method: p.method, fee, net: p.amount - fee, paidOn, availableOn, state, failure: p.failure || '', t: p.created_at };
+      // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.
+      const d = db.get('SELECT status, fee, reason, opened_at, closed_at FROM payment_disputes WHERE payment_id = ?', p.id);
+      const dispute = d ? { status: d.status, fee: d.fee, reason: d.reason || '', opened: d.opened_at, closed: d.closed_at } : null;
+      const state = p.status === 'failed' ? 'failed' : d?.status === 'open' ? 'disputed' : d?.status === 'lost' ? 'reversed' : availableOn <= today ? 'available' : 'pending';
+      return { id: p.id, tenancyId: p.tenancy_id, ...tenancy(p.tenancy_id), amount: p.amount, method: p.method, fee, net: p.amount - fee, paidOn, availableOn, state, dispute, failure: p.failure || '', t: p.created_at };
     });
     const withdrawals = db.all('SELECT * FROM withdrawals WHERE org_id = ? ORDER BY created_at DESC', orgId).map(w => ({
       id: w.id, amount: w.amount, status: w.status === 'failed' ? 'failed' : w.arrives <= today ? 'paid' : 'on_its_way', bank: w.bank, arrives: w.arrives, by: w.by_name, t: w.created_at,
     }));
     const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
     const cleared = sum(payments.filter(p => p.state === 'available'), p => p.net);
+    const disputeFees = sum(payments.filter(p => p.dispute), p => p.dispute.fee);
     const out = sum(withdrawals.filter(w => w.status !== 'failed'), w => w.amount);
+    const balance = cleared - disputeFees - out; // below zero when disputed money had already been withdrawn
     const month = today.slice(0, 7);
     const payout = settings.get(orgId).payments.payout;
     return {
-      available: Math.max(0, cleared - out), pending: sum(payments.filter(p => p.state === 'pending'), p => p.net),
+      available: Math.max(0, balance), owed: Math.max(0, -balance), pending: sum(payments.filter(p => p.state === 'pending'), p => p.net),
+      disputed: sum(payments.filter(p => p.state === 'disputed'), p => p.amount), disputeFees,
       receivedThisMonth: sum(payments.filter(p => p.state !== 'failed' && p.paidOn.startsWith(month)), p => p.amount),
       feesThisMonth: sum(payments.filter(p => p.state !== 'failed' && p.paidOn.startsWith(month)), p => p.fee),
       withdrawn: out, payout: payout ? { holder: payout.holder, last4: payout.last4 } : null,

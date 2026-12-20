@@ -1,6 +1,6 @@
 // The recovery journey on a tenancy: where things are after a shortfall, and the one next step.
 // Shortfall flagged -> tenant responds -> check and reconcile -> payment plan -> further action -> court.
-import { JOURNEY, journey, gbp, fD, fT, bal, holdLabel, T0, addDays, NOTICE, DISPUTE_HOLDS } from '../src/shared/domain.js';
+import { JOURNEY, journey, gbp, fD, fT, bal, oldest, holdLabel, T0, addDays, NOTICE, DISPUTE_HOLDS } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Gate, Tag } from './ui.jsx';
@@ -66,6 +66,10 @@ export function RecoveryJourney({ t }) {
   const sent = (t.notices || []).slice(-1)[0];
   const tab = k => setUI({ tab: k });
   const steps = {
+    flagged: <>
+      <p>{gbp(bal(t))} is owed for rent due {fD(oldest(t))}.</p>
+      <Note>If it isn't paid by the end of the due date, RentWatch flags it and tells {t.tenant.name} straight away, with ways to pay or say they've paid. Nothing to do yet.</Note>
+    </>,
     tenant: <>
       <p>{gbp(bal(t))} is short. {firstNotice ? <>{t.tenant.name} was told on {fT(firstNotice.t)} and can pay, say they've paid or dispute it.</> : <>{t.tenant.name} has not been told because contact is restricted.</>}</p>
       <Note>If you hear nothing, check your bank account. When you're sure it hasn't arrived, tell the tenant and offer a plan.</Note>

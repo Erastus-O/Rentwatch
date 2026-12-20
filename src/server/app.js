@@ -336,6 +336,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('GET', '/api/wallet', ({ user }) => wallet.get(user));
   route('POST', '/api/wallet/withdrawals', ({ user, body, idem }) => ({ ok: true, withdrawal: wallet.withdraw(user, body, idem) }), { idempotent: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
+  route('POST', '/api/payments/:id/demo-dispute', ({ user, params, body }) => ({ ok: true, ...payments.demoDispute(user, params.id, ['opened', 'won', 'lost'].includes(body.status) ? body.status : 'opened') }));
   route('POST', '/api/payments/:id/demo-complete', ({ user, params, body }) => ({ ok: true, ...payments.demoComplete(user, params.id, body.outcome) }));
   route('POST', '/api/payments/webhook', ({ rawBody, req }) => ({ ok: true, ...payments.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });
 

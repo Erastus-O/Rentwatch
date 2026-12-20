@@ -19,10 +19,11 @@ export const HOLDS = [
   ['unsafe', 'Unsafe or restricted contact'],
   ['protect', 'Debt protection (for example Breathing Space)'],
   ['court', 'Ongoing court matter needs urgent review'],
+  ['chargeback', 'Card payment disputed with the bank'],
   ['other', 'Other reason'],
 ];
 export const HOLD_TYPES = HOLDS.map(h => h[0]);
-export const holdLabel = type => (HOLDS.find(h => h[0] === type) || HOLDS[5])[1];
+export const holdLabel = type => (HOLDS.find(h => h[0] === type) || HOLDS.find(h => h[0] === 'other'))[1];
 export const RECS = {
   none: 'Up to date', unmatched: 'Shortfall flagged', confirmed: 'Shortfall confirmed', contacted: 'Tenant contacted',
   negotiating: 'Negotiating a plan', agreed: 'Plan agreed', cleared: 'Cleared', review: 'Needs review',
@@ -238,6 +239,7 @@ export function journey(t, today = T0()) {
   const g = g8(t);
   let stage;
   if (disp) stage = 'check';
+  else if (t.rec.state === 'none' || t.rec.state === 'cleared') stage = 'flagged'; // owed, but not past the due cut-off yet
   else if (t.rec.state === 'unmatched') stage = 'tenant';
   else if (g.ok && !onTrack) stage = 'court';
   else if ((t.rec.reminders || []).length || t.rec.state === 'review' || (p?.status === 'accepted' && !onTrack)) stage = 'further';
@@ -692,6 +694,7 @@ export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 
 export const CLEAR_DAYS = { bank: 1, card: 3 };
 export const payFee = (method, amount) => { const f = PAY_FEES[method] || PAY_FEES.card; return Math.round(amount * f.pct / 100) + f.fixed; };
 export const MIN_WITHDRAWAL = 100; // £1
+export const DISPUTE_FEE = 1500; // charged by the card scheme when a dispute is lost (fictional, £15)
 // Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.
 export const maxPayment = t => Math.max(0, bal(t)) + t.rent;
 

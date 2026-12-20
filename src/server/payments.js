@@ -2,9 +2,10 @@
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
 // money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, activeHolds, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS } from '../shared/domain.js';
+import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, activeHolds, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
+import { noticeTenant } from './commands.js';
 
 const STALE_MS = 30 * 60e3; // an unfinished checkout older than this is treated as abandoned
 
@@ -84,13 +85,76 @@ export function makePayments(db, repo, { demo, secret, outbox, settings }) {
   function webhook(raw, header) {
     if (!verify(raw, header)) throw new HttpError(400, 'Invalid signature.');
     let ev; try { ev = JSON.parse(raw); } catch { throw bad('Invalid payload.'); }
-    if (!ev.id || !ev.payment || !['succeeded', 'failed'].includes(ev.outcome)) throw bad('Invalid event.');
+    const isDispute = ev.type === 'dispute';
+    if (!ev.id || !ev.payment || (isDispute ? !['opened', 'won', 'lost'].includes(ev.status) : !['succeeded', 'failed'].includes(ev.outcome))) throw bad('Invalid event.');
     return db.tx(() => {
       if (db.get('SELECT id FROM payment_events WHERE id = ?', ev.id)) return { duplicate: true };
-      const r = settle(ev.payment, ev.outcome, { failure: ev.failure });
+      const r = isDispute ? dispute(ev.payment, ev.status, ev.reason) : settle(ev.payment, ev.outcome, { failure: ev.failure });
       db.run('INSERT INTO payment_events (id, payment_id, received_at, outcome) VALUES (?,?,?,?)', ev.id, ev.payment, now(), r.status || 'duplicate');
       return r;
     });
+  }
+
+  // A chargeback: the tenant's bank disputes a card payment. Opened: the provider takes the money back, so the
+  // receipt is reversed and a hold pauses reminders while the bank decides. Won: the money returns and the
+  // payment counts again. Lost: it stays off the account, the scheme's fee is charged, and recovery resumes.
+  function dispute(id, status, reason = '') {
+    const p = db.get('SELECT * FROM payments WHERE id = ?', id);
+    if (!p) throw notFound();
+    if (p.status !== 'succeeded' || p.method !== 'card') throw conflict('Only a completed card payment can be disputed.');
+    const d = db.get('SELECT * FROM payment_disputes WHERE payment_id = ?', id);
+    const say = (t, text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
+    if (status === 'opened') {
+      if (d) return { duplicate: true, status: d.status };
+      const did = 'dsp_' + uid(); let holdId = null, revId = null;
+      repo.mutate(p.tenancy_id, t => {
+        const h = { id: uid(), type: 'chargeback', reason: `Card payment of ${gbp(p.amount)} disputed through the tenant's bank${reason ? ': ' + reason : ''}. Reminders pause until the bank decides.`, opened: now(), by: 'RentWatch', cleared: null };
+        t.holds.push(h); holdId = h.id;
+        outbox?.cancelQueued(t, 'Card payment disputed');
+        const e = p.entry_id && t.entries.find(x => x.id === p.entry_id);
+        if (e && !t.entries.some(x => x.rev === e.id)) {
+          const r = repo.addEntry(t, { type: 'reversal', p: -e.p, d: T0(), rev: e.id, src: 'Card payment disputed', ref: t.ref, note: 'The tenant\'s bank disputed this card payment and the money was taken back while it is decided.', sourceEvent: 'dispute:' + id }, 'RentWatch');
+          if (r) { revId = r.id; t.rev++; }
+        }
+        say(t, `The ${gbp(p.amount)} card payment of ${fD(new Date(p.updated_at).toISOString().slice(0, 10))} was disputed through the tenant's bank. It has been taken off the account while the bank decides.`);
+        noticeTenant(t, { outbox, audit: (text, vis) => say(t, text, vis) }, 'dispute', { title: 'Your card payment is being disputed', body: `Your bank has told us you disputed your ${gbp(p.amount)} rent payment, so it has been taken off your account while your bank decides. If this was a mistake, contact your bank. Rent reminders are paused until it is settled.` }, 'dispute:' + id, { force: true });
+        repo.sync(t);
+      });
+      db.run('INSERT INTO payment_disputes (id, payment_id, org_id, tenancy_id, amount, reason, status, fee, hold_id, reversal_id, opened_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        did, id, p.org_id, p.tenancy_id, p.amount, String(reason).slice(0, 200), 'open', 0, holdId, revId, now());
+      notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: `A card payment of ${gbp(p.amount)} has been disputed`, body: 'The tenant\'s bank disputed a rent payment. The money has been taken back while the bank decides, and the payment is off the rent account for now. You may be asked for evidence such as the tenancy agreement and rent statement.', dedupe: 'dispute:' + id });
+      return { status: 'open' };
+    }
+    if (!d) throw conflict('There is no open dispute for this payment.');
+    if (d.status !== 'open') return { duplicate: true, status: d.status };
+    const won = status === 'won';
+    repo.mutate(p.tenancy_id, t => {
+      const h = t.holds.find(x => x.id === d.hold_id && !x.cleared);
+      if (h) h.cleared = { reason: won ? 'The bank decided the dispute for the landlord' : 'The bank decided the dispute for the tenant', ev: 'Payment provider event', by: 'RentWatch', t: now(), actorId: null };
+      if (won) {
+        const e = repo.addEntry(t, { type: 'receipt', p: -p.amount, d: T0(), ref: t.ref, src: 'Card payment restored after dispute', sourceEvent: 'dispute-won:' + id }, 'RentWatch');
+        if (e) t.rev++;
+        say(t, `The bank decided the dispute: the ${gbp(p.amount)} card payment stands and is back on the account.`);
+        noticeTenant(t, { outbox, audit: (text, vis) => say(t, text, vis) }, 'dispute', { title: 'Your bank has decided the dispute', body: `Your ${gbp(p.amount)} payment stands and is back on your account.` }, `dispute:${id}:won`, { force: true });
+      } else {
+        say(t, `The bank decided the dispute for the tenant: the ${gbp(p.amount)} card payment stays off the account and is owed as rent.`);
+        noticeTenant(t, { outbox, audit: (text, vis) => say(t, text, vis) }, 'dispute', { title: 'Your bank has decided the dispute', body: `The ${gbp(p.amount)} was returned to you, so it is shown on your account as rent still to pay. You can pay now, or suggest a repayment plan if that's hard.` }, `dispute:${id}:lost`, { force: true });
+      }
+      repo.sync(t);
+    });
+    db.run('UPDATE payment_disputes SET status = ?, fee = ?, closed_at = ? WHERE id = ?', won ? 'won' : 'lost', won ? 0 : DISPUTE_FEE, now(), d.id);
+    notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: won ? `Dispute won: ${gbp(p.amount)} returned` : `Dispute lost: ${gbp(p.amount)} is owed as rent`, body: won ? 'The payment is back in your wallet and on the rent account.' : `The payment stays off the rent account and a ${gbp(DISPUTE_FEE)} dispute fee was charged. The recovery journey on the tenancy shows the next step.`, dedupe: `dispute:${id}:${status}` });
+    return { status: won ? 'won' : 'lost' };
+  }
+
+  // Demo only: the landlord can simulate the tenant's bank disputing a card payment, and the bank's decision.
+  // It goes through the same signed provider event as a real dispute would.
+  function demoDispute(user, id, status) {
+    if (!demo) throw notFound();
+    const p = db.get('SELECT org_id FROM payments WHERE id = ?', id);
+    if (!p || user.role !== 'owner' || p.org_id !== user.org_id) throw notFound();
+    const raw = JSON.stringify({ id: 'evt_' + uid(), type: 'dispute', payment: id, status, reason: status === 'opened' ? 'Tenant told their bank they did not recognise the payment (simulated).' : '' });
+    return webhook(raw, sign(raw));
   }
 
   // Demo only: stands in for the provider's checkout page and its confirmation.
@@ -121,5 +185,5 @@ export function makePayments(db, repo, { demo, secret, outbox, settings }) {
     return n;
   }
 
-  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, sendReminders };
+  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, sendReminders };
 }
