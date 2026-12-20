@@ -5,6 +5,14 @@ import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Gate, Tag } from './ui.jsx';
 
+// Clearing a safety or debt-protection hold needs an authorised reviewer, a reason and evidence.
+export const clearHoldDialog = (ctx, t, x) => ctx.openDialog({
+  title: 'Clear this hold', ok: 'Clear hold', k: x.id,
+  intro: <p>{holdLabel(x.type)}: {x.reason}</p>,
+  fields: [{ name: 'reason', label: 'Reason for clearing', required: true }, { name: 'evidence', label: 'Evidence reference', required: true }, { name: 'reviewer', label: 'Authorised reviewer', value: ctx.me?.name || '', required: true }],
+  submit: v => ctx.run(() => api('POST', tPath(t, `/holds/${x.id}/clear`), v), 'Hold cleared'),
+});
+
 const planFields = t => [
   { name: 'offer', label: 'Offer a repayment plan', type: 'checkbox', value: true },
   { name: 'extra', label: 'Extra each month towards the arrears (£)', type: 'number', value: String(Math.max(25, Math.round(bal(t) / 100 / 6 / 5) * 5)), help: 'Suggested: enough to clear the arrears in about 6 months.', when: v => v.offer, attrs: { min: 1, step: '1' } },
@@ -110,7 +118,10 @@ export function RecoveryJourney({ t }) {
       <ol className="jsteps" aria-label="Recovery steps">
         {JOURNEY.map(([k, l], n) => <li key={k} className={n < j.index ? 'done' : n === j.index ? 'now' : ''} aria-current={n === j.index ? 'step' : undefined}><span>{n + 1}</span>{l}</li>)}
       </ol>
-      {j.paused && <Gate tone="block" title={`Paused: ${holdLabel(j.paused.type).toLowerCase()}`}>Nothing goes to the tenant and no legal step can be taken until an authorised reviewer clears this hold below.</Gate>}
+      {j.paused && <Gate tone="block" title={`Paused: ${holdLabel(j.paused.type).toLowerCase()}`}>
+        Nothing goes to the tenant and no legal step can be taken until an authorised reviewer clears this hold.
+        <Row><Btn size="md" onClick={() => clearHoldDialog(ctx, t, j.paused)}>Review and clear</Btn></Row>
+      </Gate>}
       <div className="jbody">{steps[j.stage]}</div>
       {sent && <Note className="note jlast">Last message to the tenant: “{sent.title}”, {fT(sent.t)}.</Note>}
     </section>

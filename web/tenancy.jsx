@@ -272,42 +272,9 @@ function Account({ t }) {
 
 /* ---------- recovery ---------- */
 function Recovery({ t }) {
-  const ctx = useApp();
-  const { act, run, openDialog, me, toast } = ctx;
-  const b = bal(t), holds = activeHolds(t), block = sendBlocks(t), sent = t.rec.msgs.some(m => m.status === 'sent' || m.status === 'queued');
-  const openHold = () => openDialog({
-    title: 'Open a hold', ok: 'Open hold',
-    fields: [{ name: 'type', label: 'Reason', type: 'select', options: HOLDS, value: 'dispute' }, { name: 'reason', label: 'Details', type: 'textarea', required: true }],
-    submit: v => run(() => api('POST', tPath(t, '/holds'), v), 'Hold opened. Queued contact cancelled.'),
-  });
-  const clearHold = x => openDialog({
-    title: 'Clear this hold', ok: 'Clear hold', k: x.id,
-    intro: <p>{holdLabel(x.type)}: {x.reason}</p>,
-    fields: [{ name: 'reason', label: 'Reason for clearing', required: true }, { name: 'evidence', label: 'Evidence reference', required: true }, { name: 'reviewer', label: 'Authorised reviewer', value: me.name, required: true }],
-    submit: v => run(() => api('POST', tPath(t, `/holds/${x.id}/clear`), v), 'Hold cleared'),
-  });
-  const allowRepeat = () => openDialog({
-    title: 'Allow one more message',
-    fields: [{ name: 'reason', label: 'Why another message is appropriate', required: true }],
-    submit: v => run(() => api('POST', tPath(t, '/messages/allow-repeat'), v)),
-  });
-  const status = s => act(() => api('POST', tPath(t, '/messages/status'), { status: s }));
   return (
     <>
       <RecoveryJourney t={t} />
-      <Panel collapsible title="Holds" intro="A dispute, a reported payment, unsafe contact or debt protection opens a hold. It cancels anything queued and pauses legal steps. Only an authorised review with a reason and evidence clears it. It never restarts on a timer.">
-        <Log empty="No holds." items={t.holds.slice().reverse().map(x => (
-          <li key={x.id}><b>{holdLabel(x.type)}</b> · opened {fT(x.opened)} by {x.by}<br />{x.reason}
-            {x.cleared ? <><br /><span className="ok">Cleared {fT(x.cleared.t)} by {x.cleared.by}: {x.cleared.reason} (evidence: {x.cleared.ev})</span></>
-              : DISPUTE_HOLDS.includes(x.type) ? <> <Btn kind="link" onClick={() => resolveDialog(ctx, t, x)}>Review</Btn></> : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
-          </li>
-        ))} />
-        <Row><Btn icon="Pause" iconPosition="left" onClick={openHold}>Open a hold</Btn></Row>
-      </Panel>
-      <Panel collapsible title="Messages to the tenant" intro="Everything RentWatch has sent to the tenant about their account, newest first. The tenant sees the same messages in their notifications.">
-        <Log empty="Nothing sent yet." items={(t.notices || []).slice().reverse().map(n => <li key={n.id}><time>{fT(n.t)}</time><b>{n.title}</b>{!n.read && <> <Tag c="t-info">Not read yet</Tag></>}<br /><span className="note-i">{n.body}</span></li>)} />
-        {t.rec.msgs.length > 0 && <><h3>Earlier messages</h3><Log items={t.rec.msgs.map((m, i) => <li key={i}><time>{fT(m.t)}</time>Supportive message {m.status}</li>)} /></>}
-      </Panel>
       <div id="plan-panel" />
       <Panel collapsible title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
         <PlanPanel t={t} side="owner" />
