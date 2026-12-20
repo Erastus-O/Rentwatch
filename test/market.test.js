@@ -146,3 +146,28 @@ test('mid-tenancy checks: active tenancies only, 24 hours notice, one booking at
   assert.equal((await o.post(`${I(ch)}/${inv.id}/complete`, { completed: T0(), reportRef: 'MID-1', summary: 'Clean and tidy; small leak under the kitchen sink.', differences: 'Leak under sink: plumber booked.' })).status, 200);
   assert.equal((await book(ch, addDays(T0(), 90))).status, 200, 'another one can be booked after the last is done');
 });
+
+test('paid inventory bookings: the server sets the price, refunds before the day, keeps the fee on the day, and tenants never see it', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const { addDays, T0, INV_PRICES } = await import('../src/shared/domain.js');
+  const fl = await tenancyByAddress(o, 'Flat 2, 88'), hg = (await t.get('/api/state')).data.tenancy;
+  const O = x => `/api/tenancies/${x.id}/inventories/order`;
+  assert.equal((await o.post(O(fl), { type: 'midterm', date: addDays(T0(), 2), time: '10:00', method: 'cash', amount: 1 })).status, 400, 'only card or bank');
+  const r = await o.post(O(fl), { type: 'midterm', date: addDays(T0(), 2), time: '10:00', method: 'card', amount: 1 });
+  assert.equal(r.status, 200); assert.equal(r.data.result.amount, INV_PRICES.midterm, 'the browser cannot set the price');
+  let inv = (await tenancyByAddress(o, 'Flat 2, 88')).inventories.find(i => i.id === r.data.result.id);
+  assert.equal(inv.order.status, 'paid'); assert.equal(inv.conductor, 'clerk');
+  assert.equal((await o.post(`/api/tenancies/${fl.id}/inventories/${inv.id}/cancel`, {})).status, 200);
+  inv = (await tenancyByAddress(o, 'Flat 2, 88')).inventories.find(i => i.id === inv.id);
+  assert.equal(inv.order.status, 'refunded', 'cancelled before the day: refunded');
+  // Booked for today (a check-out can be), then cancelled on the day: the fee is kept.
+  const r2 = await o.post(O(fl), { type: 'checkout', date: T0(), time: '16:00', method: 'bank' });
+  assert.equal(r2.status, 200);
+  await o.post(`/api/tenancies/${fl.id}/inventories/${r2.data.result.id}/cancel`, {});
+  assert.equal((await tenancyByAddress(o, 'Flat 2, 88')).inventories.find(i => i.id === r2.data.result.id).order.status, 'kept');
+  assert.equal((await t.post(O(hg), { type: 'midterm', date: addDays(T0(), 2), time: '10:00', method: 'card' })).status, 404, 'tenants cannot order');
+  const r3 = await o.post(O(hg), { type: 'midterm', date: addDays(T0(), 3), time: '10:00', method: 'card' });
+  assert.equal(r3.status, 200);
+  const seen = (await t.get('/api/state')).data.tenancy.inventories.find(i => i.id === r3.data.result.id);
+  assert.ok(seen && seen.order === undefined, 'the tenant sees the visit but not what the landlord paid');
+});

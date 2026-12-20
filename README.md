@@ -63,7 +63,7 @@ The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcor
 web/               React client built on the NokGridCore design system (@nokgridcore/ui)
   App.jsx          shell, dialogs, toasts, polling
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
-  inventory.jsx    landlord inventories: book check-in and check-out, record reports
+  inventory.jsx    landlord inventories: step-by-step booking with payment, filterable table, record reports
   documents.jsx    upload, replace and download check-in and check-out reports
   insurance.jsx    tenancy Insurance tab: policies, insurer deadlines, claim record, insurer payments
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting

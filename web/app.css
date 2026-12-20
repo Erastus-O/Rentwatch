@@ -486,3 +486,18 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 /* Inventories: status and type filters above the table. */
 .inv-filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--nok-space-2) var(--nok-space-4); margin-bottom: var(--nok-space-2); }
 .inv-filters .chips { margin: 0; }
+
+/* Book an inventory: type cards, who-does-it options, payment. */
+.ib-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--nok-space-3); }
+.ib-type, .ib-opt { text-align: left; display: flex; flex-direction: column; gap: 6px; padding: var(--nok-space-4); border-radius: 16px; border: 1.5px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); cursor: pointer; font: inherit; color: inherit; }
+.ib-type:hover:not(:disabled), .ib-opt:hover { border-color: var(--rw-pink); }
+.ib-type.on, .ib-opt.on { border-color: var(--rw-pink); background: var(--rw-pink-tint); }
+.ib-type:disabled { opacity: .55; cursor: default; }
+.ib-type b, .ib-opt b { font-weight: 500; font-size: 16px; }
+.ib-type span, .ib-opt span { font-size: 14px; color: var(--nok-color-text-secondary); }
+.ib-type em { font-style: normal; font-weight: 500; color: var(--rw-pink-ink); margin-top: auto; }
+.ib-type small { color: var(--nok-color-text-tertiary); }
+.ib-type:focus-visible, .ib-opt:focus-visible { outline: 2px solid var(--rw-pink); outline-offset: 2px; }
+.ib-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--nok-space-3); margin-bottom: var(--nok-space-3); }
+.ib-pay { max-width: 560px; }
+.stepnames li { list-style: none; }
