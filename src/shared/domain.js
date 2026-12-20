@@ -480,34 +480,40 @@ export function unpaidCharges(t) {
   return out;
 }
 
-// The status of each rent charge, for the rent account table. Payments are applied to the oldest charge first.
-//   Confirmed: paid in full.  Reconcile: the tenant disputes it or says they paid, and the landlord is reviewing it.
-//   Payment plan: being repaid under an agreed plan.  Overdue: not fully paid more than 10 days after the due date.
-//   Partial payment: some of it paid.  Unconfirmed: nothing received yet, or a payment didn't go through.
-export const OVERDUE_DAYS = 10;
+// The status of each rent charge, for the rent account table. Payments (in RentWatch, or Universal Credit from
+// the DWP) are applied to the oldest charge first; `pays` is the tenancy's RentWatch payments, as the wallet sees them.
+//   Confirmed: paid in full and the money has settled.  Clearing: paid in full, but a payment is still clearing.
+//   Part-payment: some of it paid, the rest is short.  Declined: nothing received (a payment didn't go through,
+//   or none was made by the due date), so all of it is short.  A charge due today with no payment yet has no status.
 export const CHARGE_STATUS = {
-  confirmed: ['Confirmed', 't-ok'], reconcile: ['Reconcile', 't-info'], plan: ['Payment plan', 't-info'],
-  overdue: ['Overdue', 't-red'], partial: ['Partial payment', 't-warn'], unconfirmed: ['Unconfirmed', 't-mute'],
+  confirmed: ['Confirmed', 't-ok'], clearing: ['Clearing', 't-info'], partial: ['Part-payment', 't-warn'], declined: ['Declined', 't-red'],
 };
-export function chargeStatuses(t, today = T0()) {
-  const reversed = id => t.entries.some(x => x.rev === id);
-  const ch = t.entries.filter(e => e.p > 0 && e.type !== 'reversal' && !reversed(e.id)).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
-  let credit = ch.reduce((a, e) => a + e.p, 0) - bal(t);
-  const disputed = activeHolds(t).some(h => h.type === 'dispute' || h.type === 'reported');
-  const p = curPlan(t), onPlan = p?.status === 'accepted';
+export function chargeStatuses(t, pays = [], today = T0()) {
+  const revd = new Set(t.entries.filter(e => e.rev).map(e => e.rev)), byDate = (a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  const ch = t.entries.filter(e => e.p > 0 && e.type !== 'reversal' && !revd.has(e.id)).sort(byDate);
+  const cr = t.entries.filter(e => e.type === 'receipt' && !revd.has(e.id)).sort(byDate).map(e => ({ e, left: -e.p }));
+  const pay = Object.fromEntries(pays.filter(p => p.entryId).map(p => [p.entryId, p]));
+  const failed = pays.filter(p => p.state === 'failed');
   const out = {};
-  for (const c of ch) {
-    const paid = Math.max(0, Math.min(c.p, credit)); credit -= paid;
-    const due = c.p - paid, late = dayDiff(c.d, today) > OVERDUE_DAYS;
+  let i = 0;
+  ch.forEach((c, n) => {
+    const from = [];
+    let paid = 0;
+    while (paid < c.p && i < cr.length) {
+      const take = Math.min(c.p - paid, cr[i].left);
+      from.push({ entry: cr[i].e, amount: take, pay: pay[cr[i].e.id] || null });
+      paid += take; cr[i].left -= take;
+      if (cr[i].left <= 0) i++;
+    }
+    const due = c.p - paid, next = ch[n + 1]?.d;
+    const tries = failed.filter(p => p.paidOn >= c.d && (!next || p.paidOn < next));
     let key;
-    if (due <= 0) key = 'confirmed';
-    else if (disputed) key = 'reconcile';
-    else if (onPlan && c.d < p.first) key = 'plan';
-    else if (late) key = 'overdue';
+    if (due <= 0) key = from.some(f => f.pay?.state === 'pending') ? 'clearing' : 'confirmed';
     else if (paid > 0) key = 'partial';
-    else key = 'unconfirmed';
-    out[c.id] = { key, paid, due, detail: due > 0 && paid > 0 ? `${gbp(paid)} of ${gbp(c.p)} paid` : due > 0 ? `${gbp(due)} unpaid` : '' };
-  }
+    else if (c.d < today || tries.length) key = 'declined';
+    else key = null;
+    out[c.id] = { key, paid, due, from, failed: tries };
+  });
   return out;
 }
 

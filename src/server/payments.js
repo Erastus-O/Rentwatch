@@ -58,6 +58,8 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
         db.run(`UPDATE payments SET status = 'failed', failure = ?, updated_at = ? WHERE id = ?`, String(failure || 'The payment was declined.').slice(0, 200), now(), id);
         repo.audit({ orgId: p.org_id, tid: p.tenancy_id, actor: 'RentWatch', text: `An online payment of ${gbp(p.amount)} did not go through. Nothing was taken.`, vis: 'shared' });
         notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: 'A rent payment failed', body: `A payment of ${gbp(p.amount)} did not go through.`, dedupe: 'payfail:' + id });
+        // A declined payment counts as a shortfall at once if rent is due.
+        repo.mutate(p.tenancy_id, t => { repo.sync(t, { now: 'failed' }); });
         return { status: 'failed' };
       }
       let entryId = null, status = 'succeeded', note = '';
@@ -69,7 +71,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
         entryId = e.id; t.rev++;
         repo.audit({ orgId: t.orgId, tid: t.id, actor: t.tenant.name, text: `Paid ${gbp(p.amount)} in RentWatch by ${payLabel(p.method).toLowerCase()}. Balance now ${gbp(Math.max(0, bal(t)))}${bal(t) < 0 ? ` with ${gbp(-bal(t))} in credit` : ''}.`, vis: 'shared', rev: t.rev });
         if (t.legal?.reviewer) repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: 'Account changed during legal review. Reviewer alerted; earlier approvals lapse.', rev: t.rev });
-        repo.sync(t);
+        repo.sync(t, { now: 'short' }); // a part payment of rent due counts as a shortfall at once
         // Every payment gets a numbered receipt: in the tenant's notifications, by email, and as a PDF.
         const say = (text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
         receipts?.issue(t, { amount: p.amount, method: payLabel(p.method), paidOn: T0(), paymentId: id, entryId: e.id, toward },

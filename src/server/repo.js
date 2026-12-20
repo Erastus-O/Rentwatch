@@ -79,7 +79,8 @@ export function makeRepo(db) {
 
   // Posts any charge whose due date has arrived and moves the recovery state. Safe to run any number of times:
   // the unique (tenancy, period) index means a replayed due event creates no second charge.
-  function sync(t) {
+  // `now`: a payment just failed or fell short, so a shortfall on rent due today is flagged at once.
+  function sync(t, { now: soon = false } = {}) {
     if (t.status !== 'active') return false;
     let changed = false;
     for (const { period, d } of duePeriods(t)) {
@@ -87,9 +88,9 @@ export function makeRepo(db) {
       if (addEntry(t, { type: 'charge', p: t.rent, d, period, src: 'Scheduled from agreement', ref: 'Rent ' + monthLabel(d) }, 'RentWatch')) { t.rev++; changed = true; }
     }
     const b = bal(t), o = oldest(t);
-    if (b > 0 && (t.rec.state === 'none' || t.rec.state === 'cleared') && o && o < T0()) {
+    if (b > 0 && (t.rec.state === 'none' || t.rec.state === 'cleared') && o && (o < T0() || (soon && o <= T0()))) {
       t.rec.state = 'unmatched'; t.rec.allowRepeat = false; changed = true;
-      audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: `Shortfall of ${gbp(b)} flagged after the due cut-off. Owner alerted.`, rev: t.rev });
+      audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: `Shortfall of ${gbp(b)} flagged ${o < T0() ? 'after the due cut-off' : 'after a payment ' + (soon === 'failed' ? "didn't go through" : 'fell short')}. Owner alerted.`, rev: t.rev });
       hooks.onShortfall?.(t, b);
     }
     if (b <= 0 && !['none', 'cleared'].includes(t.rec.state)) {

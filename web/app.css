@@ -532,3 +532,5 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .notices .docold { margin-top: var(--nok-space-3); }
 .wallet-to { margin: 0 0 var(--nok-space-2); }
 .struck { text-decoration: line-through; color: var(--nok-color-text-tertiary); font-weight: 400; }
+.pay-block { margin-top: var(--nok-space-4); }
+.pay-block h4 { margin: 0 0 calc(-1 * var(--nok-space-2)); font-size: 14px; color: var(--nok-color-text-secondary); }
