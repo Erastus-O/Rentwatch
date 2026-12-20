@@ -483,3 +483,6 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .pmgr-acts button:hover:not(:disabled) { color: var(--rw-pink-ink); border-color: var(--rw-pink); }
 .pmgr-acts button:disabled { opacity: .35; cursor: default; }
 .file-btn.busy { opacity: .7; pointer-events: none; }
+/* Inventories: status and type filters above the table. */
+.inv-filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--nok-space-2) var(--nok-space-4); margin-bottom: var(--nok-space-2); }
+.inv-filters .chips { margin: 0; }

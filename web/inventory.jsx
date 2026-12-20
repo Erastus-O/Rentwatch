@@ -1,4 +1,5 @@
 // Inventories: book a check-in when a tenant moves in and a check-out when they leave, then record the report.
+import { Chip } from '@nokgridcore/ui/chip';
 import { T0, fD, fT, invLabel, currentInventory, inventoryNotes, INV_STATUS } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
@@ -96,15 +97,38 @@ function Report({ i, t }) {
   );
 }
 
+// Filters for the inventory table. Each item is [key, label, test].
+const today = () => T0();
+const invState = i => (i.status === 'booked' ? (i.date < today() ? 'overdue' : 'upcoming') : i.status);
+const FILTERS = [
+  ['all', 'All', () => true],
+  ['upcoming', 'Upcoming', i => invState(i) === 'upcoming'],
+  ['overdue', 'Overdue', i => invState(i) === 'overdue'],
+  ['awaiting', 'Tenant not responded', i => i.status === 'completed' && !i.tenantResponse],
+  ['completed', 'Completed', i => i.status === 'completed'],
+  ['cancelled', 'Cancelled', i => i.status === 'cancelled'],
+];
+const TYPES = [['all', 'All types'], ['checkin', 'Check-in'], ['checkout', 'Check-out']];
+const STATE_TAG = { upcoming: ['Upcoming', 't-info'], overdue: ['Overdue', 't-red'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
+
 export function Inventories() {
   const ctx = useApp();
-  const { S, go } = ctx;
+  const { S, go, ui, setUI } = ctx;
   const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
   const all = homes.flatMap(t => (t.inventories || []).map(i => ({ t, i })));
-  const upcoming = all.filter(x => x.i.status === 'booked').sort((a, b) => (a.i.date + a.i.time < b.i.date + b.i.time ? -1 : 1));
-  const done = all.filter(x => x.i.status === 'completed').sort((a, b) => (a.i.completed < b.i.completed ? 1 : -1));
-  const waiting = done.filter(x => !x.i.tenantResponse).length;
+  const upcoming = all.filter(x => invState(x.i) === 'upcoming');
+  const waiting = all.filter(x => x.i.status === 'completed' && !x.i.tenantResponse).length;
   const noCheckin = homes.filter(t => !currentInventory(t, 'checkin')).length;
+  const f = FILTERS.some(([k]) => k === ui.invf) ? ui.invf : 'all';
+  const ty = TYPES.some(([k]) => k === ui.invt) ? ui.invt : 'all';
+  const test = FILTERS.find(([k]) => k === f)[2];
+  const ofType = all.filter(x => ty === 'all' || x.i.type === ty);
+  const when = i => (i.status === 'completed' ? i.completed : i.date) || '';
+  const open = x => invState(x.i) === 'upcoming' || invState(x.i) === 'overdue';
+  const rows = ofType.filter(x => test(x.i)).sort((a, b) => (open(a) !== open(b) ? (open(a) ? -1 : 1)
+    : open(a) ? (a.i.date + a.i.time < b.i.date + b.i.time ? -1 : 1) : (when(a.i) < when(b.i) ? 1 : -1)));
+  const shown = all.find(x => x.i.id === ui.invOpen);
+  const home = t => <button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{short(t.address)}</button>;
 
   const cell = (t, type) => {
     const i = currentInventory(t, type);
@@ -124,26 +148,47 @@ export function Inventories() {
         [noCheckin, 'Homes without a check-in', noCheckin > 0],
       ]} />
 
-      <Panel title="Upcoming">
-        <DataTable label="Upcoming inventory bookings" empty="Nothing booked. Use the table below to book a check-in or check-out."
-          cols={[{ label: 'When', grow: 1.1 }, { label: 'Home', grow: 1.5 }, { label: 'Type', grow: 1.1 }, { label: 'Carried out by', grow: 1.3 }, { label: 'Tenant', grow: 1.4 }, { label: '', grow: 2 }]}
-          rows={upcoming.map(({ t, i }) => ({
-            key: i.id,
-            cells: [
-              <span className="cell2">{fD(i.date)}<small>{i.time}</small></span>,
-              <button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'account', preview: false, step: null })}>{short(t.address)}</button>,
-              invLabel(i.type),
-              i.conductor === 'clerk' ? <span className="cell2">{i.clerk?.name}<small>{[i.clerk?.company, i.clerk?.contact].filter(Boolean).join(' · ')}</small></span> : 'You',
-              <span className="an-stack">{attendanceTag(i)}{i.attendance?.answer === 'change' && <span className="note-i">“{i.attendance.note}”</span>}</span>,
-              <Row>
-                <Btn kind="primary" size="xs" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>
-                <Btn kind="secondary" size="xs" onClick={() => bookDialog(ctx, t, i.type, i)}>Move</Btn>
-                <Btn kind="tertiary" size="xs" onClick={() => cancelDialog(ctx, t, i)}>Cancel</Btn>
-              </Row>,
-            ],
-          }))} />
-        {upcoming.some(x => x.i.notes) && <Note>Private notes: {upcoming.filter(x => x.i.notes).map(x => `${short(x.t.address)}: ${x.i.notes}`).join(' · ')}</Note>}
+      <Panel title="All inventories">
+        <div className="inv-filters">
+          <div className="chips" role="group" aria-label="Filter by status">
+            {FILTERS.map(([k, l, fn]) => <Chip key={k} label={`${l} (${ofType.filter(x => fn(x.i)).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ invf: k })} />)}
+          </div>
+          <div className="chips" role="group" aria-label="Filter by type">
+            {TYPES.map(([k, l]) => <Chip key={k} label={l} appearance={ty === k ? 'selected' : 'outline'} aria-pressed={ty === k} onClick={() => setUI({ invt: k })} />)}
+          </div>
+        </div>
+        <DataTable label="All inventories" empty={all.length ? 'No inventories match this filter.' : 'No inventories yet. Book a check-in from the table below.'}
+          cols={[{ label: 'Date', grow: 1.1 }, { label: 'Home', grow: 1.6 }, { label: 'Type', grow: 1.1 }, { label: 'Status', grow: 1.4 }, { label: 'Carried out by', grow: 1.4 }, { label: '', grow: 2 }]}
+          rows={rows.map(x => {
+            const { t, i } = x, st = invState(i);
+            return {
+              key: i.id,
+              cells: [
+                <span className="cell2">{fD(when(i))}<small>{i.status === 'booked' ? i.time : i.status === 'completed' ? 'Report recorded' : 'Was booked'}</small></span>,
+                <span className="cell2">{home(t)}<small>{t.tenant?.name || ''}</small></span>,
+                invLabel(i.type),
+                <span className="an-stack"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}</span>,
+                i.conductor === 'clerk' ? <span className="cell2">{i.clerk?.name}<small>{i.clerk?.company || ''}</small></span> : 'You',
+                open(x) ? <Row className="tight">
+                  <Btn kind="primary" size="xs" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>
+                  <Btn kind="secondary" size="xs" onClick={() => bookDialog(ctx, t, i.type, i)}>Move</Btn>
+                  <Btn kind="tertiary" size="xs" onClick={() => cancelDialog(ctx, t, i)}>Cancel</Btn>
+                </Row> : i.status === 'completed'
+                  ? <Btn kind="secondary" size="xs" onClick={() => setUI({ invOpen: ui.invOpen === i.id ? null : i.id })} aria-expanded={ui.invOpen === i.id}>{ui.invOpen === i.id ? 'Hide report' : 'View report'}</Btn>
+                  : <span className="note-i">{i.cancelled?.reason || '—'}</span>,
+              ],
+            };
+          })} />
+        <p className="note tbl-count">Showing {rows.length} of {all.length} inventor{all.length === 1 ? 'y' : 'ies'}</p>
+        {rows.some(x => open(x) && x.i.notes) && <Note>Private notes: {rows.filter(x => open(x) && x.i.notes).map(x => `${short(x.t.address)}: ${x.i.notes}`).join(' · ')}</Note>}
       </Panel>
+
+      {shown && shown.i.status === 'completed' && (
+        <Panel title={`${invLabel(shown.i.type)} report: ${short(shown.t.address)}`}>
+          <Report i={shown.i} t={shown.t} />
+          <Row><Btn kind="tertiary" size="sm" onClick={() => setUI({ invOpen: null })}>Close report</Btn></Row>
+        </Panel>
+      )}
 
       <Panel title="Every home">
         <DataTable label="Inventory status by home"
@@ -152,14 +197,6 @@ export function Inventories() {
             key: t.id,
             cells: [short(t.address), t.tenant?.name || '—', t.start ? fD(t.start) : '—', cell(t, 'checkin'), cell(t, 'checkout'), inventoryNotes(t).join(' ') || 'Nothing to note.'],
           }))} />
-      </Panel>
-
-      <Panel title="Completed reports">
-        {done.length ? done.map(({ t, i }) => (
-          <Details key={i.id} summary={<span className="inv-sum"><b>{short(t.address)}</b> · {invLabel(i.type)} · {fD(i.completed)} {responseTag(i)}</span>}>
-            <Report i={i} t={t} />
-          </Details>
-        )) : <Note>No reports yet.</Note>}
       </Panel>
     </>
   );
