@@ -65,6 +65,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
   inventory.jsx    landlord inventories: step-by-step booking with payment, filterable table, record reports
   documents.jsx    upload, replace and download check-in and check-out reports
+  journey.jsx      recovery journey on each tenancy: the six steps and the next action
   insurance.jsx    tenancy Insurance tab: policies, insurer deadlines, claim record, insurer payments
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
@@ -108,6 +109,7 @@ How the spec's rules are enforced:
 - **Plans.** Only the other party can accept, and only the current version. A stale version or a stale counteroffer gets a 409. A partial unique index allows one current agreement.
 - **Legal steps.** Drafts are tied to the ledger revision, and approval lapses when the account changes. Each milestone event carries the stage the user saw, and the server refuses it if the case has moved on. High Court steps must run in order (transfer, permission, notice, costs, writ). A suspended order cannot reach enforcement until a breach is confirmed. A verified return stops future charges.
 - **Insurance.** RentWatch records the landlord's own rent guarantee or legal expenses cover; it does not sell, arrange or submit claims. The insurer's clock starts at the oldest unpaid charge, and the landlord is alerted at once and again as the notice deadline nears. Arrears that began before cover started are flagged. If the policy needs the insurer to approve a repayment plan or a solicitor, the landlord can't propose or accept a plan, or name a reviewer, until that approval is recorded (a solicitor can be named without cover, with a warning in the audit). A clash between an insurer's contact condition and an active hold is shown, and contact stays paused. Insurer payments are kept apart from the rent account: the tenant's balance never changes. Tenants never see any of it.
+- **Recovery journey.** A shortfall after the due cut-off alerts the landlord and sends the tenant a neutral notice at once (in their notifications and by their chosen channel), with ways to pay, say they've paid or dispute it. Saying they've paid or disputing opens a hold: contact pauses and the landlord is asked to check the bank. Payment found: it's recorded, the hold ends and the tenant is told. Not found: the hold ends and the tenant is told, with a plan offer. Then formal reminders (at most every 14 days), Universal Credit or insurance, and at 3 months' rent, possession with a solicitor. Unsafe-contact and debt-protection holds stop every notice.
 - **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
 
 ## What is simulated

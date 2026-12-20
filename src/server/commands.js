@@ -7,6 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
+  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -494,11 +495,95 @@ export function tenantReportPayment(t, body, ctx) {
   const a = money(body.amount, 'Enter the amount.'), d = date(body.date, 'Enter the date you paid.');
   openHold(t, { type: 'reported', reason: `Tenant reports paying ${gbp(a)} on ${fD(d)}, reference ${str(body.ref, 80)}.`, by: t.tenant.name }, ctx);
   ctx.audit(`Tenant reported a payment of ${gbp(a)}. Reminders paused while the landlord checks.`, 'shared');
+  askLandlordToCheck(t, ctx, `${t.tenant.name} says they paid ${gbp(a)} on ${fD(d)}`);
 }
 export function tenantDispute(t, body, ctx) {
   requireActive(t);
   openHold(t, { type: 'dispute', reason: need(body.text, 'Tell us what looks wrong.', 1000), by: t.tenant.name }, ctx);
   ctx.audit('Tenant disputed the figures. Reminders paused while the landlord checks.', 'shared');
+  askLandlordToCheck(t, ctx, `${t.tenant.name} disputes the rent account`);
+}
+// A dispute or a reported payment: the landlord is asked to check the bank, and the tenant is told.
+function askLandlordToCheck(t, ctx, what) {
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please check and reconcile`, body: `Contact with the tenant is paused. Open the Recovery tab for ${t.address}, check your bank account and record what you find.`, dedupe: `check:${t.id}:${t.holds.length}` });
+  noticeTenant(t, ctx, 'checking', NOTICE.checking(t), `checking:${t.id}:${t.holds.length}`, { force: true });
+}
+
+/* ---------------- tenant notices ----------------
+   Messages to the tenant from the recovery flow. Each one is kept in the tenant's Notifications and sent by
+   their chosen channel. Restricted contact (an unsafe-contact or debt-protection hold, or "no contact") stops
+   them; a notice the tenant asked for (such as "your landlord is checking") still appears in the app. */
+export function noticeTenant(t, ctx, kind, { title, body }, key, { force = false } = {}) {
+  if (!force && contactRestricted(t)) { ctx.audit(`Not sent to the tenant (contact is restricted): ${title}.`); return false; }
+  (t.notices = t.notices || []).push({ id: uid(), kind, title, body, t: now(), read: false });
+  const to = t.tenant.channel === 'text' ? t.tenant.phone : t.tenant.email;
+  if (to && !force) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: t.tenant.channel === 'text' ? 'text' : 'email', recipient: to, subject: title, body, dedupe: 'notice:' + key });
+  ctx.audit(`Tenant notified: ${title}.`, 'shared');
+  return true;
+}
+export function tenantReadNotices(t, body, ctx) {
+  for (const n of t.notices || []) n.read = true;
+}
+
+/* ---------------- recovery flow: the landlord's steps ---------------- */
+// After checking the bank: the payment was not found. The tenant is told and offered a plan if one is given.
+function tellUnpaid(t, body, ctx) {
+  t.lastRecon = now();
+  if (t.rec.state === 'unmatched') t.rec.state = 'confirmed';
+  let plan = null;
+  if (body.extra !== '' && body.extra != null) {
+    const cur = curPlan(t);
+    proposePlan(t, { extra: body.extra, first: body.first, review: body.review, expectedVersion: cur ? cur.v : null }, ctx);
+    plan = curPlan(t);
+  }
+  const told = noticeTenant(t, ctx, 'notReceived', NOTICE.notReceived(t, plan), `unpaid:${t.id}:${t.entries.length}:${(t.notices || []).length}`);
+  if (told && !plan && t.rec.state === 'confirmed') t.rec.state = 'contacted';
+  return { told, plan: !!plan };
+}
+// No reply from the tenant, or they haven't paid: the landlord confirms it is unpaid after checking the bank.
+export function confirmUnpaid(t, body, ctx) {
+  requireActive(t);
+  if (bal(t) <= 0) throw bad('Nothing is owed.');
+  if (activeHolds(t).length) throw conflict('A hold is on. Resolve it first.');
+  if (body.checked !== true && body.checked !== '1') throw bad('Confirm that you have checked your bank account.');
+  ctx.audit(`Landlord checked the bank: ${gbp(bal(t))} not received.`);
+  return tellUnpaid(t, body, ctx);
+}
+// The tenant said they paid or disputed the figures. The landlord checks the bank and records the outcome.
+export function resolveDispute(t, body, ctx) {
+  requireActive(t);
+  const h = t.holds.find(x => x.id === body.holdId && !x.cleared);
+  if (!h) throw bad('That hold is not active.');
+  if (!DISPUTE_HOLDS.includes(h.type)) throw conflict('This hold needs an authorised review, not a bank check.');
+  const outcome = oneOf(body.outcome, ['found', 'not_found'], 'Choose what you found.');
+  if (outcome === 'found') {
+    const amount = money(body.amount, 'Enter the amount you received.'), d = date(body.date, 'Enter the date it arrived.');
+    if (d > T0()) throw bad('The date cannot be in the future.');
+    recordReceipt(t, { amount: body.amount, date: d, ref: body.ref, source: RECEIPT_SOURCES[0] }, ctx);
+    h.cleared = { reason: 'Payment found in the bank account', ev: str(body.ref, 80) || 'Bank statement', by: ctx.actor, t: now(), actorId: ctx.user.id };
+    t.lastRecon = now();
+    ctx.audit(`Hold ended: payment of ${gbp(amount)} found and recorded.`, 'shared');
+    noticeTenant(t, ctx, 'received', NOTICE.received(t, amount), `found:${h.id}`, { force: true });
+    return { outcome, balance: bal(t) };
+  }
+  const ev = need(body.evidence, 'Say what you checked, for example "Bank statement 1 to 20 December".', 200);
+  h.cleared = { reason: 'No payment found after checking the bank', ev, by: ctx.actor, t: now(), actorId: ctx.user.id };
+  ctx.audit(`Hold ended: no payment found (${ev}).`, 'shared');
+  if (bal(t) <= 0) return { outcome, balance: bal(t) };
+  return { outcome, ...tellUnpaid(t, body, ctx) };
+}
+// Further action: a formal reminder, at most once every 14 days, never while contact is paused.
+export function sendReminder(t, body, ctx) {
+  requireActive(t);
+  if (bal(t) <= 0) throw bad('Nothing is owed.');
+  if (activeHolds(t).length) throw conflict('A hold is on. Resolve it first.');
+  if (t.rec.state === 'unmatched') throw conflict('Check your bank and tell the tenant the payment was not received first.');
+  const j = journey(t);
+  if (!j.reminderDue) throw conflict(`A reminder was sent recently. The next one can go from ${fD(j.nextReminder)}.`);
+  const told = noticeTenant(t, ctx, 'reminder', NOTICE.reminder(t), `reminder:${t.id}:${T0()}`);
+  if (!told) throw conflict('Contact with the tenant is restricted, so no reminder can be sent.');
+  (t.rec.reminders = t.rec.reminders || []).push({ d: T0(), t: now(), amount: bal(t), by: ctx.actor });
+  return { sent: true };
 }
 const HELP = { plan: 'I want to agree a repayment plan', uc: 'I get Universal Credit and want rent paid direct', protect: 'I am in Breathing Space or another debt protection', unsafe: 'Please change how you contact me', other: 'Something else' };
 export function tenantHelp(t, body, ctx) {

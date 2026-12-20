@@ -1,4 +1,5 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
+import { useEffect } from 'react';
 import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -14,6 +15,11 @@ export function TenantHome({ t, preview = false }) {
   const { run, openDialog, toast, refresh } = useApp();
   const b = bal(t), rows = ledgerRows(t), ended = t.status === 'returned' || t.status === 'archived';
   const shared = (t.audit || []).slice().reverse();
+  // Notifications from the recovery flow. Opening the account marks them as read.
+  const notices = (t.notices || []).slice().reverse(), unread = notices.filter(n => !n.read).length;
+  useEffect(() => { if (unread && !preview) api('POST', tPath(t, '/tenant/notices/read')).catch(() => {}); }, [unread, preview]);
+  const latest = notices[0];
+  const actionable = latest && b > 0 && !t.holdActive && ['shortfall', 'notReceived', 'reminder'].includes(latest.kind);
 
   const paid = () => openDialog({
     title: "Tell us you've paid", ok: 'Send',
@@ -94,6 +100,25 @@ export function TenantHome({ t, preview = false }) {
       </div>
       {ended && <Banner tone="info">Your tenancy has ended. Your access is limited to your final statement.</Banner>}
       {t.holdActive && <Banner tone="info">Your landlord is checking something you raised. Reminders are paused until it is resolved.</Banner>}
+      {latest && !ended && (
+        <section className={'panel notices' + (actionable ? ' needs' : '')} aria-labelledby="notices-h">
+          <h2 id="notices-h">Notifications{unread ? <> <Tag c="t-red">{`${unread} new`}</Tag></> : null}</h2>
+          <div className="notice-top">
+            <p className="notice-when">{fT(latest.t)}</p>
+            <h3>{latest.title}</h3>
+            <p>{latest.body}</p>
+            {actionable && <Row>
+              {pay.enabled && <Btn kind="primary" size="md" icon="CreditCard" iconPosition="left" onClick={payRent} disabled={preview}>Pay now</Btn>}
+              <Btn kind={pay.enabled ? 'secondary' : 'primary'} size="md" icon="Check" iconPosition="left" onClick={paid} disabled={preview}>I've already paid</Btn>
+              <Btn size="md" onClick={dispute} disabled={preview}>Something looks wrong</Btn>
+              <Btn size="md" onClick={() => document.getElementById('tplan')?.scrollIntoView({ behavior: 'smooth' })}>Suggest a plan</Btn>
+            </Row>}
+          </div>
+          {notices.length > 1 && <details className="docold"><summary>Earlier notifications ({notices.length - 1})</summary>
+            <Log items={notices.slice(1).map(n => <li key={n.id}><time>{fT(n.t)}</time><b>{n.title}</b><br /><span className="note-i">{n.body}</span></li>)} />
+          </details>}
+        </section>
+      )}
       <Figs items={[
         [b < 0 ? gbp(-b) + ' credit' : gbp(b), b > 0 ? 'Our statement shows outstanding' : 'You are up to date', b > 0],
         [gbp(t.rent), 'Monthly rent'],
@@ -126,6 +151,7 @@ export function TenantHome({ t, preview = false }) {
         ))}
         <TenantInventory t={t} preview={preview} />
       </Panel>}
+      <div id="tplan" />
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
         <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>

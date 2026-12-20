@@ -67,6 +67,12 @@ export async function seed({ db, repo, billing }) {
       const c3 = ch[ch.length - 3], sentAt = Date.parse(addDays(c3.d, 2) + 'T10:00:00Z');
       t.rec = { state: 'negotiating', msgs: [{ t: sentAt, status: 'sent' }, { t: sentAt + 36e5, status: 'delivered' }], allowRepeat: false };
       t.plans = [{ id: uid(), v: 1, by: 'owner', extra: 20000, first: addDays(t0, 14), review: addMonths(t0, 3), status: 'proposed', t: ts - 5 * 864e5 }];
+      // What Jordan has been told so far: the automatic notice, then "not received" with a plan offer.
+      const nAt = d => Date.parse(d + 'T09:00:00Z');
+      t.notices = [
+        { id: uid(), kind: 'shortfall', title: "We haven't received your full rent yet", body: `Our statement shows £950 outstanding for the rent due on ${fD(c3.d)}. If you've already paid, tell us and we'll check. You can also pay now, tell us if something looks wrong, or ask for help.`, t: nAt(addDays(c3.d, 1)), read: true },
+        { id: uid(), kind: 'notReceived', title: "Your landlord couldn't find your payment", body: `Your landlord checked their bank account and hasn't received the rent shown on your statement. If you can, please pay now. If paying in full is hard, your landlord has offered a repayment plan of £200 a month on top of your rent from ${fD(addDays(t0, 14))}. You can accept it or suggest a different amount. Free, independent advice is available from StepChange, National Debtline and Citizens Advice.`, t: ts - 5 * 864e5, read: false },
+      ];
       // Rent guarantee with legal expenses: notified in time, accepted, one insurer payment so far.
       const first = c3.d, pid = uid(), at = d => Date.parse(d + 'T10:00:00Z');
       t.insurance = {
@@ -108,6 +114,10 @@ export async function seed({ db, repo, billing }) {
       t.insurance = { policies: [{ id: uid(), provider: 'Aire Rent Protect (fictional)', number: 'ARP-2291', type: 'rent', start: addMonths(t0, -5), end: addMonths(t0, 7), notifyDays: 45, lateExcessDays: 45, noPayDays: 90,
         contactDays: 7, monthlyLimit: 150000, maxMonths: 12, excess: 0, planApproval: false, legalApproval: false, reportTo: 'claims@aire-rent-protect.example', notes: '', added: ts, by: 'Sam Patel' }], claims: [] };
       t.holds = [{ id: uid(), type: 'reported', reason: 'Tenant says the remaining £550 was sent by bank transfer yesterday, reference KR88.', opened: ts - 5 * 36e5, by: 'Morgan Reid', cleared: null }];
+      t.notices = [
+        { id: uid(), kind: 'shortfall', title: "We haven't received your full rent yet", body: `Our statement shows £550 outstanding for the rent due on ${fD(ch[ch.length - 1].d)}. If you've already paid, tell us and we'll check. You can also pay now, tell us if something looks wrong, or ask for help.`, t: ts - 20 * 36e5, read: true },
+        { id: uid(), kind: 'checking', title: 'Your landlord is checking', body: 'Thanks for letting us know. Your landlord has been asked to check their bank account. Reminders are paused until they reply.', t: ts - 5 * 36e5, read: true },
+      ];
       const expires = ts + 40 * 36e5;
       db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + DEMO.invite.code), t.id, 'text', expires, ts);
       t.invite = { expires, channel: 'text', sentAt: ts };

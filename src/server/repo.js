@@ -89,7 +89,7 @@ export function makeRepo(db) {
     const b = bal(t), o = oldest(t);
     if (b > 0 && (t.rec.state === 'none' || t.rec.state === 'cleared') && o && o < T0()) {
       t.rec.state = 'unmatched'; t.rec.allowRepeat = false; changed = true;
-      audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: `Shortfall of ${gbp(b)} detected after the due cut-off. Owner alerted. Nothing sent to the tenant.`, rev: t.rev });
+      audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: `Shortfall of ${gbp(b)} flagged after the due cut-off. Owner alerted.`, rev: t.rev });
       hooks.onShortfall?.(t, b);
     }
     if (b <= 0 && !['none', 'cleared'].includes(t.rec.state)) {

@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
+  nextAction, agreementText, ucWorksheet, DISPUTE_HOLDS, journey, JOURNEY, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -14,6 +14,7 @@ import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
 import { DocumentBlock } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
+import { RecoveryJourney, resolveDialog } from './journey.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
@@ -56,7 +57,7 @@ export function Tenancy() {
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
         [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],
-        [RECS[t.rec.state] || t.rec.state, 'Recovery'],
+        [journey(t).stage ? JOURNEY[journey(t).index][1] : 'Up to date', 'Recovery'],
         [legalStage(t), 'Possession'],
       ]} />
       <div className="tabs">
@@ -204,7 +205,8 @@ function Account({ t }) {
 
 /* ---------- recovery ---------- */
 function Recovery({ t }) {
-  const { act, run, openDialog, me, toast } = useApp();
+  const ctx = useApp();
+  const { act, run, openDialog, me, toast } = ctx;
   const b = bal(t), holds = activeHolds(t), block = sendBlocks(t), sent = t.rec.msgs.some(m => m.status === 'sent' || m.status === 'queued');
   const openHold = () => openDialog({
     title: 'Open a hold', ok: 'Open hold',
@@ -225,46 +227,25 @@ function Recovery({ t }) {
   const status = s => act(() => api('POST', tPath(t, '/messages/status'), { status: s }));
   return (
     <>
+      <RecoveryJourney t={t} />
       <Panel collapsible title="Holds" intro="A dispute, a reported payment, unsafe contact or debt protection opens a hold. It cancels anything queued and pauses legal steps. Only an authorised review with a reason and evidence clears it. It never restarts on a timer.">
         <Log empty="No holds." items={t.holds.slice().reverse().map(x => (
           <li key={x.id}><b>{holdLabel(x.type)}</b> · opened {fT(x.opened)} by {x.by}<br />{x.reason}
             {x.cleared ? <><br /><span className="ok">Cleared {fT(x.cleared.t)} by {x.cleared.by}: {x.cleared.reason} (evidence: {x.cleared.ev})</span></>
-              : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
+              : DISPUTE_HOLDS.includes(x.type) ? <> <Btn kind="link" onClick={() => resolveDialog(ctx, t, x)}>Check and reconcile</Btn></> : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
           </li>
         ))} />
         <Row><Btn icon="Pause" iconPosition="left" onClick={openHold}>Open a hold</Btn></Row>
       </Panel>
-      <Panel collapsible title="Shortfall and first contact">
-        <p>Status: <b>{RECS[t.rec.state] || t.rec.state}</b>. {t.rec.state === 'unmatched' && 'RentWatch has alerted you. Nothing has been sent to the tenant.'}</p>
-        {t.rec.state === 'unmatched' && <>
-          <Gate tone="wait">Check your bank for pending or unmatched transfers, record any receipts, then confirm. A missing bank entry alone must never lead to an accusation.</Gate>
-          <Row><Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, '/shortfall/confirm')))} disabled={!fresh(t) || holds.length > 0}>Confirm shortfall of {gbp(b)}</Btn></Row>
-          {!fresh(t) && <Note>Reconcile on the Account tab first.</Note>}
-          {holds.length > 0 && <Note>Clear the hold first.</Note>}
-        </>}
-        {b > 0 && t.rec.state !== 'unmatched' && <>
-          <h3>Supportive message</h3>
-          <Draft label="Message draft" text={supportiveMessage(t)} height={170} toast={toast} />
-          {block.length ? <Gate title="Cannot send now"><ul>{block.map(x => <li key={x}>{x}</li>)}</ul></Gate>
-            : <Gate tone="ok">Checks passed: reconciled, no holds, safe hours, contact allowed. They run again immediately before dispatch.</Gate>}
-          <Row>
-            <Btn kind="primary" icon="Send" iconPosition="left" onClick={() => act(() => api('POST', tPath(t, '/messages')), 'Message queued. It is checked again before it goes.')} disabled={block.length > 0}>Send by {t.tenant.channel}</Btn>
-            {sent && !t.rec.allowRepeat && <Btn kind="tertiary" onClick={allowRepeat}>Record review to allow one more</Btn>}
-          </Row>
-          <Note>Messages wait briefly in a queue. Opening a hold, a payment that clears the balance or leaving safe hours cancels a queued message. Sent, delivered, failed and replied are recorded separately.</Note>
-        </>}
-        {t.rec.msgs.length > 0 && <>
-          <Log items={t.rec.msgs.map((m, i) => <li key={i}><time>{fT(m.t)}</time>{m.status}</li>)} />
-          {t.rec.msgs.some(m => m.status === 'sent') && <Row>
-            <Btn kind="tertiary" onClick={() => status('delivered')}>Record delivered</Btn>
-            <Btn kind="tertiary" onClick={() => status('failed')}>Record failed</Btn>
-            <Btn kind="tertiary" onClick={() => status('replied')}>Record reply</Btn>
-          </Row>}
-        </>}
+      <Panel collapsible title="Messages to the tenant" intro="Everything RentWatch has sent to the tenant about their account, newest first. The tenant sees the same messages in their notifications.">
+        <Log empty="Nothing sent yet." items={(t.notices || []).slice().reverse().map(n => <li key={n.id}><time>{fT(n.t)}</time><b>{n.title}</b>{!n.read && <> <Tag c="t-info">Not read yet</Tag></>}<br /><span className="note-i">{n.body}</span></li>)} />
+        {t.rec.msgs.length > 0 && <><h3>Earlier messages</h3><Log items={t.rec.msgs.map((m, i) => <li key={i}><time>{fT(m.t)}</time>Supportive message {m.status}</li>)} /></>}
       </Panel>
+      <div id="plan-panel" />
       <Panel collapsible title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
         <PlanPanel t={t} side="owner" />
       </Panel>
+      <div id="uc-panel" />
       <Panel collapsible title="Universal Credit"><UCPanel t={t} /></Panel>
     </>
   );

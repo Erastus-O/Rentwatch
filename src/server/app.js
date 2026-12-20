@@ -15,7 +15,7 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
-import { now, T0, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows } from '../shared/domain.js';
+import { now, T0, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -56,7 +56,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance };
   properties.migrate();
   repo.hooks.onShortfall = (t, amount) => {
-    notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. Open RentWatch to check before contacting the tenant.`, dedupe: `shortfall:${t.id}:${T0()}` });
+    notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. The tenant has been sent a neutral notice with ways to pay, say they've paid or dispute it. Open RentWatch to follow it up.`, dedupe: `shortfall:${t.id}:${T0()}` });
+    // The tenant is told at once, in neutral words, unless contact is restricted.
+    const ctx = { outbox, audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev }) };
+    C.noticeTenant(t, ctx, 'shortfall', NOTICE.shortfall(t), `shortfall:${t.id}:${T0()}`);
     insurance.onShortfall(t);
   };
 
@@ -78,6 +81,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
+    notices: (t.notices || []).slice(-30),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
@@ -312,6 +316,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Tenancies (tenant)
   route('POST', '/api/tenancies/:id/tenant/report-payment', tcmd(C.tenantReportPayment, ['tenant']));
   route('POST', '/api/tenancies/:id/tenant/dispute', tcmd(C.tenantDispute, ['tenant']));
+  route('POST', '/api/tenancies/:id/tenant/notices/read', tcmd(C.tenantReadNotices, ['tenant']));
+  // The recovery flow: the landlord's steps after a shortfall.
+  route('POST', '/api/tenancies/:id/recovery/unpaid', tcmd(C.confirmUnpaid));
+  route('POST', '/api/tenancies/:id/recovery/reminder', tcmd(C.sendReminder));
+  route('POST', '/api/tenancies/:id/holds/:hid/resolve', ({ user, params, body }) => tcmd(C.resolveDispute)({ user, params, body: { ...body, holdId: params.hid } }));
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
 

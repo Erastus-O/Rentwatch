@@ -506,3 +506,27 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .tbl [role=row].row-link:hover { background: var(--nok-color-background-sunken); }
 .tbl [role=row].row-link:focus-visible { outline: 2px solid var(--rw-pink); outline-offset: -2px; }
 .inv-tags { margin-top: var(--nok-space-2); gap: 6px; }
+
+/* Recovery journey: six numbered steps, the current one highlighted, then what to do now. */
+.journey h2 { margin-bottom: var(--nok-space-3); }
+.jsteps { list-style: none; padding: 0; margin: 0 0 var(--nok-space-4); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; counter-reset: none; }
+.jsteps li { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--nok-color-text-tertiary); padding-top: 10px; border-top: 3px solid var(--nok-color-border-default); }
+.jsteps li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--nok-color-background-sunken); font-size: 12px; font-weight: 500; }
+.jsteps li.done { color: var(--nok-color-text-secondary); border-top-color: var(--rw-pink-tint-2); }
+.jsteps li.done span { background: var(--rw-pink-tint); color: var(--rw-pink-ink); }
+.jsteps li.now { color: var(--nok-color-text-primary); font-weight: 500; border-top-color: var(--rw-pink); }
+.jsteps li.now span { background: var(--rw-pink); color: #fff; }
+.jbody { background: var(--nok-color-background-sunken); border-radius: 16px; padding: var(--nok-space-4); }
+.jbody > p:first-child { margin-top: 0; }
+.jbody .row { margin-top: var(--nok-space-3); }
+.jlast { margin-top: var(--nok-space-3); }
+@media (max-width: 760px) { .jsteps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; } }
+
+/* Tenant notifications. */
+.notices.needs { border-color: var(--rw-pink-tint-2); box-shadow: 0 0 0 3px var(--rw-pink-tint); }
+.notices h2 { display: flex; align-items: center; gap: 8px; }
+.notice-top { background: var(--nok-color-background-sunken); border-radius: 16px; padding: var(--nok-space-4); }
+.notice-top h3 { margin: 2px 0 6px; font-size: 16px; font-weight: 500; }
+.notice-top p { margin: 0; }
+.notice-when { font-size: 12px; color: var(--nok-color-text-secondary); }
+.notices .docold { margin-top: var(--nok-space-3); }

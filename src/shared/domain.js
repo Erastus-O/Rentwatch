@@ -24,7 +24,7 @@ export const HOLDS = [
 export const HOLD_TYPES = HOLDS.map(h => h[0]);
 export const holdLabel = type => (HOLDS.find(h => h[0] === type) || HOLDS[5])[1];
 export const RECS = {
-  none: 'Up to date', unmatched: 'Shortfall detected', confirmed: 'Shortfall confirmed', contacted: 'Tenant contacted',
+  none: 'Up to date', unmatched: 'Shortfall flagged', confirmed: 'Shortfall confirmed', contacted: 'Tenant contacted',
   negotiating: 'Negotiating a plan', agreed: 'Plan agreed', cleared: 'Cleared', review: 'Needs review',
 };
 export const ADVICE = [
@@ -212,6 +212,49 @@ export function sendBlocks(t, { dispatch = false } = {}) {
 export function supportiveMessage(t) {
   return `We haven't matched the full rent due on ${fD(oldest(t))}. Our statement shows ${gbp(bal(t))} outstanding. If you've paid, please tell us so we can check. You can also suggest an affordable repayment amount or ask for help.\n\nView your statement in RentWatch.\nFree independent advice: StepChange 0800 138 1111, National Debtline 0808 808 4000, Citizens Advice 0800 144 8848.`;
 }
+
+/* ---------------- the recovery journey ----------------
+   1 Shortfall flagged: rent is short after the due date. The landlord is alerted and the tenant gets a
+     neutral notice straight away (unless contact is restricted), with ways to pay, say they've paid or dispute.
+   2 Tenant responds: they pay, say they've paid, or dispute. Saying they've paid or disputing opens a hold.
+   3 Check and reconcile: while the hold is on, nothing goes to the tenant. The landlord checks the bank:
+     payment found (recorded, hold ends) or not found (hold ends, tenant told, plan offered).
+   4 Payment plan: the tenant is told the payment wasn't received and offered a plan.
+   5 Further action: a formal reminder, Universal Credit direct payment, an insurance claim.
+   6 Court: once 3 months' rent is owed (Ground 8), possession can be prepared with a solicitor. */
+export const JOURNEY = [
+  ['flagged', 'Shortfall flagged'], ['tenant', 'Tenant responds'], ['check', 'Check and reconcile'],
+  ['plan', 'Payment plan'], ['further', 'Further action'], ['court', 'Court'],
+];
+export const DISPUTE_HOLDS = ['dispute', 'reported'];
+export const REMINDER_GAP_DAYS = 14;
+export const lastReminder = t => (t.rec?.reminders || []).slice(-1)[0] || null;
+export const contactRestricted = t => /no contact/i.test(t.tenant?.safe || '') || activeHolds(t).some(h => !DISPUTE_HOLDS.includes(h.type));
+export function journey(t, today = T0()) {
+  const b = t.status === 'active' ? bal(t) : 0;
+  if (b <= 0) return { stage: null, index: -1 };
+  const holds = activeHolds(t), disp = holds.find(h => DISPUTE_HOLDS.includes(h.type)), other = holds.find(h => !DISPUTE_HOLDS.includes(h.type));
+  const p = curPlan(t), onTrack = p?.status === 'accepted' && !planProgress(t, p).behind;
+  const g = g8(t);
+  let stage;
+  if (disp) stage = 'check';
+  else if (t.rec.state === 'unmatched') stage = 'tenant';
+  else if (g.ok && !onTrack) stage = 'court';
+  else if ((t.rec.reminders || []).length || t.rec.state === 'review' || (p?.status === 'accepted' && !onTrack)) stage = 'further';
+  else stage = 'plan';
+  const index = JOURNEY.findIndex(([k]) => k === stage);
+  const last = lastReminder(t);
+  const reminderDue = !last || dayDiff(last.d, today) >= REMINDER_GAP_DAYS;
+  return { stage, index, paused: other || null, dispute: disp || null, plan: p || null, onTrack, g8: g, reminderDue, nextReminder: last ? addDays(last.d, REMINDER_GAP_DAYS) : null };
+}
+// What the tenant is told, at each point. Neutral wording: a missing bank entry is never an accusation.
+export const NOTICE = {
+  shortfall: t => ({ title: `We haven't received your full rent yet`, body: `Our statement shows ${gbp(bal(t))} outstanding for the rent due on ${fD(oldest(t))}. If you've already paid, tell us and we'll check. You can also pay now, tell us if something looks wrong, or ask for help.` }),
+  received: (t, a) => ({ title: `We've checked: your landlord has received your payment`, body: `${a ? gbp(a) + ' has been added to your account. ' : ''}${bal(t) > 0 ? `${gbp(bal(t))} is still outstanding.` : 'You are up to date. Thank you.'}` }),
+  notReceived: (t, plan) => ({ title: `Your landlord couldn't find your payment`, body: `Your landlord checked their bank account and hasn't received the ${gbp(bal(t))} shown on your statement. If you can, please pay now.${plan ? ` If paying in full is hard, your landlord has offered a repayment plan of ${gbp(plan.extra)} a month on top of your rent from ${fD(plan.first)}. You can accept it or suggest a different amount.` : ' If paying in full is hard, you can suggest a repayment plan you can afford.'} Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` }),
+  reminder: t => ({ title: `Formal reminder: ${gbp(bal(t))} rent arrears`, body: `This is a formal reminder that ${gbp(bal(t))} rent is outstanding at ${t.address}, about ${(bal(t) / t.rent).toFixed(1)} months' rent. Please pay, or agree a repayment plan with your landlord in RentWatch. If arrears reach 3 months' rent, your landlord may take legal advice about possession. Free, independent advice: StepChange 0800 138 1111, National Debtline 0808 808 4000, Citizens Advice 0800 144 8848.` }),
+  checking: t => ({ title: `Your landlord is checking`, body: `Thanks for letting us know. Your landlord has been asked to check their bank account. Reminders are paused until they reply.` }),
+};
 
 /* ---------------- possession ---------------- */
 export function g8(t) {
