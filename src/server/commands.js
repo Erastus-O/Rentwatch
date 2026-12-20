@@ -7,7 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS,
+  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -286,21 +286,63 @@ export function reviewPlan(t, body, ctx) {
 }
 
 /* ---------------- Universal Credit ---------------- */
+// Each request to the DWP (managed payment, arrears deduction or both) is kept with its decision, so there is a
+// record of what was asked, when, and what the DWP said. The tenancy's summary fields follow the latest request.
+const UC_TYPES = ['managed', 'deduction', 'both'], UC_DECISIONS = ['pending', 'approved', 'declined', 'further'];
+export function ucRequests(t) {
+  const u = t.uc || (t.uc = { relevant: false });
+  if (!u.requests) u.requests = u.submitted || (u.decision && u.decision !== 'none')
+    ? [{ id: uid(), type: u.type || 'managed', submitted: u.submitted || '', ref: u.ref || '', further: u.further || '', decision: u.decision === 'none' || !u.decision ? 'pending' : u.decision, decided: '', expected: u.expected || 0, t: now(), by: '', history: [] }]
+    : [];
+  return u.requests;
+}
+function ucLatest(u) {
+  const r = u.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : a.submitted > b.submitted ? -1 : b.t - a.t))[0];
+  if (r) Object.assign(u, { type: r.type, submitted: r.submitted, ref: r.ref, further: r.further, decision: r.decision === 'further' ? 'pending' : r.decision, expected: r.decision === 'approved' ? r.expected : 0 });
+  else Object.assign(u, { decision: 'none', submitted: '', ref: '', further: '', expected: 0 });
+}
+function ucDecision(r, body) {
+  const decision = oneOf(body.decision || 'pending', UC_DECISIONS, 'Choose a decision.');
+  const decided = decision === 'pending' ? '' : optDate(body.decided, 'Enter a valid decision date.');
+  if (decision !== 'pending' && !decided) throw bad('Enter the date of the decision.');
+  if (decided && decided > T0()) throw bad('The decision date cannot be in the future.');
+  if (decided && r.submitted && decided < r.submitted) throw bad('The decision cannot be before the request was submitted.');
+  const expected = decision === 'approved' ? money(body.expected, 'Enter a valid monthly amount.', { min: 0, optional: true }) || 0 : 0;
+  return { decision, decided, expected, further: decision === 'further' ? need(body.further, 'Say what evidence the DWP asked for.', 300) : '' };
+}
 export function updateUC(t, body, ctx) {
-  if (!body.relevant) { t.uc = { relevant: false }; ctx.audit('Universal Credit marked not relevant.'); return; }
-  const u = t.uc?.relevant ? t.uc : { relevant: true, type: 'managed', decision: 'none' };
-  if (body.record) {
-    Object.assign(u, {
-      type: oneOf(body.type, ['managed', 'deduction', 'both'], 'Choose a request type.'),
-      submitted: optDate(body.submitted, 'Enter a valid submission date.'), ref: str(body.ref, 80), further: str(body.further, 300),
-      decision: oneOf(body.decision, ['none', 'pending', 'approved', 'declined'], 'Choose a decision.'),
-      expected: money(body.expected, 'Enter a valid expected amount.', { min: 0, optional: true }),
-    });
-    if (u.submitted && u.submitted > T0()) throw bad('The submission date cannot be in the future.');
-    if (u.decision === 'declined') t.rec.state = 'review';
-    ctx.audit(`Universal Credit request: ${u.decision}${u.ref ? ' (' + u.ref + ')' : ''}.`);
-  }
+  if (!body.relevant) { t.uc = { ...(t.uc || {}), relevant: false }; ctx.audit('Universal Credit marked not relevant.'); return; }
+  const u = t.uc?.relevant ? t.uc : { ...(t.uc || {}), relevant: true, type: t.uc?.type || 'managed', decision: t.uc?.decision || 'none' };
   t.uc = u;
+  ucRequests(t);
+  if (body.record) addUCRequest(t, body, ctx);
+  else ctx.audit('Universal Credit marked relevant.');
+}
+export function addUCRequest(t, body, ctx) {
+  if (!t.uc?.relevant) throw bad('Mark Universal Credit as relevant for this tenancy first.');
+  const list = ucRequests(t);
+  const submitted = optDate(body.submitted, 'Enter a valid submission date.');
+  if (!submitted) throw bad('Enter the date the request was submitted.');
+  if (submitted > T0()) throw bad('The submission date cannot be in the future.');
+  const r = { id: uid(), type: oneOf(body.type, UC_TYPES, 'Choose a request type.'), submitted, ref: str(body.ref, 80), t: now(), by: ctx.actor, history: [] };
+  Object.assign(r, ucDecision(r, body));
+  if (r.decision !== 'pending') r.history.push({ decision: r.decision, decided: r.decided, further: r.further, at: now(), by: ctx.actor });
+  list.push(r); ucLatest(t.uc);
+  if (r.decision === 'declined') t.rec.state = 'review';
+  ctx.audit(`Universal Credit request recorded (${r.type === 'both' ? 'managed payment and deduction' : r.type === 'deduction' ? 'arrears deduction' : 'managed payment'}, submitted ${fD(submitted)}${r.ref ? ', ref ' + r.ref : ''}): ${UC_DECISION_LABEL[r.decision].toLowerCase()}.`);
+  return { request: r.id };
+}
+export function decideUCRequest(t, body, ctx) {
+  const r = ucRequests(t).find(x => x.id === body.requestId);
+  if (!r) throw bad('That request was not found.');
+  const d = ucDecision(r, body);
+  if (body.ref !== undefined) r.ref = str(body.ref, 80);
+  Object.assign(r, d);
+  r.history = r.history || [];
+  r.history.push({ decision: d.decision, decided: d.decided, further: d.further, at: now(), by: ctx.actor });
+  ucLatest(t.uc);
+  if (d.decision === 'declined') t.rec.state = 'review';
+  ctx.audit(`Universal Credit request of ${fD(r.submitted)} updated: ${UC_DECISION_LABEL[d.decision].toLowerCase()}${d.decided ? ' on ' + fD(d.decided) : ''}${d.expected ? `, ${gbp(d.expected)} a month` : ''}.`);
 }
 
 /* ---------------- evidence ---------------- */

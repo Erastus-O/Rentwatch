@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, DISPUTE_HOLDS, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, DISPUTE_HOLDS, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -397,18 +397,32 @@ function UCPanel({ t }) {
     submit: v => run(() => api('POST', tPath(t, '/uc/payments'), v, { 'Idempotency-Key': key }), 'DWP payment recorded'),
   }); };
   if (!u.relevant) return <><p>Not marked as relevant. If the tenant claims Universal Credit, DWP can pay housing costs to you (managed payment) and deduct for existing arrears.</p><Row><Btn onClick={() => set(true)}>Mark Universal Credit as relevant</Btn></Row></>;
+  // Every request to the DWP and its decision, newest first.
+  const reqs = (u.requests || (u.submitted ? [{ id: 'legacy', type: u.type, submitted: u.submitted, ref: u.ref, further: u.further, decision: u.decision === 'none' ? 'pending' : u.decision, decided: '', expected: u.expected }] : []))
+    .slice().sort((x, y) => (x.submitted < y.submitted ? 1 : -1));
+  const DTAG = { pending: 't-info', approved: 't-ok', declined: 't-red', further: 't-warn' };
+  const decisionFields = r => [
+    { name: 'decision', label: 'Decision', type: 'select', options: Object.entries(UC_DECISION_LABEL), value: r?.decision || 'pending' },
+    { name: 'decided', label: 'Date of the decision', type: 'date', value: r?.decided || '', when: v => v.decision !== 'pending' },
+    { name: 'expected', label: 'Monthly amount approved (£)', type: 'number', value: r?.expected ? String(r.expected / 100) : '', attrs: { min: 0, step: '0.01' }, when: v => v.decision === 'approved' },
+    { name: 'further', label: 'Evidence the DWP asked for', value: r?.further || '', when: v => v.decision === 'further' },
+  ];
   const record = () => openDialog({
-    title: 'Universal Credit request',
+    title: 'Record a Universal Credit request', ok: 'Record request',
     fields: [
-      { name: 'type', label: 'Request type', type: 'select', options: [['managed', 'Managed payment of housing costs'], ['deduction', 'Deduction for existing arrears'], ['both', 'Both']], value: u.type },
-      { name: 'submitted', label: 'Submitted on', type: 'date', value: u.submitted || '' },
-      { name: 'ref', label: 'DWP reference', value: u.ref || '' },
-      { name: 'further', label: 'Further evidence requested', value: u.further || '' },
-      { name: 'decision', label: 'Decision', type: 'select', options: [['none', 'Not submitted'], ['pending', 'Pending'], ['approved', 'Approved'], ['declined', 'Declined']], value: u.decision || 'none' },
-      { name: 'expected', label: 'Expected monthly amount (£)', type: 'number', value: u.expected ? String(u.expected / 100) : '', attrs: { min: 0, step: '0.01' } },
+      { name: 'type', label: 'Request type', type: 'select', options: Object.entries(UC_TYPE_LABEL), value: u.type || 'managed' },
+      { name: 'submitted', label: 'Submitted on', type: 'date', required: true, value: T0() },
+      { name: 'ref', label: 'DWP reference', value: '' },
+      ...decisionFields(null),
     ],
     extra: () => <Note>A request never counts as a payment. Record each DWP payment when it arrives.</Note>,
-    submit: v => run(() => api('PUT', tPath(t, '/uc'), { relevant: true, record: true, ...v })),
+    submit: v => run(() => api('POST', tPath(t, '/uc/requests'), v), 'Request recorded'),
+  });
+  const decide = r => openDialog({
+    title: 'Update the decision', k: r.id, ok: 'Save decision',
+    intro: <p>{UC_TYPE_LABEL[r.type]} · submitted {fD(r.submitted)}{r.ref ? ' · ' + r.ref : ''}</p>,
+    fields: [{ name: 'ref', label: 'DWP reference', value: r.ref || '' }, ...decisionFields(r)],
+    submit: v => run(() => api('PUT', tPath(t, `/uc/requests/${r.id}`), v), 'Decision saved'),
   });
   return (
     <>
@@ -418,10 +432,19 @@ function UCPanel({ t }) {
       <Draft label="DWP worksheet" text={ucWorksheet(t)} height={220} toast={toast} />
       <Row>
         <Btn kind="primary" icon="Plus" iconPosition="left" onClick={dwpPayment} disabled={t.status !== 'active'}>Record a DWP payment</Btn>
-        <Btn onClick={record}>Record request and decision</Btn>
+        <Btn onClick={record}>Record a request</Btn>
         <Btn kind="tertiary" onClick={() => set(false)}>Not relevant</Btn>
       </Row>
-      <p>Submitted: <b>{fD(u.submitted)}</b>{u.ref && ' · ref ' + u.ref} · Decision: <b>{u.decision || 'none'}</b>{u.expected ? ' · expected ' + gbp(u.expected) + ' a month' : ''}</p>
+      <h3>Requests and decisions</h3>
+      <DataTable label="Universal Credit requests and decisions" empty="No request recorded yet. Record each request you send to the DWP and its decision when it comes."
+        cols={[{ label: 'Submitted', grow: 0.8 }, { label: 'Request', grow: 1.5 }, { label: 'DWP reference', grow: 1 }, { label: 'Decision', grow: 1.5 }, { label: 'Decided', grow: 0.8 }, { label: 'Monthly amount', num: true, grow: 0.8 }, { label: 'Actions', grow: 0.6 }]}
+        rows={reqs.map(r => ({ key: r.id, cells: [
+          fD(r.submitted), UC_TYPE_LABEL[r.type] || r.type, r.ref || '—',
+          <span className="an-stack"><Tag c={DTAG[r.decision]}>{UC_DECISION_LABEL[r.decision]}</Tag>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>,
+          r.decided ? fD(r.decided) : '—', r.decision === 'approved' && r.expected ? gbp(r.expected) : '—',
+          r.id === 'legacy' ? '' : <Btn kind="link" onClick={() => decide(r)} aria-label={`Update the decision on the request of ${fD(r.submitted)}`}>Update</Btn>,
+        ] }))} />
+      <h3>DWP payments</h3>
       {dwpRows.length > 0 && <DataTable label="DWP payments" cols={[{ label: 'Arrived' }, { label: 'Type', grow: 1.3 }, { label: 'DWP reference', grow: 1.3 }, { label: 'Amount', num: true }]}
         rows={dwpRows.map(e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), e.src.replace('DWP ', '').replace(/^./, c => c.toUpperCase()), e.ref, gbp(-e.p)] }))} />}
       <p>DWP payments recorded: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>

@@ -36,3 +36,30 @@ test('Universal Credit paid by the DWP is the one payment recorded by hand, with
   assert.equal(bal(now), before);
   assert.equal((await o.post(P(f4, '/entries'), { amount: '10', date: T0(), ref: 'X' }, { 'Idempotency-Key': 'u7' })).status, 404);
 });
+
+test('Universal Credit requests and their decisions are kept as a record', async () => {
+  const env = await start();
+  try {
+    const o = await env.client().owner(), t = await env.client().tenant();
+    const f4 = await tenancyByAddress(o, 'Flat 4'), ch = await tenancyByAddress(o, '5 Chapel');
+    const P = (x, p) => `/api/tenancies/${x.id}${p}`;
+    assert.equal(f4.uc.requests.length, 1, 'the demo has one request, with evidence asked for');
+    const req = { type: 'deduction', submitted: addDays(T0(), -3), ref: 'UC-LR-50001' };
+    assert.equal((await o.post(P(ch, '/uc/requests'), req)).status, 400, 'only where Universal Credit is relevant');
+    assert.equal((await o.post(P(f4, '/uc/requests'), { ...req, submitted: addDays(T0(), 1) })).status, 400, 'not in the future');
+    assert.equal((await o.post(P(f4, '/uc/requests'), { ...req, decision: 'approved' })).status, 400, 'a decision needs its date');
+    assert.equal((await t.post(`/api/tenancies/${f4.id}/uc/requests`, req)).status, 404, 'tenants cannot record requests');
+    const r = await o.post(P(f4, '/uc/requests'), req);
+    assert.equal(r.status, 200);
+    let u = (await tenancyByAddress(o, 'Flat 4')).uc;
+    assert.equal(u.requests.length, 2); assert.equal(u.decision, 'pending'); assert.equal(u.type, 'deduction', 'the summary follows the latest request');
+    const id = r.data.result.request;
+    assert.equal((await o.put(P(f4, `/uc/requests/${id}`), { decision: 'approved', decided: addDays(T0(), -4), expected: '50' })).status, 400, 'not before it was submitted');
+    assert.equal((await o.put(P(f4, `/uc/requests/${id}`), { decision: 'approved', decided: T0(), expected: '50' })).status, 200);
+    u = (await tenancyByAddress(o, 'Flat 4')).uc;
+    const done = u.requests.find(x => x.id === id);
+    assert.equal(done.decision, 'approved'); assert.equal(done.expected, 5000); assert.equal(done.history.length, 1);
+    assert.equal(u.decision, 'approved'); assert.equal(u.expected, 5000);
+    assert.equal((await o.put(P(f4, `/uc/requests/${id}`), { decision: 'further', decided: T0() })).status, 400, 'say what evidence was asked for');
+  } finally { env.close(); }
+});

@@ -368,6 +368,10 @@ No interest or fees are added.
 Confirmed by tenant: ${p.by === 'tenant' ? 'proposed in RentWatch' : 'accepted in RentWatch ' + fD(p.acceptedAt)}
 Confirmed by landlord: ${p.by === 'owner' ? 'proposed in RentWatch' : 'accepted in RentWatch ' + fD(p.acceptedAt)}`;
 }
+// A Universal Credit request's decision, as the DWP gave it.
+export const UC_DECISION_LABEL = { pending: 'Waiting for the DWP', approved: 'Approved', declined: 'Declined', further: 'More evidence asked for' };
+export const UC_TYPE_LABEL = { managed: 'Managed payment of housing costs', deduction: 'Deduction for existing arrears', both: 'Managed payment and arrears deduction' };
+
 export function ucWorksheet(t) {
   const u = t.uc || {};
   return `DWP WORKSHEET, working note only. Submit through the official service:

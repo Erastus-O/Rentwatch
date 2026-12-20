@@ -309,6 +309,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/plans/review', tcmd(C.reviewPlan));
   route('PUT', '/api/tenancies/:id/uc', tcmd(C.updateUC));
   route('POST', '/api/tenancies/:id/uc/payments', tcmd(C.recordDwpPayment), { idempotent: true });
+  route('POST', '/api/tenancies/:id/uc/requests', tcmd(C.addUCRequest));
+  route('PUT', '/api/tenancies/:id/uc/requests/:rid', ({ user, params, body }) => tcmd(C.decideUCRequest)({ user, params, body: { ...body, requestId: params.rid } }));
   route('PUT', '/api/tenancies/:id/evidence/:key', ({ user, params, body }) => tcmd(C.updateEvidence)({ user, params, body: { ...body, key: params.key } }));
   route('PUT', '/api/tenancies/:id/legal/reviewer', tcmd(C.setReviewer));
   route('PUT', '/api/tenancies/:id/legal/exclusion', tcmd(C.setExclusion));
