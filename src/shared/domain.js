@@ -145,8 +145,8 @@ export function oldest(t) {
   for (const c of ch) { if (credit >= c.p) credit -= c.p; else return c.d; }
   return null;
 }
-export function nextDue(t) {
-  const n = T0(), p = parse(n);
+export function nextDue(t, n = T0()) {
+  const p = parse(n);
   let d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth());
   if (d <= n) d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth() + 1);
   return d;
@@ -169,6 +169,38 @@ export function schedule(base, extra, first) {
   for (let i = 0; i < n; i++) list.push({ d: addMonths(first, i), amt: extra });
   if (rem > 0) list.push({ d: addMonths(first, n), amt: rem });
   return list;
+}
+// The plan month by month: rent plus the instalment, with a status. A proposal changes nothing the tenant pays
+// until it is agreed; once agreed, each month's instalment is added to what they're asked to pay with their rent.
+export const PLAN_ROW = { proposed: ['Proposed', 't-info'], paid: ['Paid', 't-ok'], due: ['Due now', 't-warn'], behind: ['Behind', 't-red'], upcoming: ['Upcoming', 't-mute'] };
+export function planTable(t, p, today = T0()) {
+  if (!p) return [];
+  const base = p.status === 'proposed' ? Math.max(0, bal(t)) : p.baseline;
+  const sch = schedule(base, p.extra, p.first);
+  const paid = p.status === 'accepted' || p.status === 'completed' ? (p.status === 'completed' ? base : planProgress(t, p).toPlan) : 0;
+  const due = nextDue(t, today);
+  let cum = 0;
+  return sch.map(i => {
+    cum += i.amt;
+    const key = p.status === 'proposed' ? 'proposed' : paid >= cum ? 'paid' : i.d < today ? 'behind' : (due && i.d <= due) ? 'due' : 'upcoming';
+    return { d: i.d, rent: t.rent, instalment: i.amt, total: t.rent + i.amt, key };
+  });
+}
+// What the tenant is asked to pay under an agreed plan: rent still owed since the agreement, the next rent if it is
+// due within a week, and the instalments due by then that aren't paid yet; if nothing is due yet, the next payment
+// in the plan. Null without an agreed plan.
+export function planDue(t, today = T0()) {
+  const p = curPlan(t), b = bal(t);
+  if (p?.status !== 'accepted' || b <= 0) return null;
+  const g = planProgress(t, p), due = nextDue(t, today), soon = due && dayDiff(today, due) <= 7;
+  const by = soon ? due : today;
+  const instalment = Math.max(0, schedule(p.baseline, p.extra, p.first).filter(i => i.d <= by).reduce((a, i) => a + i.amt, 0) - g.toPlan);
+  const rent = g.newUnpaid + (soon ? t.rent : 0);
+  const total = Math.min(rent + instalment, b + (soon ? t.rent : 0));
+  if (total > 0) return { rent, instalment: Math.min(instalment, total), total, due: by };
+  // Nothing due yet: the next payment in the plan, so the tenant isn't asked for the whole balance.
+  const next = planTable(t, p, today).find(r => r.key !== 'paid');
+  return next ? { rent: next.rent, instalment: next.instalment, total: next.total, due: next.d } : null;
 }
 // Allocation: receipts since agreement pay current rent first, then the plan. Instalments are never posted as debt.
 export function planProgress(t, p) {
@@ -265,7 +297,15 @@ export function triggerMessage(t, kind, today = T0()) {
   const live = t.status === 'active', next = live ? nextDue(t) : null;
   const sign = `\n\nYou can pay, see your statement or get in touch in RentWatch.`;
   switch (kind) {
-    case 'upcoming': return {
+    case 'upcoming': {
+      const pi = p?.status === 'accepted' ? planTable(t, p, today).find(r => r.key !== 'paid') : null;
+      if (pi && live) return {
+        why: '',
+        title: `Your payment of ${gbp(t.rent + pi.instalment)} is due on ${fD(next)}`,
+        body: `This is a reminder that your rent of ${gbp(t.rent)} for ${t.address} is due on ${fD(next)}, plus ${gbp(pi.instalment)} towards your arrears under your repayment plan: ${gbp(t.rent + pi.instalment)} in total. You can pay in RentWatch by bank or card.` + sign };
+    }
+    // falls through to the plain rent reminder
+    case 'upcoming-rent': return {
       why: !live ? 'The tenancy is not active.' : '',
       title: `Your rent of ${gbp(t.rent)} is due on ${fD(next)}`,
       body: `This is a reminder that your rent of ${gbp(t.rent)} for ${t.address} is due on ${fD(next)}.${b > 0 ? ` ${gbp(b)} is also still outstanding on your account.` : b < 0 ? ` You have ${gbp(-b)} in credit, which will go towards it.` : ''} You can pay in RentWatch by bank or card.` + sign };
@@ -733,6 +773,8 @@ export const PAY_STATUS = { pending: ['Processing', 't-info'], succeeded: ['Paid
 export const MIN_PAYMENT = 100; // £1
 // What to suggest: anything owed now, otherwise the next month's rent if it is due within a week.
 export function suggestedPayment(t) {
+  const pd = planDue(t);
+  if (pd) return pd.total;
   const b = bal(t);
   if (b > 0) return b;
   const due = nextDue(t);

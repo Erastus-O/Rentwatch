@@ -3,7 +3,7 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
-  curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
+  curPlan, schedule, planProgress, planTable, PLAN_ROW, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
   nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
@@ -278,7 +278,7 @@ function Recovery({ t }) {
     <>
       <TriggerMessage t={t} />
       <div id="plan-panel" />
-      <Panel collapsible title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
+      <Panel collapsible title="Payment plan" intro="A fixed monthly amount towards the arrears, paid with the rent. Either side can propose; the tenant has to agree to a landlord's proposal. Until it is agreed the tenant pays the normal rent. No interest and no new debt.">
         <PlanPanel t={t} side="owner" />
       </Panel>
       <div id="uc-panel" />
@@ -313,20 +313,30 @@ export function PlanPanel({ t, side, readOnly = false }) {
   };
   const out = [];
   if (p) {
-    const other = p.by !== side;
-    out.push(<Gate key="g" tone={['accepted', 'completed'].includes(p.status) ? 'ok' : 'wait'}>Version {p.v}, proposed by the {p.by === 'owner' ? 'landlord' : 'tenant'}: <b>{gbp(p.extra)} a month extra</b> from {fD(p.first)}, review {fD(p.review)}. Status: <b>{p.status}</b>.</Gate>);
+    const other = p.by !== side, you = side === 'tenant';
+    const who = p.by === 'owner' ? 'landlord' : 'tenant', waitingFor = p.by === 'owner' ? (you ? 'you' : t.tenant.name) : (you ? 'your landlord' : 'you');
+    const rows = planTable(t, p);
+    const msg = p.status === 'proposed'
+      ? <>Version {p.v}, proposed by the {who}: <b>{gbp(p.extra)} a month</b> towards the arrears on top of the rent, from {fD(p.first)}. Waiting for {waitingFor} to agree. Until it is agreed, {you ? 'you pay' : 'the tenant pays'} the normal rent of {gbp(t.rent)}.</>
+      : p.status === 'accepted' ? <>Agreed {fD(p.acceptedAt)} (version {p.v}): <b>{gbp(p.extra)} a month</b> on top of the rent, from {fD(p.first)}. Each month's instalment is included in the rent payment {you ? 'you are' : 'the tenant is'} asked for. Review {fD(p.review)}.</>
+      : <>Version {p.v}: {p.status}.</>;
+    out.push(<Gate key="g" tone={['accepted', 'completed'].includes(p.status) ? 'ok' : 'wait'} title={p.status === 'proposed' ? 'Proposed' : p.status === 'accepted' ? 'Agreed' : p.status === 'completed' ? 'Completed' : undefined}>{msg}</Gate>);
+    if (rows.length && ['proposed', 'accepted'].includes(p.status)) out.push(
+      <DataTable key="tbl" label="Payment plan schedule"
+        cols={[{ label: 'Due', grow: 0.9 }, { label: 'Rent', num: true, grow: 0.8 }, { label: 'Plan instalment', num: true, grow: 0.9 }, { label: 'Total to pay', num: true, grow: 0.9 }, { label: 'Status', grow: 0.9 }]}
+        rows={rows.map((r, i) => ({ key: r.d + i, cells: [fD(r.d), gbp(r.rent), gbp(r.instalment), <b>{gbp(r.total)}</b>, <Tag c={PLAN_ROW[r.key][1]}>{PLAN_ROW[r.key][0]}</Tag>] }))} />,
+      <Note key="tn">{rows.length} instalment{rows.length > 1 ? 's' : ''} clear {gbp(rows.reduce((a, r) => a + r.instalment, 0))} of arrears by {fD(rows[rows.length - 1].d)}, if the rent is also paid. After that, the rent of {gbp(t.rent)} only.</Note>);
     if (p.status === 'proposed') {
-      out.push(<PlanPreview key="pv" t={t} base={Math.max(0, b)} extra={p.extra} first={p.first} />);
       if (!readOnly) out.push(
         <Row key="r">
-          {other ? <Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, `/plans/${p.v}/accept`)), 'Agreement made')}>Accept version {p.v}</Btn> : <span className="note">Waiting for the other party.</span>}
+          {other ? <Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, `/plans/${p.v}/accept`)), you ? 'Plan agreed' : 'Agreement made')}>{you ? 'Agree to this plan' : "Accept the tenant's plan"}</Btn> : <span className="note">Waiting for {waitingFor} to agree.</span>}
           <Btn onClick={propose}>{other ? 'Counteroffer' : 'Change my proposal'}</Btn>
           {!other && <Btn kind="tertiary" onClick={() => act(() => api('POST', tPath(t, `/plans/${p.v}/withdraw`)), 'Proposal withdrawn')}>Withdraw</Btn>}
         </Row>);
     }
     if (p.status === 'accepted') {
       const g = planProgress(t, p);
-      out.push(<p key="ac">Agreed {fD(p.acceptedAt)} on a baseline of {gbp(p.baseline)}. Paid towards the plan: <b>{gbp(g.toPlan)}</b>. Remaining: <b>{gbp(g.remaining)}</b>. Expected by today: {gbp(g.expected)}.{g.newUnpaid > 0 && <> <span className="bad">New unpaid rent since agreement: {gbp(g.newUnpaid)}. Review the schedule.</span></>}</p>);
+      out.push(<p key="ac">Arrears when agreed: {gbp(p.baseline)}. Paid towards the plan: <b>{gbp(g.toPlan)}</b>. Remaining: <b>{gbp(g.remaining)}</b>. Expected by today: {gbp(g.expected)}.{g.newUnpaid > 0 && <> <span className="bad">New unpaid rent since agreement: {gbp(g.newUnpaid)}. Review the schedule.</span></>}</p>);
       if (g.behind) {
         out.push(<Gate key="bh">An instalment is behind. Open a review and offer revised terms.</Gate>);
         if (side === 'owner' && !readOnly && t.rec.state !== 'review') out.push(<Row key="rv"><Btn kind="primary" onClick={() => act(() => api('POST', tPath(t, '/plans/review')))}>Open review</Btn></Row>);

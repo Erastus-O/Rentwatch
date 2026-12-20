@@ -2,7 +2,7 @@
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
 // money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
+import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, curPlan, planTable, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
 import { noticeTenant } from './commands.js';
@@ -182,8 +182,10 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
       if (bal(t) <= -t.rent) continue; // already paid ahead
       const to = t.tenant.channel === 'text' ? t.tenant.phone : t.tenant.email;
       if (!to || t.tenant.channel === 'post') continue;
+      // With an agreed repayment plan, the instalment is included in the amount due.
+      const p = curPlan(t), pi = p?.status === 'accepted' ? planTable(t, p).find(x => x.key !== 'paid' && x.d <= due) : null;
       outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'reminder', channel: t.tenant.channel, recipient: to, subject: 'Rent due soon',
-        body: `Your rent of ${gbp(t.rent)} is due on ${fD(due)}.${settings.payConfig(t.orgId).enabled ? ' You can pay in RentWatch.' : ''}`, dedupe: `remind:${t.id}:${due}` });
+        body: (pi ? `Your rent of ${gbp(t.rent)} is due on ${fD(due)}, plus ${gbp(pi.instalment)} under your repayment plan: ${gbp(t.rent + pi.instalment)} in total.` : `Your rent of ${gbp(t.rent)} is due on ${fD(due)}.`) + (settings.payConfig(t.orgId).enabled ? ' You can pay in RentWatch.' : ''), dedupe: `remind:${t.id}:${due}` });
       n++;
     }
     return n;

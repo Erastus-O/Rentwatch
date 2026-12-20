@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { useEffect } from 'react';
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
@@ -33,12 +33,13 @@ export function TenantHome({ t, preview = false }) {
   // Paying in RentWatch: choose the amount and method, then the provider's checkout (simulated in the demo).
   const pay = t.pay || { enabled: false, methods: [] };
   const payRent = () => {
-    const suggest = suggestedPayment(t);
+    const suggest = suggestedPayment(t), pd = planDue(t);
     openDialog({
       title: 'Pay rent', ok: 'Continue to payment',
       intro: <>
         <p>Your payment goes straight to {t.orgName} through a regulated payment provider. There is no fee for you.</p>
-        {suggest > 0 && <Note>{b > 0 ? `Our statement shows ${gbp(b)} outstanding.` : `Your next rent of ${gbp(t.rent)} is due ${fD(nextDue(t))}.`}</Note>}
+        {pd ? <Note>Under your repayment plan: {pd.rent > 0 && <>rent {gbp(pd.rent)} + </>}instalment {gbp(pd.instalment)} = <b>{gbp(pd.total)}</b>, due {fD(pd.due)}.</Note>
+          : suggest > 0 && <Note>{b > 0 ? `Our statement shows ${gbp(b)} outstanding.` : `Your next rent of ${gbp(t.rent)} is due ${fD(nextDue(t))}.`}</Note>}
       </>,
       fields: [
         { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: suggest ? (suggest / 100).toFixed(2) : '', attrs: { min: 1, step: '0.01', max: (maxPayment(t) / 100).toFixed(2) } },
