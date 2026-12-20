@@ -25,6 +25,10 @@ test('the landlord triggers a message to the tenant by email', async () => {
   assert.ok(mine.notices.some(n => n.title === mail.subject), 'and in the tenant\'s notifications');
   assert.equal((await o.post(P(hg), { kind: 'missed' })).status, 409, 'at most once a day');
   assert.equal((await o.post(P(hg), { kind: 'upcoming' })).status, 200, 'another kind can still go');
+  assert.match(triggerMessage(f4, 'possession').why, /only possible once 3 months' rent is owed/, 'not below Ground 8');
+  const pn = await o.post(P(hg), { kind: 'possession' });
+  assert.equal(pn.status, 200, JSON.stringify(pn.data));
+  assert.match((await t.get('/api/state')).data.tenancy.notices.slice(-1)[0].body, /This message is not that notice/);
   const after = await tenancyByAddress(o, '12 Hawthorn');
-  assert.equal(after.rec.triggers.length, 2);
+  assert.equal(after.rec.triggers.length, 3);
 });

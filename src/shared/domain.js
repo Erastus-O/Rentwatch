@@ -258,7 +258,7 @@ export const NOTICE = {
 // Each has a default text built from the account; `why` says why it can't be sent right now (or is empty).
 export const TRIGGER_MESSAGES = [
   ['upcoming', 'Upcoming payment'], ['shortfall', 'Shortfall'], ['missed', 'Missed payment'],
-  ['plan', 'Payment plan instalment'], ['reminder', 'Formal reminder'],
+  ['plan', 'Payment plan instalment'], ['reminder', 'Formal reminder'], ['possession', 'Possession notice'],
 ];
 export function triggerMessage(t, kind, today = T0()) {
   const b = bal(t), unpaid = unpaidCharges(t), missed = unpaid.filter(c => c.d < today), p = curPlan(t), j = journey(t);
@@ -287,6 +287,15 @@ export function triggerMessage(t, kind, today = T0()) {
     case 'reminder': return {
       why: b <= 0 ? 'Nothing is owed.' : !j.reminderDue && j.nextReminder ? `A formal reminder was sent recently. The next one can go from ${fD(j.nextReminder)}.` : '',
       ...NOTICE.reminder(t) };
+    // A warning that the landlord intends to seek possession, once Ground 8 is met (3 months' rent owed). It is not
+    // the legal notice: Form 3 is served formally and recorded on the Possession tab.
+    case 'possession': {
+      const g = g8(t), months = (Math.max(0, g.q) / t.rent).toFixed(1);
+      return {
+        why: !g.ok ? `Possession is only possible once 3 months' rent is owed (${gbp(g.thr)}). ${gbp(Math.max(0, g.q))} is owed now.` : t.legal?.service ? 'A possession notice has already been served.' : '',
+        title: `Your landlord intends to seek possession of ${t.address}`,
+        body: `${gbp(Math.max(0, b))} rent is owed on your account, about ${months} months' rent. Because at least 3 months' rent is unpaid, your landlord intends to serve a formal notice seeking possession of your home (Form 3, under Section 8 of the Housing Act 1988). This message is not that notice: the formal notice will be served on you separately and will say what happens next.\n\nYou may still be able to avoid this. Please pay what you can now, or agree a repayment plan with your landlord in RentWatch. If you get Universal Credit, you can ask for your housing costs to be paid to your landlord.\n\nGet free, independent advice as soon as possible: Shelter 0808 800 4444, Citizens Advice 0800 144 8848, StepChange 0800 138 1111, National Debtline 0808 808 4000.` + sign };
+    }
     default: return null;
   }
 }
