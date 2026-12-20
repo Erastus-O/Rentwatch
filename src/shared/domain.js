@@ -560,7 +560,9 @@ const str2 = v => String(v ?? '').trim();
 /* ---------------- inventories ----------------
    A check-in inventory records the home's condition when the tenant moves in; the check-out compares
    against it when they leave. Together they are the main evidence in a deposit dispute. */
-export const INV_TYPES = [['checkin', 'Check-in inventory'], ['checkout', 'Check-out inventory']];
+export const INV_TYPES = [['checkin', 'Check-in inventory'], ['midterm', 'Mid-tenancy check'], ['checkout', 'Check-out inventory']];
+// A mid-tenancy check is a routine look at the home's condition during the tenancy. The tenant must get at
+// least 24 hours' written notice, so it can't be booked for today.
 export const invLabel = k => (INV_TYPES.find(x => x[0] === k) || [k, k])[1];
 export const INV_STATUS = { booked: ['Booked', 't-info'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
 export const currentInventory = (t, type) => (t.inventories || []).filter(i => i.type === type && i.status !== 'cancelled').slice(-1)[0] || null;

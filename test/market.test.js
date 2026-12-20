@@ -128,3 +128,21 @@ test('inventories: book, confirm, move, complete, tenant comments; tenants never
   // Tenants cannot book inventories.
   assert.equal((await t.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-02-01', time: '10:00' })).status, 404);
 });
+
+test('mid-tenancy checks: active tenancies only, 24 hours notice, one booking at a time, repeatable', async () => {
+  const o = await env.client().owner();
+  const { addDays, T0 } = await import('../src/shared/domain.js');
+  const ch = await tenancyByAddress(o, '5 Chapel'), draft = await tenancyByAddress(o, '21 Otley');
+  const I = t => `/api/tenancies/${t.id}/inventories`;
+  const book = (t, date, extra = {}) => o.post(I(t), { type: 'midterm', date, time: '10:00', conductor: 'self', tenantInvited: false, ...extra });
+  assert.equal((await book(draft, addDays(T0(), 3))).status, 400, 'not before the tenancy starts');
+  assert.equal((await book(ch, T0())).status, 400, 'not today: the tenant needs 24 hours notice');
+  const r = await book(ch, addDays(T0(), 1));
+  assert.equal(r.status, 200);
+  const inv = (await tenancyByAddress(o, '5 Chapel')).inventories.find(i => i.id === r.data.result.id);
+  assert.equal(inv.tenantInvited, true, 'the tenant is always told: that is the notice');
+  assert.equal((await book(ch, addDays(T0(), 5))).status, 409, 'one mid-tenancy check booked at a time');
+  assert.equal((await o.put(`${I(ch)}/${inv.id}`, { date: T0(), time: '09:00' })).status, 400, 'cannot move it to today either');
+  assert.equal((await o.post(`${I(ch)}/${inv.id}/complete`, { completed: T0(), reportRef: 'MID-1', summary: 'Clean and tidy; small leak under the kitchen sink.', differences: 'Leak under sink: plumber booked.' })).status, 200);
+  assert.equal((await book(ch, addDays(T0(), 90))).status, 200, 'another one can be booked after the last is done');
+});

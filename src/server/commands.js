@@ -529,17 +529,20 @@ function tellTenant(t, ctx, subject, body, key) {
 }
 
 export function bookInventory(t, body, ctx) {
-  const type = oneOf(body.type, INV_TYPES.map(x => x[0]), 'Choose check-in or check-out.');
+  const type = oneOf(body.type, INV_TYPES.map(x => x[0]), 'Choose check-in, mid-tenancy check or check-out.');
   if (type === 'checkin' && !['draft', 'active'].includes(t.status)) throw bad('A check-in can be booked while the tenancy is being set up or is active.');
-  if (type === 'checkout' && t.status !== 'active') throw bad('A check-out can be booked while the tenancy is active.');
+  if (type !== 'checkin' && t.status !== 'active') throw bad(`A ${invLabel(type).toLowerCase()} can be booked while the tenancy is active.`);
   const cur = currentInventory(t, type);
-  if (cur) throw conflict(`A ${invLabel(type).toLowerCase()} is already ${cur.status}. ${cur.status === 'booked' ? 'Change or cancel that booking instead.' : ''}`.trim());
+  // Check-in and check-out happen once; mid-tenancy checks repeat, one booking at a time.
+  if (cur && (type !== 'midterm' || cur.status === 'booked')) throw conflict(`A ${invLabel(type).toLowerCase()} is already ${cur.status}. ${cur.status === 'booked' ? 'Change or cancel that booking instead.' : ''}`.trim());
   const d = date(body.date, 'Choose a valid date.');
   if (d < T0()) throw bad('Choose today or a later date.');
+  if (type === 'midterm' && d <= T0()) throw bad('Give the tenant at least 24 hours\' notice: choose tomorrow or later.');
   const time = TIME(body.time);
   const conductor = body.conductor === 'clerk' ? 'clerk' : 'self';
   const clerk = conductor === 'clerk' ? { name: need(body.clerkName, 'Enter the inventory clerk\'s name.', 120), company: str(body.clerkCompany, 120), contact: str(body.clerkContact, 120) } : null;
-  const inv = { id: uid(), type, status: 'booked', date: d, time, conductor, clerk, tenantInvited: body.tenantInvited !== false && body.tenantInvited !== '0',
+  // The tenant is always told about a mid-tenancy check: that is the written notice.
+  const inv = { id: uid(), type, status: 'booked', date: d, time, conductor, clerk, tenantInvited: type === 'midterm' || (body.tenantInvited !== false && body.tenantInvited !== '0'),
     notes: str(body.notes, 800), booked: now(), by: ctx.actor, attendance: null, history: [] };
   (t.inventories = t.inventories || []).push(inv);
   ctx.audit(`${invLabel(type)} booked for ${whenText(inv)}${clerk ? ' with ' + clerk.name + (clerk.company ? ' (' + clerk.company + ')' : '') : ', carried out by the landlord'}.`, 'shared');
@@ -552,6 +555,7 @@ export function rescheduleInventory(t, body, ctx) {
   if (i.status !== 'booked') throw conflict('Only a booked inventory can be moved.');
   const d = date(body.date, 'Choose a valid date.');
   if (d < T0()) throw bad('Choose today or a later date.');
+  if (i.type === 'midterm' && d <= T0()) throw bad('Give the tenant at least 24 hours\' notice: choose tomorrow or later.');
   const time = TIME(body.time);
   i.history.push({ date: i.date, time: i.time, t: now() });
   Object.assign(i, { date: d, time, attendance: null });
@@ -576,7 +580,7 @@ export function completeInventory(t, body, ctx) {
   if (summary.length < 15) throw bad('Summarise the condition in a sentence or two.');
   const keys = body.keys === '' || body.keys == null ? null : Number(body.keys);
   if (keys !== null && !(Number.isInteger(keys) && keys >= 0 && keys <= 50)) throw bad('Enter the number of keys as a whole number.');
-  const differences = i.type === 'checkout' ? need(body.differences, 'Record the differences from the check-in, or write "None".', 3000) : '';
+  const differences = i.type === 'checkout' ? need(body.differences, 'Record the differences from the check-in, or write "None".', 3000) : i.type === 'midterm' ? str(body.differences, 3000) : '';
   Object.assign(i, { status: 'completed', completed: done, reportRef: report, summary, differences,
     meters: { electric: str(body.electric, 30), gas: str(body.gas, 30), water: str(body.water, 30) }, keys, tenantPresent: body.tenantPresent === true || body.tenantPresent === '1', completedBy: ctx.actor, tenantResponse: null });
   ctx.audit(`${invLabel(i.type)} completed on ${fD(done)}. Report: ${report}. The tenant can agree with it or add comments.`, 'shared');

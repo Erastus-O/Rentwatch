@@ -1,6 +1,6 @@
-// Inventories: book a check-in when a tenant moves in and a check-out when they leave, then record the report.
+// Inventories: book a check-in when a tenant moves in, mid-tenancy checks, and a check-out when they leave; then record the report.
 import { Chip } from '@nokgridcore/ui/chip';
-import { T0, fD, fT, invLabel, currentInventory, inventoryNotes, INV_STATUS } from '../src/shared/domain.js';
+import { T0, fD, fT, invLabel, currentInventory, inventoryNotes, INV_STATUS, INV_TYPES } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Figs, Panel, Note, DataTable, Details, KeyVals } from './ui.jsx';
@@ -19,6 +19,26 @@ export function responseTag(i) {
   return i.tenantResponse.answer === 'agreed' ? <Tag c="t-ok">Tenant agreed</Tag> : <Tag c="t-red">Tenant commented</Tag>;
 }
 
+const TYPE_NOTE = {
+  checkin: 'Book it for the day the tenant moves in, before they unpack. The tenant is invited to attend and can agree with or comment on the report.',
+  midterm: 'A routine look at the condition of the home during the tenancy. The tenant is told straight away; that is their written notice, so book at least 24 hours ahead.',
+  checkout: 'Book it for the day the tenant leaves, after they have moved out. The report is compared with the check-in to decide any deposit deductions.',
+};
+const tomorrow = () => { const d = new Date(T0() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+const defaultDate = (t, type) => (type === 'checkin' ? (t && t.start >= T0() ? t.start : '') : type === 'midterm' ? tomorrow() : '');
+const bookingFields = (typeOf, startValue) => [
+  { name: 'date', label: 'Date', type: 'date', required: true, value: startValue },
+  { name: 'time', label: 'Time', type: 'time', required: true, value: '10:00' },
+  { name: 'conductor', label: 'Who carries it out', type: 'select', value: 'clerk', options: [['clerk', 'An independent inventory clerk'], ['self', 'I will do it myself']] },
+  { name: 'clerkName', label: "Clerk's name", required: true, when: v => v.conductor === 'clerk' },
+  { name: 'clerkCompany', label: 'Company (optional)', when: v => v.conductor === 'clerk' },
+  { name: 'clerkContact', label: 'Clerk phone or email (optional)', when: v => v.conductor === 'clerk', help: 'Not shown to the tenant.' },
+  { name: 'tenantInvited', label: 'Invite the tenant to attend', type: 'checkbox', value: true, when: v => typeOf(v) !== 'midterm' },
+  { name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'For example where the keys are. Not shown to the tenant.' },
+];
+const booked = type => `${invLabel(type)} booked${type === 'midterm' ? '. The tenant has been given notice.' : ''}`;
+
+// Book from a home's row (type known) or move an existing booking.
 export function bookDialog(ctx, t, type, existing) {
   const { openDialog, run } = ctx;
   const moving = !!existing;
@@ -27,27 +47,36 @@ export function bookDialog(ctx, t, type, existing) {
     ok: moving ? 'Move booking' : 'Book',
     intro: <>
       <p><b>{t.address}</b>{t.tenant?.name ? ` · ${t.tenant.name}` : ''}</p>
-      <Note>{type === 'checkin'
-        ? 'Book it for the day the tenant moves in, before they unpack. The tenant is invited to attend and can agree with or comment on the report.'
-        : 'Book it for the day the tenant leaves, after they have moved out. The report is compared with the check-in to decide any deposit deductions.'}</Note>
+      <Note>{TYPE_NOTE[type]}</Note>
       {moving && existing.attendance?.answer === 'change' && <Note>The tenant asked for: “{existing.attendance.note}”</Note>}
     </>,
     fields: moving ? [
       { name: 'date', label: 'Date', type: 'date', required: true, value: existing.date },
       { name: 'time', label: 'Time', type: 'time', required: true, value: existing.time },
-    ] : [
-      { name: 'date', label: 'Date', type: 'date', required: true, value: type === 'checkin' && t.start >= T0() ? t.start : '' },
-      { name: 'time', label: 'Time', type: 'time', required: true, value: '10:00' },
-      { name: 'conductor', label: 'Who carries it out', type: 'select', value: 'clerk', options: [['clerk', 'An independent inventory clerk'], ['self', 'I will do it myself']] },
-      { name: 'clerkName', label: "Clerk's name", required: true, when: v => v.conductor === 'clerk' },
-      { name: 'clerkCompany', label: 'Company (optional)', when: v => v.conductor === 'clerk' },
-      { name: 'clerkContact', label: 'Clerk phone or email (optional)', when: v => v.conductor === 'clerk', help: 'Not shown to the tenant.' },
-      { name: 'tenantInvited', label: 'Invite the tenant to attend', type: 'checkbox', value: true },
-      { name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'For example where the keys are. Not shown to the tenant.' },
-    ],
+    ] : bookingFields(() => type, defaultDate(t, type)),
     submit: v => run(() => moving
       ? api('PUT', `/api/tenancies/${t.id}/inventories/${existing.id}`, v)
-      : api('POST', `/api/tenancies/${t.id}/inventories`, { ...v, type }), moving ? 'Booking moved. The tenant has been asked to confirm.' : `${invLabel(type)} booked`),
+      : api('POST', `/api/tenancies/${t.id}/inventories`, { ...v, type }), moving ? 'Booking moved. The tenant has been asked to confirm.' : booked(type)),
+  });
+}
+
+// The page's "Book an inventory" button: choose the home and the type first.
+function bookAnyDialog(ctx, homes, pre = {}) {
+  const byId = id => homes.find(t => t.id === id);
+  const first = byId(pre.tid) || homes[0];
+  const firstType = pre.type || (first && !currentInventory(first, 'checkin') ? 'checkin' : 'midterm');
+  ctx.openDialog({
+    title: 'Book an inventory', ok: 'Book',
+    intro: v => { const t = byId(v.tid); const ty = v.type; return <>
+      <Note>{TYPE_NOTE[ty]}</Note>
+      {t && ty !== 'checkin' && t.status !== 'active' && <Note>This home's tenancy hasn't started yet, so only a check-in can be booked.</Note>}
+    </>; },
+    fields: [
+      { name: 'tid', label: 'Home', type: 'select', required: true, value: first?.id || '', options: homes.map(t => [t.id, `${short(t.address)}${t.tenant?.name ? ' · ' + t.tenant.name : ''}`]) },
+      { name: 'type', label: 'Type', type: 'select', required: true, value: firstType, options: INV_TYPES },
+      ...bookingFields(v => v.type, defaultDate(first, firstType)),
+    ],
+    submit: v => { const { tid, ...rest } = v; return ctx.run(() => api('POST', `/api/tenancies/${tid}/inventories`, rest), booked(v.type)); },
   });
 }
 
@@ -59,7 +88,8 @@ function completeDialog(ctx, t, i) {
       { name: 'completed', label: 'Date carried out', type: 'date', required: true, value: i.date <= T0() ? i.date : T0() },
       { name: 'reportRef', label: 'Report reference or location', required: true, help: 'For example "INV-2026-014, PDF in Google Drive".' },
       { name: 'summary', label: 'Condition summary', type: 'textarea', required: true, height: 110 },
-      ...(i.type === 'checkout' ? [{ name: 'differences', label: 'Differences from the check-in', type: 'textarea', required: true, height: 90, help: 'Damage beyond fair wear and tear, missing items, cleaning. Write "None" if there are none.' }] : []),
+      ...(i.type === 'checkout' ? [{ name: 'differences', label: 'Differences from the check-in', type: 'textarea', required: true, height: 90, help: 'Damage beyond fair wear and tear, missing items, cleaning. Write "None" if there are none.' }]
+        : i.type === 'midterm' ? [{ name: 'differences', label: 'Repairs or issues found (optional)', type: 'textarea', height: 90, help: 'For example a leak, damp or a broken appliance, and who will fix it.' }] : []),
       { name: 'electric', label: 'Electricity meter' },
       { name: 'gas', label: 'Gas meter' },
       { name: 'water', label: 'Water meter' },
@@ -82,12 +112,12 @@ function cancelDialog(ctx, t, i) {
 function Report({ i, t }) {
   return (
     <div className="inv-report">
-      <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />
+      {i.type !== 'midterm' && <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />}
       <KeyVals label="Report" items={[
         ['Carried out', `${fD(i.completed)} by ${i.conductor === 'clerk' ? i.clerk?.name + (i.clerk?.company ? ', ' + i.clerk.company : '') : 'the landlord'}`],
         ['Report', i.reportRef],
         ['Condition', i.summary],
-        ...(i.type === 'checkout' ? [['Differences from check-in', i.differences]] : []),
+        ...(i.type === 'checkout' ? [['Differences from check-in', i.differences]] : i.type === 'midterm' ? [['Repairs or issues found', i.differences || 'None recorded']] : []),
         ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],
         ['Keys', i.keys ?? 'Not recorded'],
         ['Tenant present', i.tenantPresent ? 'Yes' : 'No'],
@@ -108,7 +138,7 @@ const FILTERS = [
   ['completed', 'Completed', i => i.status === 'completed'],
   ['cancelled', 'Cancelled', i => i.status === 'cancelled'],
 ];
-const TYPES = [['all', 'All types'], ['checkin', 'Check-in'], ['checkout', 'Check-out']];
+const TYPES = [['all', 'All types'], ['checkin', 'Check-in'], ['midterm', 'Mid-tenancy'], ['checkout', 'Check-out']];
 const STATE_TAG = { upcoming: ['Upcoming', 't-info'], overdue: ['Overdue', 't-red'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
 
 export function Inventories() {
@@ -134,14 +164,19 @@ export function Inventories() {
     const i = currentInventory(t, type);
     if (!i) {
       const can = type === 'checkin' ? true : t.status === 'active';
-      return can ? <Btn kind="secondary" size="xs" icon="CalendarClock" iconPosition="left" onClick={() => bookDialog(ctx, t, type)} aria-label={`Book ${type === 'checkin' ? 'check-in' : 'check-out'} for ${t.address}`}>Book</Btn> : <span className="note-i">After the tenancy starts</span>;
+      return can ? <Btn kind="secondary" size="xs" icon="CalendarClock" iconPosition="left" onClick={() => bookDialog(ctx, t, type)} aria-label={`Book ${invLabel(type).toLowerCase()} for ${t.address}`}>Book</Btn> : <span className="note-i">After the tenancy starts</span>;
     }
+    if (type === 'midterm' && i.status === 'completed' && t.status === 'active')
+      return <span className="an-stack"><span className="note-i">Last: {fD(i.completed)}</span><Btn kind="secondary" size="xs" onClick={() => bookDialog(ctx, t, type)} aria-label={`Book another mid-tenancy check for ${t.address}`}>Book next</Btn></span>;
     return <span className="an-stack"><Tag c={INV_STATUS[i.status][1]}>{INV_STATUS[i.status][0]}</Tag><span className="note-i">{i.status === 'booked' ? `${fD(i.date)}, ${i.time}` : fD(i.completed)}</span></span>;
   };
 
   return (
     <>
-      <div className="top"><div><h1>Inventories</h1><Note>Book a check-in inventory when a tenant moves in and a check-out when they leave. Together they are your main evidence if there is a deposit dispute.</Note></div></div>
+      <div className="top">
+        <div><h1>Inventories</h1><Note>Book a check-in when a tenant moves in, mid-tenancy checks while they live there, and a check-out when they leave. Together they are your main evidence if there is a deposit dispute.</Note></div>
+        <Row><Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => bookAnyDialog(ctx, homes)} disabled={!homes.length}>Book an inventory</Btn></Row>
+      </div>
       <Figs items={[
         [upcoming.length, 'Upcoming bookings'],
         [waiting, 'Reports awaiting the tenant', waiting > 0],
@@ -192,10 +227,10 @@ export function Inventories() {
 
       <Panel title="Every home">
         <DataTable label="Inventory status by home"
-          cols={[{ label: 'Home', grow: 1.5 }, { label: 'Tenant', grow: 1.2 }, { label: 'Move-in', grow: 0.9 }, { label: 'Check-in', grow: 1.3 }, { label: 'Check-out', grow: 1.3 }, { label: 'To note', grow: 2.2 }]}
+          cols={[{ label: 'Home', grow: 1.5 }, { label: 'Tenant', grow: 1.2 }, { label: 'Move-in', grow: 0.9 }, { label: 'Check-in', grow: 1.3 }, { label: 'Mid-tenancy', grow: 1.3 }, { label: 'Check-out', grow: 1.3 }, { label: 'To note', grow: 2 }]}
           rows={homes.map(t => ({
             key: t.id,
-            cells: [short(t.address), t.tenant?.name || '—', t.start ? fD(t.start) : '—', cell(t, 'checkin'), cell(t, 'checkout'), inventoryNotes(t).join(' ') || 'Nothing to note.'],
+            cells: [short(t.address), t.tenant?.name || '—', t.start ? fD(t.start) : '—', cell(t, 'checkin'), cell(t, 'midterm'), cell(t, 'checkout'), inventoryNotes(t).join(' ') || 'Nothing to note.'],
           }))} />
       </Panel>
     </>

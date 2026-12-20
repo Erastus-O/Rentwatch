@@ -175,7 +175,7 @@ function TenantInventory({ t, preview }) {
           <KeyVals label="Report summary" items={[
             ['Carried out', `${fD(i.completed)}${i.conductor === 'clerk' && i.clerk ? ' by ' + i.clerk.name : ''}`],
             ['Condition', i.summary],
-            ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : []),
+            ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : i.type === 'midterm' && i.differences ? [['Repairs or issues found', i.differences]] : []),
             ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],
             ['Keys', i.keys ?? 'Not recorded'],
             ['Full report', i.reportRef + ((t.documents || []).some(d => d.kind === i.type && d.status === 'current') ? ' (download it above)' : ' (ask your landlord for a copy)')],
