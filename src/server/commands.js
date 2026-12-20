@@ -354,9 +354,21 @@ export function updateEvidence(t, body, ctx) {
   const delivered = optDate(body.delivered, 'Enter a valid delivery date.'), review = optDate(body.review, 'Enter a valid review date.');
   if (applies && delivered > T0()) throw bad('The delivery date cannot be in the future.');
   if (e.ref && (e.ref !== str(body.ref) || e.review !== review)) (e.history = e.history || []).push({ ref: e.ref, review: e.review, delivered: e.delivered, verifier: e.verifier, t: now() });
+  const before = JSON.stringify([e.applies, e.ref, e.delivered, e.review]);
   Object.assign(e, { applies, basis: applies ? '' : str(body.basis, 300), ref: str(body.ref, 80), delivered, review, verifier: str(body.verifier, 120), owner: str(body.owner, 120) || ctx.actor });
   t.evidence[k] = e;
   ctx.audit(`Evidence updated: ${l} (${evStatus(t, k)}).`);
+  // The tenant is told whenever the details of one of their documents change: in RentWatch always, by email
+  // unless contact is paused or restricted.
+  if (t.status === 'active' && before !== JSON.stringify([e.applies, e.ref, e.delivered, e.review])) {
+    const title = `${l}: details updated`;
+    const body2 = applies
+      ? `Your landlord has updated the ${l.toLowerCase()}${e.ref ? `, reference ${e.ref}` : ''}${delivered ? `, given ${fD(delivered)}` : ''}${review ? `, next due ${fD(review)}` : ''}. You can see your documents in RentWatch. Tell your landlord if anything is wrong.`
+      : `Your landlord has recorded that the ${l.toLowerCase()} does not apply to your home: ${e.basis}. Tell your landlord if you think it does.`;
+    (t.notices = t.notices || []).push({ id: uid(), kind: 'document', title, body: body2, t: now(), read: false });
+    if (t.tenant.email && !contactRestricted(t)) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'document', channel: 'email', recipient: t.tenant.email, subject: title, body: body2, dedupe: `evid:${t.id}:${k}:${now()}` });
+    ctx.audit(`Tenant notified: ${title}.`, 'shared');
+  }
 }
 
 /* ---------------- legal review ---------------- */

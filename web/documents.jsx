@@ -1,12 +1,16 @@
-// Check-in and check-out reports attached to a tenancy. The landlord uploads; the tenant downloads.
+// Documents attached to a tenancy: inventory reports, the tenancy's evidence and insurance papers. The landlord
+// uploads; the tenant opens the current version of everything except the insurance papers.
 import { useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
-import { fT } from '../src/shared/domain.js';
+import { fT, EVID } from '../src/shared/domain.js';
+import { Tag, KeyVals, DataTable } from './ui.jsx';
 import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note } from './ui.jsx';
 
-export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report', policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
+export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
+export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
+const PRIVATE = ['policy', 'insurer'];
 const MAX = 5 * 1024 * 1024;
 const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
 const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
@@ -53,7 +57,7 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
   const cur = docs.find(d => d.status === 'current'), old = docs.filter(d => d.status === 'superseded');
   const upload = async file => {
     if (!file) return;
-    if (file.size > MAX) { toast('The file is larger than 5 MB. Save the report as a smaller PDF, or upload the key pages.'); return; }
+    if (file.size > MAX) { toast('The file is larger than 5 MB. Save it as a smaller PDF, or upload the key pages.'); return; }
     setBusy(true);
     try {
       const data = await readFile(file);
@@ -88,5 +92,81 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
         </details>
       )}
     </div>
+  );
+}
+
+// A file picker that uploads straight away, as a new document or a new version of one.
+export function UploadButton({ t, kind, label, size = 'sm' }) {
+  const { run, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const upload = async file => {
+    if (!file) return;
+    if (file.size > MAX) { toast('The file is larger than 5 MB. Save it as a smaller PDF, or upload the key pages.'); return; }
+    setBusy(true);
+    try {
+      const data = await readFile(file);
+      await run(() => api('POST', tPath(t, '/documents'), { kind, name: file.name, data }),
+        PRIVATE.includes(kind) || t.status !== 'active' ? `${DOC_KINDS[kind]} uploaded` : `${DOC_KINDS[kind]} uploaded. The tenant has been told.`);
+    } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
+  return (
+    <label className={'file-btn file-btn-' + size + (busy ? ' busy' : '')}>
+      <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${DOC_KINDS[kind].toLowerCase()}`} />
+      <span>{busy ? 'Uploading…' : label}</span>
+    </label>
+  );
+}
+
+// Opens a document: its details, a preview for photos, a download, and (for the landlord) earlier versions.
+export async function viewDocument(ctx, t, d, { landlord = true } = {}) {
+  const { openDialog, toast } = ctx;
+  let preview = null;
+  if (d.mime.startsWith('image/')) {
+    try { const r = await api('GET', tPath(t, `/documents/${d.id}`)); preview = `data:${r.mime};base64,${r.data}`; } catch { /* the details still show */ }
+  }
+  const old = landlord ? (t.documents || []).filter(x => x.kind === d.kind && x.status === 'superseded') : [];
+  const shared = !PRIVATE.includes(d.kind);
+  openDialog({
+    title: DOC_KINDS[d.kind], k: 'doc' + d.id, ok: 'Done', cancel: false, submit: () => {},
+    intro: <>
+      {preview && <img className="doc-preview" src={preview} alt={`${DOC_KINDS[d.kind]}: ${d.name}`} />}
+      <KeyVals label="Document details" items={[
+        ['File', d.name], ['Type', `${typeLabel(d.mime)} · ${kb(d.size)}`], ['Added', `${fT(d.t)}${d.by ? ` by ${d.by}` : ''}`],
+        ...(landlord ? [['Tenant', !shared ? 'Not shared: only you can see it' : d.notified ? `Told ${fT(d.notified)}, and can open it` : 'Can open it']] : []),
+      ]} />
+      <Row><Btn icon="Download" iconPosition="left" onClick={() => downloadDocument(t, d).catch(e => toast(e.message))}>Download {d.mime === 'application/pdf' ? 'PDF' : 'file'}</Btn></Row>
+      {old.length > 0 && <>
+        <h3>Earlier versions</h3>
+        {old.map(x => <FileRow key={x.id} t={t} d={x} />)}
+        <Note>Earlier versions stay with the tenancy and are only visible to you.</Note>
+      </>}
+    </>,
+  });
+}
+
+// Every document on the tenancy in one table. The landlord can view, upload and replace; the tenant is told
+// about each new or replaced document they can see.
+export function DocumentsTable({ t, canEdit = false }) {
+  const ctx = useApp();
+  const docs = t.documents || [];
+  const cur = k => docs.find(d => d.kind === k && d.status === 'current');
+  const kinds = ['checkin', 'checkout', ...EVID.filter(([k]) => t.evidence?.[k]?.applies !== false).map(([k]) => k), ...PRIVATE.filter(k => cur(k))];
+  return (
+    <DataTable label="Documents" empty="No documents."
+      cols={[{ label: 'Document', grow: 1.8 }, { label: 'File', grow: 1.5 }, { label: 'Updated', grow: 1 }, { label: 'Tenant', grow: 1.1 }, { label: 'Actions', grow: 1.2 }]}
+      rows={kinds.map(k => {
+        const d = cur(k), versions = docs.filter(x => x.kind === k).length;
+        return { key: k, cells: [
+          <span className="an-stack"><b>{DOC_KINDS[k]}</b>{versions > 1 && <span className="note-i">{versions} versions</span>}</span>,
+          d ? d.name : <span className="note-i">Not uploaded</span>,
+          d ? <span className="an-stack"><span>{fT(d.t)}</span>{d.by && <span className="note-i">by {d.by}</span>}</span> : '—',
+          PRIVATE.includes(k) ? <Tag c="t-mute">Only you</Tag> : !d ? '—' : d.notified ? <span className="an-stack"><Tag c="t-ok">Told</Tag><span className="note-i">{fT(d.notified)}</span></span> : <Tag c="t-info">Can open it</Tag>,
+          <Row className="tight">
+            {d && <Btn kind="link" onClick={() => viewDocument(ctx, t, d).catch(e => ctx.toast(e.message))} aria-label={`View ${DOC_KINDS[k].toLowerCase()}`}>View</Btn>}
+            {canEdit && <UploadButton t={t} kind={k} label={d ? 'Replace' : 'Upload'} />}
+          </Row>,
+        ] };
+      })} />
   );
 }

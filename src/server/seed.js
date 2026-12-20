@@ -92,6 +92,16 @@ export async function seed({ db, repo, billing }) {
       'Bedrooms: carpets good, walls clean, windows lock.', '', 'Meters: electricity 04512, gas 01877. Keys handed over: 4.']);
     db.run(`INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at) VALUES (?,?,?, 'checkin', ?, 'application/pdf', ?, ?, 'current', 'Sam Patel', ?)`,
       uid(), orgId, T1.id, 'Check-in report - 12 Hawthorn Grove.pdf', pdf.length, pdf.toString('base64'), Date.parse(s1 + 'T15:00:00Z'));
+    // The tenancy's evidence documents (fictional demo copies). The gas safety record has an earlier version.
+    const evDoc = (kind, name, lines, at, status = 'current', notified = at + 60e3) => {
+      const b = demoPdf(lines);
+      db.run(`INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at, notified_at) VALUES (?,?,?,?,?, 'application/pdf', ?, ?, ?, 'Sam Patel', ?, ?)`,
+        uid(), orgId, T1.id, kind, name, b.length, b.toString('base64'), status, at, notified);
+    };
+    evDoc('gas', 'Gas safety record 2025 - 12 Hawthorn Grove.pdf', ['Landlord gas safety record (fictional demo)', '12 Hawthorn Grove, Leeds', 'Boiler and hob checked: safe.', 'Engineer: Gas Safe 000000 (fictional).'], Date.parse(s1 + 'T10:00:00Z'), 'superseded');
+    evDoc('gas', 'Gas safety record 2026 - 12 Hawthorn Grove.pdf', ['Landlord gas safety record (fictional demo)', '12 Hawthorn Grove, Leeds', 'Annual check: boiler, hob and flue safe.', 'Engineer: Gas Safe 000000 (fictional).'], ts - 40 * 864e5);
+    evDoc('epc', 'EPC - 12 Hawthorn Grove.pdf', ['Energy performance certificate (fictional demo)', '12 Hawthorn Grove, Leeds', 'Rating: C (72).'], Date.parse(s1 + 'T10:30:00Z'));
+    evDoc('deposit', 'Deposit protection certificate - HG12-ELLIS.pdf', ['Deposit protection certificate (fictional demo)', 'Deposit £1,096 protected for Jordan Ellis.', 'Prescribed information served at the start of the tenancy.'], Date.parse(s1 + 'T11:00:00Z'));
     audit(T1, 'Supportive message sent by email.', 'shared');
     audit(T1, 'Landlord proposed version 1: £200 a month extra towards arrears.', 'shared');
 

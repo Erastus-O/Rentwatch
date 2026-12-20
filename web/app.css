@@ -549,3 +549,4 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .msg-body { white-space: pre-line; margin: var(--nok-space-3) 0 0; }
 .msg-sent { list-style: none; padding: 0; margin: var(--nok-space-2) 0 0; display: grid; gap: 6px; }
 .msg-sent time { color: var(--nok-color-text-secondary); margin-right: 6px; }
+.doc-preview { display: block; max-width: 100%; max-height: 360px; margin: 0 auto var(--nok-space-3); border-radius: 12px; border: 1px solid var(--nok-color-border-default); }

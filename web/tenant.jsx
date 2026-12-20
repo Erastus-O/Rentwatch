@@ -5,14 +5,15 @@ import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
-import { DocumentBlock, downloadReceipt } from './documents.jsx';
+import { DocumentBlock, downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
 const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']];
 const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['easy read', 'Easy read'], ['translated', 'Translated']];
 
 export function TenantHome({ t, preview = false }) {
-  const { run, openDialog, toast, refresh } = useApp();
+  const ctx = useApp();
+  const { run, openDialog, toast, refresh } = ctx;
   const b = bal(t), rows = ledgerRows(t), ended = t.status === 'returned' || t.status === 'archived';
   const shared = (t.audit || []).slice().reverse();
   // Notifications from the recovery flow. Opening the account marks them as read.
@@ -149,10 +150,12 @@ export function TenantHome({ t, preview = false }) {
           <DataTable label="Unfinished payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
             rows={t.payments.filter(x => x.status !== 'succeeded').slice(0, 8).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} /></>}
       </Panel>}
-      {((t.inventories || []).length > 0 || (t.documents || []).length > 0) && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
-        {(t.documents || []).filter(d => d.status === 'current').map(d => (
-          <div key={d.id} className="tinv-doc"><h3>{d.kind === 'checkin' ? 'Check-in report' : 'Check-out report'}</h3><DocumentBlock t={t} kind={d.kind} /></div>
-        ))}
+      {(t.documents || []).length > 0 && <Panel title="Your documents" intro="Documents your landlord has given you about your home and tenancy. You're told each time one is added or updated.">
+        <DataTable label="Your documents" cols={[{ label: 'Document', grow: 1.8 }, { label: 'File', grow: 1.5 }, { label: 'Updated', grow: 1 }, { label: '', grow: 0.6 }]}
+          rows={(t.documents || []).filter(d => d.status === 'current').map(d => ({ key: d.id, cells: [<b>{DOC_KINDS[d.kind]}</b>, d.name, fT(d.t),
+            <Btn kind="link" onClick={() => viewDocument(ctx, t, d, { landlord: false }).catch(e => toast(e.message))} aria-label={`View ${DOC_KINDS[d.kind].toLowerCase()}`} disabled={preview}>View</Btn>] }))} />
+      </Panel>}
+      {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
         <TenantInventory t={t} preview={preview} />
       </Panel>}
       <div id="tplan" />

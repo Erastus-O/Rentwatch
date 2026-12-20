@@ -167,11 +167,11 @@ CREATE TABLE IF NOT EXISTS documents (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
   tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
-  kind TEXT NOT NULL CHECK (kind IN ('checkin','checkout','policy','insurer')),
+  kind TEXT NOT NULL,
   name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
   data TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('current','superseded')),
-  uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL
+  uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS documents_tenancy ON documents(tenancy_id, kind, created_at);
 CREATE TABLE IF NOT EXISTS listings (
@@ -218,18 +218,19 @@ export function openDb(file = ':memory:') {
 
 // Small in-place migrations for databases created by earlier builds.
 function migrate(db) {
-  // Documents gained the 'policy' and 'insurer' kinds; SQLite can't alter a CHECK, so rebuild the table.
+  // Documents gained more kinds (now checked in code, not by a CHECK) and a record of when the tenant was told.
+  // SQLite can't alter a CHECK, so rebuild the table.
   const d = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'`).get();
-  if (d && !String(d.sql).includes("'policy'")) {
+  if (d && !String(d.sql).includes('notified_at')) {
     db.exec(`BEGIN;
       DROP INDEX IF EXISTS documents_tenancy;
       ALTER TABLE documents RENAME TO documents_old;
       CREATE TABLE documents (
-        id TEXT PRIMARY KEY, org_id TEXT NOT NULL, tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
-        kind TEXT NOT NULL CHECK (kind IN ('checkin','checkout','policy','insurer')),
+        id TEXT PRIMARY KEY, org_id TEXT NOT NULL, tenancy_id TEXT NOT NULL REFERENCES tenancies(id), kind TEXT NOT NULL,
         name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('current','superseded')), uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-      INSERT INTO documents SELECT * FROM documents_old;
+        status TEXT NOT NULL CHECK (status IN ('current','superseded')), uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER);
+      INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at)
+        SELECT id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at FROM documents_old;
       DROP TABLE documents_old;
       CREATE INDEX documents_tenancy ON documents(tenancy_id, kind, created_at);
       COMMIT;`);
