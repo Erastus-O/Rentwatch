@@ -540,3 +540,12 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .struck { text-decoration: line-through; color: var(--nok-color-text-tertiary); font-weight: 400; }
 .pay-block { margin-top: var(--nok-space-4); }
 .pay-block h4 { margin: 0 0 calc(-1 * var(--nok-space-2)); font-size: 14px; color: var(--nok-color-text-secondary); }
+
+/* trigger message */
+.trigger .chips { margin: var(--nok-space-3) 0; }
+.msg-preview { background: var(--nok-color-background-sunken); border-radius: 16px; padding: var(--nok-space-4); margin-bottom: var(--nok-space-3); }
+.msg-head { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--nok-space-3); padding-bottom: var(--nok-space-3); border-bottom: 1px solid var(--nok-color-border-default); }
+.msg-head span { color: var(--nok-color-text-secondary); }
+.msg-body { white-space: pre-line; margin: var(--nok-space-3) 0 0; }
+.msg-sent { list-style: none; padding: 0; margin: var(--nok-space-2) 0 0; display: grid; gap: 6px; }
+.msg-sent time { color: var(--nok-color-text-secondary); margin-right: 6px; }

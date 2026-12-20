@@ -14,7 +14,7 @@ import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
 import { DocumentBlock, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
-import { RecoveryJourney, resolveDialog } from './journey.jsx';
+import { RecoveryJourney, resolveDialog, TriggerMessage } from './journey.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
@@ -274,7 +274,7 @@ function Account({ t }) {
 function Recovery({ t }) {
   return (
     <>
-      <RecoveryJourney t={t} />
+      <TriggerMessage t={t} />
       <div id="plan-panel" />
       <Panel collapsible title="Payment plan" intro="Current rent continues, plus a fixed monthly extra off the arrears. Either side can propose. A counteroffer replaces the older version, and only the other party can accept the current one. No interest and no new debt.">
         <PlanPanel t={t} side="owner" />

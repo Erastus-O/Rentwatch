@@ -261,6 +261,43 @@ export const NOTICE = {
   upheld: (t, note) => ({ title: `Your landlord agrees`, body: `Your landlord has reviewed what you raised and agrees.${note ? ' ' + note : ''} Your account will be corrected. Reminders resume only if anything is still owed.` }),
 };
 
+// Messages the landlord can send the tenant from the Recovery tab, by email and in their RentWatch notifications.
+// Each has a default text built from the account; `why` says why it can't be sent right now (or is empty).
+export const TRIGGER_MESSAGES = [
+  ['upcoming', 'Upcoming payment'], ['shortfall', 'Shortfall'], ['missed', 'Missed payment'],
+  ['plan', 'Payment plan instalment'], ['reminder', 'Formal reminder'],
+];
+export function triggerMessage(t, kind, today = T0()) {
+  const b = bal(t), unpaid = unpaidCharges(t), missed = unpaid.filter(c => c.d < today), p = curPlan(t), j = journey(t);
+  const live = t.status === 'active', next = live ? nextDue(t) : null;
+  const sign = `\n\nYou can pay, see your statement or get in touch in RentWatch.`;
+  switch (kind) {
+    case 'upcoming': return {
+      why: !live ? 'The tenancy is not active.' : '',
+      title: `Your rent of ${gbp(t.rent)} is due on ${fD(next)}`,
+      body: `This is a reminder that your rent of ${gbp(t.rent)} for ${t.address} is due on ${fD(next)}.${b > 0 ? ` ${gbp(b)} is also still outstanding on your account.` : b < 0 ? ` You have ${gbp(-b)} in credit, which will go towards it.` : ''} You can pay in RentWatch by bank or card.` + sign };
+    case 'shortfall': return { why: b <= 0 ? 'Nothing is owed.' : '', ...NOTICE.shortfall(t) };
+    case 'missed': {
+      const c = missed[0];
+      return {
+        why: !missed.length ? 'No rent payment has been missed.' : '',
+        title: c ? `We haven't received your rent due on ${fD(c.d)}` : 'Missed rent payment',
+        body: c ? `We haven't received ${c.amt < t.rent ? `${gbp(c.amt)} of the rent` : `the ${gbp(c.amt)} rent`} that was due on ${fD(c.d)}${missed.length > 1 ? `, or ${missed.length - 1} later rent payment${missed.length > 2 ? 's' : ''}` : ''}. In total ${gbp(b)} is outstanding. If you've already paid, tell us and we'll check. If paying is hard, you can suggest a repayment plan you can afford. Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` + sign : '' };
+    }
+    case 'plan': {
+      const ok = p && p.status === 'accepted';
+      return {
+        why: !ok ? 'There is no agreed payment plan.' : '',
+        title: ok ? `Your repayment plan: ${gbp(p.extra)} on top of your rent` : 'Payment plan instalment',
+        body: ok ? `As agreed in your repayment plan, please pay ${gbp(p.extra)} towards your arrears on top of your rent of ${gbp(t.rent)}${next ? `, due on ${fD(next)}` : ''}. ${gbp(Math.max(0, b))} is outstanding in total. If you can no longer keep to the plan, tell us in RentWatch so it can be reviewed.` + sign : '' };
+    }
+    case 'reminder': return {
+      why: b <= 0 ? 'Nothing is owed.' : !j.reminderDue && j.nextReminder ? `A formal reminder was sent recently. The next one can go from ${fD(j.nextReminder)}.` : '',
+      ...NOTICE.reminder(t) };
+    default: return null;
+  }
+}
+
 /* ---------------- possession ---------------- */
 export function g8(t) {
   const b = bal(t), ex = t.legal?.excl?.amt || 0, q = b - ex;

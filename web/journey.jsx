@@ -1,6 +1,7 @@
 // The recovery journey on a tenancy: where things are after a shortfall, and the one next step.
 // Shortfall flagged -> tenant responds -> review the dispute -> payment plan -> further action -> court.
-import { JOURNEY, journey, gbp, fD, fT, bal, oldest, holdLabel, T0, addDays, NOTICE, DISPUTE_HOLDS } from '../src/shared/domain.js';
+import { JOURNEY, journey, gbp, fD, fT, bal, oldest, holdLabel, T0, addDays, NOTICE, DISPUTE_HOLDS, TRIGGER_MESSAGES, triggerMessage, activeHolds, contactRestricted } from '../src/shared/domain.js';
+import { Chip } from '@nokgridcore/ui/chip';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Gate, Tag } from './ui.jsx';
@@ -124,6 +125,45 @@ export function RecoveryJourney({ t }) {
       </Gate>}
       <div className="jbody">{steps[j.stage]}</div>
       {sent && <Note className="note jlast">Last message to the tenant: “{sent.title}”, {fT(sent.t)}.</Note>}
+    </section>
+  );
+}
+
+// Trigger message: the landlord picks a message, reads the default text, and sends it to the tenant's email
+// (it also appears in their RentWatch notifications). Disputes and paused contact are shown first.
+export function TriggerMessage({ t }) {
+  const ctx = useApp();
+  const { ui, setUI, act } = ctx;
+  const avail = TRIGGER_MESSAGES.map(([k, l]) => [k, l, triggerMessage(t, k)]);
+  const first = avail.find(([, , m]) => !m.why)?.[0] || 'upcoming';
+  const kind = avail.some(([k]) => k === ui.tmsg) ? ui.tmsg : first;
+  const m = triggerMessage(t, kind), label = TRIGGER_MESSAGES.find(x => x[0] === kind)[1];
+  const holds = activeHolds(t), disp = holds.find(h => DISPUTE_HOLDS.includes(h.type)), other = holds.find(h => !DISPUTE_HOLDS.includes(h.type));
+  const sentToday = (t.rec.triggers || []).some(x => x.kind === kind && x.d === T0());
+  const block = t.status !== 'active' ? 'The tenancy is not active.' : !t.tenant.email ? 'There is no email address for the tenant. Add one on the Details tab.'
+    : holds.length ? 'Contact with the tenant is paused while a hold is open.' : contactRestricted(t) ? 'Contact with the tenant is restricted.'
+    : m.why || (sentToday ? 'This message was already sent today.' : '');
+  const history = (t.rec.triggers || []).slice().reverse().slice(0, 5);
+  const send = () => act(() => api('POST', tPath(t, '/messages/trigger'), { kind }), `${label} sent to ${t.tenant.email}`);
+  return (
+    <section className="panel journey trigger" aria-labelledby="trigger-h">
+      <h2 id="trigger-h">Trigger message</h2>
+      <p className="intro">Choose a message, check the default text, then send it to {t.tenant.name}'s email. It also appears in their RentWatch notifications.</p>
+      {disp && <Gate tone="wait" title={`${holdLabel(disp.type)}`}>“{disp.reason}” Messages are paused until you review it.<Row><Btn size="md" onClick={() => resolveDialog(ctx, t, disp)}>Review</Btn></Row></Gate>}
+      {other && <Gate tone="block" title={`Paused: ${holdLabel(other.type).toLowerCase()}`}>Nothing goes to the tenant and no legal step can be taken until an authorised reviewer clears this hold.<Row><Btn size="md" onClick={() => clearHoldDialog(ctx, t, other)}>Review and clear</Btn></Row></Gate>}
+      <div className="chips" role="radiogroup" aria-label="Type of message">
+        {avail.map(([k, l, x]) => <Chip key={k} label={l} appearance={k === kind ? 'selected' : 'outline'} role="radio" aria-checked={k === kind} onClick={() => setUI({ tmsg: k })} />)}
+      </div>
+      <div className="msg-preview" aria-label="Default message">
+        <div className="msg-head"><span>To</span><b>{t.tenant.email || 'No email address'}</b><span>Subject</span><b>{m.title}</b></div>
+        <p className="msg-body">{m.body}</p>
+      </div>
+      <Row>
+        <Btn kind="primary" size="md" icon="Send" iconPosition="left" onClick={send} disabled={!!block}>Send {label.toLowerCase()}</Btn>
+        {block && <span className="note-i">{block}</span>}
+      </Row>
+      {history.length > 0 && <><h3>Sent from here</h3>
+        <ul className="msg-sent">{history.map((x, i) => <li key={i}><time>{fT(x.t)}</time> <b>{x.title}</b> <span className="note-i">to {x.to} by {x.by}</span></li>)}</ul></>}
     </section>
   );
 }

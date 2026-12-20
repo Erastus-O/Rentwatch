@@ -7,7 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL,
+  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, TRIGGER_MESSAGES, triggerMessage,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -628,6 +628,24 @@ export function sendReminder(t, body, ctx) {
   if (!told) throw conflict('Contact with the tenant is restricted, so no reminder can be sent.');
   (t.rec.reminders = t.rec.reminders || []).push({ d: T0(), t: now(), amount: bal(t), by: ctx.actor });
   return { sent: true };
+}
+// The landlord picks a message and sends it: by email to the tenant, and in their RentWatch notifications.
+// Not while contact is paused or restricted, and each kind at most once a day.
+export function sendTriggerMessage(t, body, ctx) {
+  requireActive(t);
+  const kind = oneOf(body.kind, TRIGGER_MESSAGES.map(m => m[0]), 'Choose a message.');
+  const m = triggerMessage(t, kind);
+  if (m.why) throw conflict(m.why);
+  if (!t.tenant.email) throw bad('There is no email address for the tenant. Add one on the Details tab.');
+  if (activeHolds(t).length) throw conflict('Contact with the tenant is paused while a hold is open.');
+  if (contactRestricted(t)) throw conflict('Contact with the tenant is restricted, so no message can be sent.');
+  const today = T0(), sent = t.rec.triggers = t.rec.triggers || [];
+  if (sent.some(x => x.kind === kind && x.d === today)) throw conflict('This message was already sent today.');
+  noticeTenant(t, ctx, kind === 'reminder' ? 'reminder' : 'message', m, `trigger:${kind}:${today}`, { force: true });
+  ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: 'email', recipient: t.tenant.email, subject: m.title, body: m.body, dedupe: `trigger:${t.id}:${kind}:${today}` });
+  sent.push({ kind, title: m.title, d: today, t: now(), by: ctx.actor, to: t.tenant.email });
+  if (kind === 'reminder') (t.rec.reminders = t.rec.reminders || []).push({ d: today, t: now(), amount: bal(t), by: ctx.actor });
+  return { sent: true, to: t.tenant.email };
 }
 const HELP = { plan: 'I want to agree a repayment plan', uc: 'I get Universal Credit and want rent paid direct', protect: 'I am in Breathing Space or another debt protection', unsafe: 'Please change how you contact me', other: 'Something else' };
 export function tenantHelp(t, body, ctx) {
