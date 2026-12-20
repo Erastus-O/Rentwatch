@@ -372,7 +372,7 @@ Confirmed by landlord: ${p.by === 'owner' ? 'proposed in RentWatch' : 'accepted 
 export const UC_DECISION_LABEL = { pending: 'Waiting for the DWP', approved: 'Approved', declined: 'Declined', further: 'More evidence asked for' };
 export const UC_TYPE_LABEL = { managed: 'Managed payment of housing costs', deduction: 'Deduction for existing arrears', both: 'Managed payment and arrears deduction' };
 
-export function ucWorksheet(t) {
+export function ucWorksheet(t, payout) {
   const u = t.uc || {};
   return `DWP WORKSHEET, working note only. Submit through the official service:
 gov.uk/government/publications/universal-credit-landlord-request-for-a-managed-payment-or-rent-arrears-deduction
@@ -382,6 +382,7 @@ Tenant: ${t.tenant.name}
 Current address: ${t.address}, ${t.postcode}
 Rent schedule: ${gbp(t.rent)} monthly, due day ${t.dueDay}
 Verified arrears at ${fD(T0())}: ${gbp(Math.max(0, bal(t)))} (from payments recorded in RentWatch)
+Bank account for DWP payments: ${payout ? `the account connected to RentWatch, ${payout.holder}, sort code ending ${payout.sortEnd}, account ending ${payout.last4} (give the full details)` : '[connect your bank account in RentWatch Settings first]'}
 Relevant circumstances: [add only what the service needs]
 Evidence list: tenancy agreement, rent statement from RentWatch, proof of landlord identity`;
 }

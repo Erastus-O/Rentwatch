@@ -346,8 +346,13 @@ export function PlanPanel({ t, side, readOnly = false }) {
 }
 
 function UCPanel({ t }) {
-  const { act, run, openDialog, toast } = useApp();
+  const { act, run, openDialog, toast, S, go } = useApp();
   const u = t.uc || {}, b = bal(t), two = b >= t.rent * 2;
+  // The DWP pays into the bank account the landlord gives on the request: it should be the one connected to RentWatch.
+  const payout = S?.settings?.payments?.payout;
+  const accountNote = payout
+    ? <Gate tone="info"><b>Use your RentWatch bank account on the request.</b> When you place a request, give the DWP the bank account connected to your RentWatch account: <b>{payout.holder}</b>, sort code ending {payout.sortEnd}, account ending {payout.last4}. Enter the full details of this account on the DWP form so their payments arrive where RentWatch expects them. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>View in Settings</Btn></Gate>
+    : <Gate tone="wait"><b>Connect your bank account first.</b> When you place a request, the DWP needs the bank account connected to your RentWatch account. You haven't connected one yet. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Connect it in Settings</Btn></Gate>;
   const dwp = -t.entries.filter(e => e.type === 'receipt' && /DWP/i.test(e.src)).reduce((a, e) => a + e.p, 0);
   const set = relevant => act(() => api('PUT', tPath(t, '/uc'), { relevant }));
   // Universal Credit is paid by the DWP straight to the landlord's bank, so it's the one payment recorded by hand.
@@ -382,6 +387,7 @@ function UCPanel({ t }) {
       { name: 'ref', label: 'DWP reference', value: '' },
       ...decisionFields(null),
     ],
+    intro: accountNote,
     extra: () => <Note>A request never counts as a payment. Record each DWP payment when it arrives.</Note>,
     submit: v => run(() => api('POST', tPath(t, '/uc/requests'), v), 'Request recorded'),
   });
@@ -396,7 +402,8 @@ function UCPanel({ t }) {
       <p>Managed payments cover ongoing housing costs. Deductions recover existing arrears. They are separate requests. Two months' arrears is one DWP request route. Check the other criteria in current DWP guidance.</p>
       {two ? <Gate tone="ok">Arrears are {gbp(b)}, at least 2 months' rent. The two-month route is available.</Gate>
         : <Gate tone="wait">Arrears are {gbp(Math.max(0, b))}. The two-month route opens at {gbp(t.rent * 2)}.</Gate>}
-      <Draft label="DWP worksheet" text={ucWorksheet(t)} height={220} toast={toast} />
+      {accountNote}
+      <Draft label="DWP worksheet" text={ucWorksheet(t, payout)} height={220} toast={toast} />
       <Row>
         <Btn kind="primary" icon="Plus" iconPosition="left" onClick={dwpPayment} disabled={t.status !== 'active'}>Record a DWP payment</Btn>
         <Btn onClick={record}>Record a request</Btn>
