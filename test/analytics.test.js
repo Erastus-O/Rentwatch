@@ -39,14 +39,14 @@ test('three months owed is high risk; a small recent shortfall is low', () => {
   assert.equal(riskOf(T({ entries: [ch('2026-12-01'), rc('2026-12-01', 95000)] }), '2026-12-18').level, 'none');
 });
 
-test('possession order: ready cases come before blocked ones; holds are paused and come last', () => {
+test('possession order: ready cases come before blocked ones; paused contact comes last', () => {
   const ready = T({ entries: months.map(d => ch(d)) });
   const blocked = T({ entries: months.map(d => ch(d)), legal: { drafts: [], reviewer: null, excl: null, benefitUnknown: false } });
-  const held = T({ entries: months.map(d => ch(d)), holds: [{ id: 'h', type: 'protect' }] });
+  const held = T({ entries: months.map(d => ch(d)), pause: { reason: 'protect', note: '', since: 0, by: 'x' } });
   const under = T({ entries: [ch('2026-12-01')] });
   assert.equal(possessionPosition(ready).label, 'Ready for solicitor review');
   assert.equal(possessionPosition(blocked).label, 'Ground 8 met, not ready');
-  assert.equal(possessionPosition(held).label, 'Paused: hold active');
+  assert.equal(possessionPosition(held).label, 'Contact paused');
   assert.equal(possessionPosition(under).label, 'Below Ground 8');
   const A = portfolioAnalytics([held, under, blocked, ready], '2026-12-18');
   assert.deepEqual(A.possession.map(r => r.id), [ready.id, blocked.id, under.id, held.id]);

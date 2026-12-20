@@ -2,12 +2,12 @@
 // the loaded aggregate, the request body and a context with the authenticated actor. The server alone
 // decides whether a transition is allowed; the browser's disabled buttons are only a convenience.
 import {
-  EVID, EVID_KEYS, HOLD_TYPES, holdLabel, LIMIT, INVITE_HOURS,
-  T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, activeHolds, curPlan, fresh,
+  EVID, EVID_KEYS, PAUSE_REASONS, pauseLabel, LIMIT, INVITE_HOURS,
+  T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, DISPUTE_HOLDS, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, TRIGGER_MESSAGES, triggerMessage,
+  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, TRIGGER_MESSAGES, triggerMessage,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -179,30 +179,30 @@ export function reverseEntry(t, body, ctx) {
   ctx.repo.sync(t);
 }
 
-/* ---------------- holds ---------------- */
-// A hold cancels queued collection jobs immediately. Multiple holds may coexist.
-export function openHold(t, { type, reason, by }, ctx) {
-  oneOf(type, HOLD_TYPES, 'Choose a reason.');
-  const h = { id: uid(), type, reason: need(reason, 'Add details.', 1000), opened: now(), by: by || ctx.actor, cleared: null };
-  t.holds.push(h);
-  const n = ctx.outbox.cancelQueued(t, 'Hold opened: ' + holdLabel(type));
-  ctx.audit('Hold opened: ' + holdLabel(type) + '.' + (n ? ` ${n} queued message${n > 1 ? 's' : ''} cancelled.` : ' Queued contact cancelled.') + (t.legal.filing ? ' URGENT: court matter in progress.' : ''));
-  return h;
+/* ---------------- paused contact ---------------- */
+// Breathing Space (or other debt protection) or unsafe contact: no message goes to the tenant and no possession
+// step can be taken. Queued messages are cancelled at once. Only the landlord resumes contact, with a reason.
+export function pauseContact(t, { reason, note, by }, ctx) {
+  const r = oneOf(reason, PAUSE_REASONS.map(x => x[0]), 'Choose why contact is paused.');
+  const n = str(note, 1000);
+  if (t.pause) { Object.assign(t.pause, { reason: r, note: n || t.pause.note }); ctx.audit(`Contact pause updated: ${pauseLabel(r)}.`); return; }
+  t.pause = { reason: r, note: n, since: now(), by: by || ctx.actor };
+  const q = ctx.outbox.cancelQueued(t, 'Contact paused: ' + pauseLabel(r));
+  ctx.audit(`Contact paused: ${pauseLabel(r)}.` + (q ? ` ${q} queued message${q > 1 ? 's' : ''} cancelled.` : '') + (t.legal.filing ? ' URGENT: court matter in progress.' : ''));
 }
-export function clearHold(t, body, ctx) {
-  const h = t.holds.find(x => x.id === body.holdId);
-  if (!h || h.cleared) throw bad('That hold is not active.');
-  const reason = need(body.reason, 'A reason and evidence are required.', 500), ev = need(body.evidence, 'A reason and evidence are required.', 200);
-  const by = need(body.reviewer, 'Name the authorised reviewer.', 120);
-  h.cleared = { reason, ev, by, t: now(), actorId: ctx.user.id };
-  ctx.audit(`Hold cleared by ${by}: ${reason}.`);
+export function resumeContact(t, body, ctx) {
+  if (!t.pause) throw bad('Contact is not paused.');
+  const why = need(body.reason, 'Say why contact can resume (for example, the Breathing Space has ended).', 500);
+  (t.pauses = t.pauses || []).push({ ...t.pause, ended: now(), endReason: why, endedBy: ctx.actor });
+  t.pause = null;
+  ctx.audit(`Contact resumed: ${why}`);
 }
 
 /* ---------------- recovery ---------------- */
 export function confirmShortfall(t, body, ctx) {
   requireActive(t);
   if (t.rec.state !== 'unmatched') throw conflict('There is no unconfirmed shortfall.');
-  if (activeHolds(t).length) throw bad('Clear the hold first.');
+  if (t.pause) throw bad('Contact with the tenant is paused.');
   if (bal(t) <= 0) throw bad('Nothing is owed.');
   t.rec.state = 'confirmed';
   ctx.audit(`Owner confirmed a shortfall of ${gbp(bal(t))}.`);
@@ -413,7 +413,7 @@ export function legalEvent(t, body, ctx) {
     case 'service': {
       if (!approvedNow(t, 'notice')) throw bad('A reviewer must approve the current notice worksheet first.');
       if (L.service) throw conflict('Service is already recorded.');
-      if (activeHolds(t).length) throw bad('A hold is active.');
+      if (t.pause) throw bad(`Contact is paused (${pauseLabel(t.pause.reason)}): no possession step can be taken.`);
       const d = past('date', 'Enter the service date');
       L.service = { d, method: oneOf(body.method, ['hand delivery', 'first class post', 'email (agreed in writing)'], 'Choose a method.'), recipient: need(body.recipient, 'Who was it served on?', 120), ev: ev('Service needs evidence.') };
       ctx.audit(`Notice served ${fD(d)} by ${L.service.method}. Four-week period ends ${fD(addDays(d, 28))}.`, 'shared');
@@ -500,7 +500,7 @@ export function legalEvent(t, body, ctx) {
       if (!E.appt || E.stay || E.confirmed) throw bad('There is no live appointment.');
       if (!enfReady(t)) throw bad('Enforcement is not available.');
       if (!body.lastChecks) throw bad('Confirm the last-minute checks.');
-      if (activeHolds(t).length) throw bad('A hold is active.');
+      if (t.pause) throw bad(`Contact is paused (${pauseLabel(t.pause.reason)}): no possession step can be taken.`);
       E.confirmed = { d: past('date', 'Enter the possession date'), ev: ev("Add the officer's confirmation reference.") };
       ctx.audit(`Possession confirmed by ${E.officer} on ${fD(E.confirmed.d)}.`, 'shared');
       break;
@@ -538,28 +538,30 @@ export function legalEvent(t, body, ctx) {
 }
 
 /* ---------------- tenant actions ---------------- */
+// The tenant says they've paid, or that something looks wrong. It's kept on the tenancy and the landlord is
+// alerted to review it against the payments in RentWatch and reply; nothing is paused.
+function tenantQuery(t, ctx, kind, text, what) {
+  const q = { id: uid(), kind, text, t: now() };
+  (t.queries = t.queries || []).push(q);
+  ctx.audit(`${t.tenant.name} ${kind === 'paid' ? 'says they have paid' : 'says something looks wrong'}: “${text}”`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please review`, body: `Open the Recovery tab for ${t.address} to review it and reply: every payment made in RentWatch is listed in Payments.`, dedupe: `query:${q.id}` });
+  noticeTenant(t, ctx, 'checking', NOTICE.checking(t), `checking:${q.id}`, { force: true });
+  return { query: q.id };
+}
 export function tenantReportPayment(t, body, ctx) {
   requireActive(t);
   const a = money(body.amount, 'Enter the amount.'), d = date(body.date, 'Enter the date you paid.');
-  openHold(t, { type: 'reported', reason: `Tenant reports paying ${gbp(a)} on ${fD(d)}, reference ${str(body.ref, 80)}.`, by: t.tenant.name }, ctx);
-  ctx.audit(`Tenant reported a payment of ${gbp(a)}. Reminders paused while the landlord checks.`, 'shared');
-  askLandlordToCheck(t, ctx, `${t.tenant.name} says they paid ${gbp(a)} on ${fD(d)}`);
+  const ref = str(body.ref, 80);
+  return tenantQuery(t, ctx, 'paid', `Paid ${gbp(a)} on ${fD(d)}${ref ? ', reference ' + ref : ''}.`, `${t.tenant.name} says they paid ${gbp(a)} on ${fD(d)}`);
 }
 export function tenantDispute(t, body, ctx) {
   requireActive(t);
-  openHold(t, { type: 'dispute', reason: need(body.text, 'Tell us what looks wrong.', 1000), by: t.tenant.name }, ctx);
-  ctx.audit('Tenant disputed the figures. Reminders paused while the landlord checks.', 'shared');
-  askLandlordToCheck(t, ctx, `${t.tenant.name} disputes the rent account`);
-}
-// A dispute or a reported payment: the landlord is asked to check the bank, and the tenant is told.
-function askLandlordToCheck(t, ctx, what) {
-  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please review`, body: `Contact with the tenant is paused. Open the Recovery tab for ${t.address} to review it: every payment made in RentWatch is listed in Payments.`, dedupe: `check:${t.id}:${t.holds.length}` });
-  noticeTenant(t, ctx, 'checking', NOTICE.checking(t), `checking:${t.id}:${t.holds.length}`, { force: true });
+  return tenantQuery(t, ctx, 'dispute', need(body.text, 'Tell us what looks wrong.', 1000), `${t.tenant.name} says something looks wrong on the rent account`);
 }
 
 /* ---------------- tenant notices ----------------
    Messages to the tenant from the recovery flow. Each one is kept in the tenant's Notifications and sent by
-   their chosen channel. Restricted contact (an unsafe-contact or debt-protection hold, or "no contact") stops
+   their chosen channel. Restricted contact (paused for Breathing Space or unsafe contact, or "no contact") stops
    them; a notice the tenant asked for (such as "your landlord is checking") still appears in the app. */
 export function noticeTenant(t, ctx, kind, { title, body }, key, { force = false } = {}) {
   if (!force && contactRestricted(t)) { ctx.audit(`Not sent to the tenant (contact is restricted): ${title}.`); return false; }
@@ -591,36 +593,15 @@ function tellUnpaid(t, body, ctx) {
 export function confirmUnpaid(t, body, ctx) {
   requireActive(t);
   if (bal(t) <= 0) throw bad('Nothing is owed.');
-  if (activeHolds(t).length) throw conflict('A hold is on. Resolve it first.');
+  if (contactRestricted(t)) throw conflict('Contact with the tenant is paused or restricted.');
   ctx.audit(`Landlord confirmed ${gbp(bal(t))} has not been received in RentWatch.`);
   return tellUnpaid(t, body, ctx);
-}
-// The tenant said they paid or disputed the figures. Every payment is in RentWatch, so the landlord reviews the
-// claim: no payment was received (the tenant is told, with a plan offer), or the tenant is right (the charge is
-// corrected on the Account tab). There is no manual bank check.
-export function resolveDispute(t, body, ctx) {
-  requireActive(t);
-  const h = t.holds.find(x => x.id === body.holdId && !x.cleared);
-  if (!h) throw bad('That hold is not active.');
-  if (!DISPUTE_HOLDS.includes(h.type)) throw conflict('This hold needs an authorised review.');
-  const outcome = oneOf(body.outcome, ['not_received', 'upheld'], 'Choose the outcome.');
-  if (outcome === 'upheld') {
-    const note = str(body.note, 300);
-    h.cleared = { reason: 'The landlord agrees with the tenant' + (note ? ': ' + note : ''), ev: 'Reviewed in RentWatch', by: ctx.actor, t: now(), actorId: ctx.user.id };
-    ctx.audit(`Hold ended: the landlord agrees with the tenant.${note ? ' ' + note : ''}`, 'shared');
-    noticeTenant(t, ctx, 'upheld', NOTICE.upheld(t, note), `upheld:${h.id}`, { force: true });
-    return { outcome, balance: bal(t) };
-  }
-  h.cleared = { reason: 'No matching payment was received in RentWatch', ev: 'RentWatch payment records', by: ctx.actor, t: now(), actorId: ctx.user.id };
-  ctx.audit('Hold ended: no matching payment was received in RentWatch.', 'shared');
-  if (bal(t) <= 0) return { outcome, balance: bal(t) };
-  return { outcome, ...tellUnpaid(t, body, ctx) };
 }
 // Further action: a formal reminder, at most once every 14 days, never while contact is paused.
 export function sendReminder(t, body, ctx) {
   requireActive(t);
   if (bal(t) <= 0) throw bad('Nothing is owed.');
-  if (activeHolds(t).length) throw conflict('A hold is on. Resolve it first.');
+  if (contactRestricted(t)) throw conflict('Contact with the tenant is paused or restricted.');
   if (t.rec.state === 'unmatched') throw conflict('Check your bank and tell the tenant the payment was not received first.');
   const j = journey(t);
   if (!j.reminderDue) throw conflict(`A reminder was sent recently. The next one can go from ${fD(j.nextReminder)}.`);
@@ -637,8 +618,7 @@ export function sendTriggerMessage(t, body, ctx) {
   const m = triggerMessage(t, kind);
   if (m.why) throw conflict(m.why);
   if (!t.tenant.email) throw bad('There is no email address for the tenant. Add one on the Details tab.');
-  if (activeHolds(t).length) throw conflict('Contact with the tenant is paused while a hold is open.');
-  if (contactRestricted(t)) throw conflict('Contact with the tenant is restricted, so no message can be sent.');
+  if (contactRestricted(t)) throw conflict(t.pause ? `Contact with the tenant is paused (${pauseLabel(t.pause.reason)}).` : 'Contact with the tenant is restricted, so no message can be sent.');
   const today = T0(), sent = t.rec.triggers = t.rec.triggers || [];
   if (sent.some(x => x.kind === kind && x.d === today)) throw conflict('This message was already sent today.');
   noticeTenant(t, ctx, kind === 'reminder' ? 'reminder' : 'message', m, `trigger:${kind}:${today}`, { force: true });
@@ -651,7 +631,7 @@ const HELP = { plan: 'I want to agree a repayment plan', uc: 'I get Universal Cr
 export function tenantHelp(t, body, ctx) {
   requireActive(t);
   const k = oneOf(body.kind, Object.keys(HELP), 'Choose what would help.'), msg = str(body.message, 1000);
-  if (k === 'protect' || k === 'unsafe') openHold(t, { type: k, reason: msg || 'Raised by the tenant.', by: t.tenant.name }, ctx);
+  if (k === 'protect' || k === 'unsafe') pauseContact(t, { reason: k, note: msg || 'Asked for by the tenant.', by: t.tenant.name }, ctx);
   if (k === 'uc') t.uc = { ...t.uc, relevant: true, type: t.uc.type || 'managed', decision: t.uc.decision || 'none' };
   ctx.audit('Tenant asked for help: ' + HELP[k] + '.' + (msg ? ` "${msg}"` : ''), 'shared');
 }

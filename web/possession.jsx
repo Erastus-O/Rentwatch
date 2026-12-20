@@ -2,7 +2,7 @@
 import { Chip } from '@nokgridcore/ui/chip';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import {
-  T0, gbp, fD, fT, bal, activeHolds, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage, canFile,
+  T0, gbp, fD, fT, bal, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage, canFile,
   enfSteps, enfLive, enfChecksOK, noticeText, claimText, enfText, finalStatement,
   insuranceView,
 } from '../src/shared/domain.js';
@@ -18,7 +18,7 @@ const Bad = ({ children }) => <span className="bad">{children}</span>;
 export function Possession({ t }) {
   const { act, run, openDialog, toast, S } = useApp();
   const L = t.legal, g = g8(t), blocks = legalBlocks(t), nd = curDraft(t, 'notice'), cd = curDraft(t, 'claim'), exp = expiry(t), o = L.outcome, E = L.enf || {};
-  const held = activeHolds(t).length > 0;
+  const held = !!t.pause;
 
   // Legal milestones carry the stage the user was looking at, so a stale screen cannot move the case.
   const legal = (type, data = {}) => api('POST', tPath(t, '/events'), { type, prior: legalStage(t), ...data });
@@ -160,7 +160,7 @@ export function Possession({ t }) {
           ], 'appointment')} disabled={!live || !stepsDone || !ckOK || !!E.appt}>Record officer and appointment</Btn>
           <Btn kind="primary" onClick={() => openDialog({
             title: "Officer's confirmation",
-            intro: <p>Last-minute checks: no stay, no appeal, no new hold.</p>,
+            intro: <p>Last-minute checks: no stay, no appeal, contact not paused.</p>,
             fields: [
               { name: 'lastChecks', label: 'Last-minute checks done', type: 'checkbox' },
               { name: 'date', label: 'Date possession taken', type: 'date', value: E.appt && E.appt <= T0() ? E.appt : T0(), required: true },

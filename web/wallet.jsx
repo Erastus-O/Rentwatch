@@ -41,7 +41,7 @@ export function Payments() {
   const demoActions = p => p.method !== 'card' || p.state === 'failed' ? <span className="note-i">—</span>
     : p.state === 'disputed' ? <Row className="tight"><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'won', 'Dispute won: the payment is back.')}>Bank: landlord wins</Btn><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'lost', 'Dispute lost: the payment stays off the rent account.')}>Bank: tenant wins</Btn></Row>
     : p.dispute ? <span className="note-i">Decided</span>
-    : <Btn kind="tertiary" size="xs" onClick={() => sim(p, 'opened', 'Dispute opened: the payment was taken back and reminders are paused.')}>Simulate a dispute</Btn>;
+    : <Btn kind="tertiary" size="xs" onClick={() => sim(p, 'opened', 'Dispute opened: the payment was taken back while the bank decides.')}>Simulate a dispute</Btn>;
 
   const withdraw = () => openDialog({
     title: 'Withdraw to your bank', ok: 'Withdraw', k: 'wd',
@@ -118,7 +118,7 @@ export function Payments() {
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
         <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. Provider fees are charged to you, never the tenant: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
-        <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account and reminders pause. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
+        <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account until then. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>
           <DataTable label="Withdrawals" empty="No withdrawals yet."

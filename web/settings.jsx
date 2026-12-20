@@ -116,7 +116,7 @@ function Payments() {
             { name: 'reminders', label: 'Send tenants a reminder before rent is due', type: 'checkbox', value: p.reminders.enabled },
             { name: 'reminderDays', label: 'Send the reminder', type: 'select', value: String(p.reminders.days), options: [['1', '1 day before'], ['3', '3 days before'], ['5', '5 days before'], ['7', '7 days before']], when: v => v.reminders },
           ]}
-          after={<Note>Tenants always get a numbered receipt for every payment, in RentWatch and by email. Reminders respect each tenant's contact choices: none are sent while a hold is active, outside 8am to 8pm, or where contact is restricted. Provider fees are charged to you, never the tenant: the law doesn't allow charging tenants for paying rent.</Note>}
+          after={<Note>Tenants always get a numbered receipt for every payment, in RentWatch and by email. Reminders respect each tenant's contact choices: none are sent while contact is paused, outside 8am to 8pm, or where contact is restricted. Provider fees are charged to you, never the tenant: the law doesn't allow charging tenants for paying rent.</Note>}
           save={v => api('PUT', '/api/settings/payments', v)} done="Payment options saved" />
       </Panel>
     </>

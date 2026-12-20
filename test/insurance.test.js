@@ -12,7 +12,7 @@ const policy = (over = {}) => ({ provider: 'Test Cover (fictional)', number: 'TC
 
 test('the insurer clock starts at the first missed rent; cover that began later is flagged', () => {
   const day = '2026-10-01';
-  const t = { status: 'active', rent: 100000, entries: [{ id: 'c1', type: 'charge', d: day, p: 100000 }], holds: [], plans: [], rec: { msgs: [] },
+  const t = { status: 'active', rent: 100000, entries: [{ id: 'c1', type: 'charge', d: day, p: 100000 }], plans: [], rec: { msgs: [] },
     insurance: { policies: [{ id: 'p1', provider: 'A', type: 'rent', start: '2026-01-01', notifyDays: 31, contactDays: 14 }], claims: [] } };
   const v = insuranceView(t, '2026-10-20');
   assert.equal(v.first, day); assert.equal(v.state, 'to_notify');

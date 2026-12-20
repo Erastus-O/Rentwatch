@@ -13,17 +13,18 @@ export const EVID = [
   ['licence', 'Property licence', 'Statutory duty', 'Only where the council runs selective, additional or HMO licensing for the property.'],
 ];
 export const EVID_KEYS = EVID.map(e => e[0]);
-export const HOLDS = [
-  ['dispute', 'Tenant disputes the figures'],
-  ['reported', 'Tenant says they have paid'],
+// Contact paused: while the tenant is in Breathing Space (or another debt protection), or contact with them is
+// unsafe, no message goes to them and no possession step can be taken. Set by the landlord, or by the tenant
+// asking for it; only the landlord turns it off, with a reason. t.pause = { reason, note, since, by } or null.
+export const PAUSE_REASONS = [
+  ['protect', 'Breathing Space or other debt protection'],
   ['unsafe', 'Unsafe or restricted contact'],
-  ['protect', 'Debt protection (for example Breathing Space)'],
-  ['court', 'Ongoing court matter needs urgent review'],
-  ['chargeback', 'Card payment disputed with the bank'],
-  ['other', 'Other reason'],
 ];
-export const HOLD_TYPES = HOLDS.map(h => h[0]);
-export const holdLabel = type => (HOLDS.find(h => h[0] === type) || HOLDS.find(h => h[0] === 'other'))[1];
+export const pauseLabel = r => (PAUSE_REASONS.find(x => x[0] === r) || PAUSE_REASONS[1])[1];
+export const contactPaused = t => t.pause || null;
+// Something the tenant raised about their account (they say they've paid, or something looks wrong). The landlord
+// is alerted; nothing is paused. t.queries = [{ id, kind: 'paid' | 'dispute', text, t }].
+export const QUERY_LABEL = { paid: 'Says they have paid', dispute: 'Says something looks wrong' };
 export const RECS = {
   none: 'Up to date', unmatched: 'Shortfall flagged', confirmed: 'Shortfall confirmed', contacted: 'Tenant contacted',
   negotiating: 'Negotiating a plan', agreed: 'Plan agreed', cleared: 'Cleared', review: 'Needs review',
@@ -153,7 +154,6 @@ export function nextDue(t) {
 // Rent is paid in RentWatch and confirmed by the payment provider, so the account is always current:
 // there is no manual reconciliation against a bank statement.
 export const fresh = () => true;
-export const activeHolds = t => (t.holds || []).filter(x => !x.cleared);
 export const curPlan = t => (t.plans || []).filter(p => p.status !== 'superseded' && p.status !== 'withdrawn').slice(-1)[0];
 export function ledgerRows(t) {
   const rows = t.entries.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.p > 0 ? -1 : 1));
@@ -202,7 +202,7 @@ export const evTag = { missing: ['Missing', 't-red'], overdue: ['Overdue', 't-re
 export function sendBlocks(t, { dispatch = false } = {}) {
   const b = [];
   if (t.status !== 'active') b.push('The tenancy is not active.');
-  if (activeHolds(t).length) b.push('A hold is active.');
+  if (t.pause) b.push('Contact with the tenant is paused.');
   if (bal(t) <= 0) b.push('Nothing is owed.');
   if (t.rec.state === 'unmatched') b.push('Confirm the shortfall first.');
   const hr = hourNow();
@@ -218,30 +218,24 @@ export function supportiveMessage(t) {
 /* ---------------- the recovery journey ----------------
    1 Shortfall flagged: rent is short after the due date. The landlord is alerted and the tenant gets a
      neutral notice straight away (unless contact is restricted), with ways to pay, say they've paid or dispute.
-   2 Tenant responds: they pay, say they've paid, or dispute. Saying they've paid or disputing opens a hold.
-   3 Review the dispute: while the hold is on, nothing goes to the tenant. Every payment is in Payments, so the
-     landlord reviews the tenant's claim: no payment received (hold ends, tenant told, plan offered), or the
-     tenant is right (hold ends, the charge is corrected).
-   4 Payment plan: the tenant is told the payment wasn't received and offered a plan.
-   5 Further action: a formal reminder, Universal Credit direct payment, an insurance claim.
-   6 Court: once 3 months' rent is owed (Ground 8), possession can be prepared with a solicitor. */
+   2 Tenant responds: they pay, say they've paid, or say something looks wrong (the landlord is alerted).
+   3 Payment plan: the tenant is told the payment wasn't received and offered a plan.
+   4 Further action: a formal reminder, Universal Credit direct payment, an insurance claim.
+   5 Court: once 3 months' rent is owed (Ground 8), possession can be prepared with a solicitor. */
 export const JOURNEY = [
-  ['flagged', 'Shortfall flagged'], ['tenant', 'Tenant responds'], ['check', 'Review the dispute'],
+  ['flagged', 'Shortfall flagged'], ['tenant', 'Tenant responds'],
   ['plan', 'Payment plan'], ['further', 'Further action'], ['court', 'Court'],
 ];
-export const DISPUTE_HOLDS = ['dispute', 'reported'];
 export const REMINDER_GAP_DAYS = 14;
 export const lastReminder = t => (t.rec?.reminders || []).slice(-1)[0] || null;
-export const contactRestricted = t => /no contact/i.test(t.tenant?.safe || '') || activeHolds(t).some(h => !DISPUTE_HOLDS.includes(h.type));
+export const contactRestricted = t => /no contact/i.test(t.tenant?.safe || '') || !!t.pause;
 export function journey(t, today = T0()) {
   const b = t.status === 'active' ? bal(t) : 0;
   if (b <= 0) return { stage: null, index: -1 };
-  const holds = activeHolds(t), disp = holds.find(h => DISPUTE_HOLDS.includes(h.type)), other = holds.find(h => !DISPUTE_HOLDS.includes(h.type));
   const p = curPlan(t), onTrack = p?.status === 'accepted' && !planProgress(t, p).behind;
   const g = g8(t);
   let stage;
-  if (disp) stage = 'check';
-  else if (t.rec.state === 'none' || t.rec.state === 'cleared') stage = 'flagged'; // owed, but not past the due cut-off yet
+  if (t.rec.state === 'none' || t.rec.state === 'cleared') stage = 'flagged'; // owed, but not past the due cut-off yet
   else if (t.rec.state === 'unmatched') stage = 'tenant';
   else if (g.ok && !onTrack) stage = 'court';
   else if ((t.rec.reminders || []).length || t.rec.state === 'review' || (p?.status === 'accepted' && !onTrack)) stage = 'further';
@@ -249,7 +243,7 @@ export function journey(t, today = T0()) {
   const index = JOURNEY.findIndex(([k]) => k === stage);
   const last = lastReminder(t);
   const reminderDue = !last || dayDiff(last.d, today) >= REMINDER_GAP_DAYS;
-  return { stage, index, paused: other || null, dispute: disp || null, plan: p || null, onTrack, g8: g, reminderDue, nextReminder: last ? addDays(last.d, REMINDER_GAP_DAYS) : null };
+  return { stage, index, paused: t.pause || null, plan: p || null, onTrack, g8: g, reminderDue, nextReminder: last ? addDays(last.d, REMINDER_GAP_DAYS) : null };
 }
 // What the tenant is told, at each point. Neutral wording: a missing bank entry is never an accusation.
 export const NOTICE = {
@@ -257,8 +251,7 @@ export const NOTICE = {
   received: (t, a) => ({ title: `We've checked: your landlord has received your payment`, body: `${a ? gbp(a) + ' has been added to your account. ' : ''}${bal(t) > 0 ? `${gbp(bal(t))} is still outstanding.` : 'You are up to date. Thank you.'}` }),
   notReceived: (t, plan) => ({ title: `No payment has been received`, body: `No payment of the ${gbp(bal(t))} shown on your statement has been received in RentWatch. If you can, please pay now.${plan ? ` If paying in full is hard, your landlord has offered a repayment plan of ${gbp(plan.extra)} a month on top of your rent from ${fD(plan.first)}. You can accept it or suggest a different amount.` : ' If paying in full is hard, you can suggest a repayment plan you can afford.'} Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` }),
   reminder: t => ({ title: `Formal reminder: ${gbp(bal(t))} rent arrears`, body: `This is a formal reminder that ${gbp(bal(t))} rent is outstanding at ${t.address}, about ${(bal(t) / t.rent).toFixed(1)} months' rent. Please pay, or agree a repayment plan with your landlord in RentWatch. If arrears reach 3 months' rent, your landlord may take legal advice about possession. Free, independent advice: StepChange 0800 138 1111, National Debtline 0808 808 4000, Citizens Advice 0800 144 8848.` }),
-  checking: t => ({ title: `Your landlord is looking into it`, body: `Thanks for letting us know. Your landlord has been asked to review it against the payments made in RentWatch. Reminders are paused until they reply.` }),
-  upheld: (t, note) => ({ title: `Your landlord agrees`, body: `Your landlord has reviewed what you raised and agrees.${note ? ' ' + note : ''} Your account will be corrected. Reminders resume only if anything is still owed.` }),
+  checking: t => ({ title: `We've told your landlord`, body: `Thanks for letting us know. Your landlord has been asked to review it against the payments made in RentWatch and reply to you.` }),
 };
 
 // Messages the landlord can send the tenant from the Recovery tab, by email and in their RentWatch notifications.
@@ -306,7 +299,7 @@ export function g8(t) {
 export function legalBlocks(t) {
   const r = [], g = g8(t);
   if (t.status !== 'active') r.push(['The tenancy is not active.', 'Owner']);
-  activeHolds(t).forEach(x => r.push([`Active hold: ${holdLabel(x.type).toLowerCase()}.`, 'Owner, then authorised reviewer to clear']));
+  if (t.pause) r.push([`Contact paused: ${pauseLabel(t.pause.reason)}.`, 'Owner, once it no longer applies']);
   evBad(t).forEach(([k, l]) => r.push([`Evidence ${evStatus(t, k)}: ${l.toLowerCase()}.`, t.evidence?.[k]?.owner || 'Owner']));
   if (t.legal.benefitUnknown) r.push(['Benefit delay or payment allocation status is unknown, so the case needs manual review.', 'Reviewer']);
   if (!g.ok) r.push([`Qualifying unpaid rent is ${gbp(g.q)}, below the 3-month figure of ${gbp(g.thr)}.`, 'Owner']);
@@ -334,7 +327,7 @@ export function legalStage(t) {
   if (curDraft(t, 'notice')) return 'Notice drafting';
   return legalBlocks(t).length ? 'Not cleared' : 'Cleared for review';
 }
-export const canFile = t => !!(t.legal.service && expiry(t) <= T0() && g8(t).ok && !activeHolds(t).length && !t.legal.filing);
+export const canFile = t => !!(t.legal.service && expiry(t) <= T0() && g8(t).ok && !t.pause && !t.legal.filing);
 export const enfSteps = route => route === 'high' ? HC : CC;
 export const enfLive = t => enfReady(t) && !t.legal.enf?.stay && !t.legal.enf?.confirmed;
 export const enfChecksOK = E => !!(E && E.ck_enf && E.ck_occ && E.ck_nostay);
@@ -343,7 +336,7 @@ export const enfChecksOK = E => !!(E && E.ck_enf && E.ck_occ && E.ck_nostay);
 export function urgency(t) {
   if (t.status === 'draft') return 9;
   if (t.status !== 'active') return 10;
-  if (activeHolds(t).length) return 0;
+  if (t.pause) return 0;
   if (['confirmed', 'review'].includes(t.rec.state) || (t.legal.service && !t.legal.filing)) return 1;
   if (t.rec.state === 'unmatched' || bal(t) < 0) return 2;
   if (evBad(t).length) return 3;
@@ -358,7 +351,7 @@ export function tags(t) {
   if (t.status === 'archived') return [['Archived', 't-mute']];
   const iv = t.insurance ? insuranceView(t) : null, nd = iv && notifyDue(iv);
   if (nd) out.push([nd.daysLeft < 0 ? 'Insurer notice overdue' : `Notify insurer in ${nd.daysLeft}d`, 't-red']);
-  if (activeHolds(t).length) out.push(['Hold: contact paused', 't-red']);
+  if (t.pause) out.push(['Contact paused', 't-red']);
   if (iv?.renewals.length) out.push([`Cover ends in ${iv.renewals[0].days}d`, 't-warn']);
   if (t.rec.state !== 'none' && t.rec.state !== 'cleared') out.push([RECS[t.rec.state], 't-red']);
   if (bal(t) < 0) out.push(['Unallocated credit', 't-warn']);
@@ -373,7 +366,7 @@ export function nextAction(t) {
   // An insurer's notice deadline comes first: missing it can lose the whole claim.
   const nd = t.insurance ? notifyDue(insuranceView(t)) : null;
   if (nd) return `Notify ${insuranceView(t).policy.provider} by ${fD(nd.due)}${nd.daysLeft < 0 ? ' (overdue)' : ''}.`;
-  if (activeHolds(t).length) return 'Review the hold before any contact.';
+  if (t.pause) return `Contact is paused (${pauseLabel(t.pause.reason)}). Send nothing and take no possession step.`;
   if (t.rec.state === 'unmatched') return 'Rent is short: the tenant has been told. Follow it up on the Recovery tab.';
   if (t.rec.state === 'confirmed') return 'Send one supportive message.';
   const p = curPlan(t);
@@ -453,7 +446,7 @@ export function claimText(t, audit = []) {
 Index
  1. Parties   2. Relief sought   3. Rent particulars   4. Tenancy
  5. Notice and service evidence   6. Chronological statement
- 7. Payments since notice   8. Correspondence   9. Disputes and holds
+ 7. Payments since notice   8. Correspondence   9. Tenant queries and contact pauses
 10. Compliance evidence   11. Outstanding reviewer questions
 
 1. Claimant: ${t.landlordName}. Defendant: ${t.tenant.name}.
@@ -464,7 +457,7 @@ Index
 6. ${audit.slice().sort((a, b) => a.t - b.t).map(a => fD(isoFromMs(a.t)) + ': ' + a.text).join('\n   ')}
 7. ${since.length ? since.map(e => e.d + ' ' + gbp(-e.p)).join('; ') : 'None.'}
 8. Messages: ${t.rec.msgs.map(m => fT(m.t) + ' ' + m.status).join('; ') || 'none'}.
-9. ${t.holds.map(x => holdLabel(x.type) + (x.cleared ? ' (cleared: ' + x.cleared.reason + ')' : ' (ACTIVE)')).join('; ') || 'None recorded.'}
+9. ${[...(t.queries || []).map(q => fD(isoFromMs(q.t)) + ' ' + QUERY_LABEL[q.kind].toLowerCase() + ': ' + q.text), ...(t.pauses || []).map(x => 'Contact paused (' + pauseLabel(x.reason) + ') ' + fD(isoFromMs(x.since)) + (x.ended ? ' to ' + fD(isoFromMs(x.ended)) + ': ' + x.endReason : ''))].join('; ') || 'None recorded.'}${t.pause ? ' CONTACT PAUSED NOW: ' + pauseLabel(t.pause.reason) + '.' : ''}
 10. ${EVID.map(([k, l]) => l + ': ' + evStatus(t, k) + (t.evidence[k]?.ref ? ' (' + t.evidence[k].ref + ')' : '')).join('\n    ')}
 11. Any disrepair counterclaim risk? Any benefit delay not yet evidenced? Is PCOL suitable?`;
 }
@@ -559,7 +552,7 @@ export function chargeStatuses(t, pays = [], today = T0()) {
   return out;
 }
 
-const PAPER_ONLY = r => !/^(Qualifying unpaid rent|Active hold|The tenancy is not active)/.test(r[0]);
+const PAPER_ONLY = r => !/^(Qualifying unpaid rent|Contact paused|The tenancy is not active)/.test(r[0]);
 
 export function riskOf(t, today = T0()) {
   const b = bal(t);
@@ -588,7 +581,7 @@ export function possessionPosition(t) {
   if (b <= 0) return null;
   const stage = legalStage(t), g = g8(t), blocks = legalBlocks(t);
   const p = curPlan(t), onTrack = p?.status === 'accepted' && !planProgress(t, p).behind;
-  if (activeHolds(t).length) return { rank: 90, label: 'Paused: hold active', detail: holdLabel(activeHolds(t)[0].type), tone: 't-mute' };
+  if (t.pause) return { rank: 90, label: 'Contact paused', detail: pauseLabel(t.pause.reason), tone: 't-mute' };
   if (STAGE_ORDER.includes(stage) || stage.startsWith('Order')) return { rank: stage.startsWith('Order') ? 2 : STAGE_ORDER.indexOf(stage), label: 'Under way: ' + stage.toLowerCase(), tone: 't-red' };
   if (onTrack) return { rank: 80, label: 'Plan on track', detail: 'Possession not appropriate', tone: 't-ok' };
   if (!blocks.length) return { rank: 10, label: 'Ready for solicitor review', tone: 't-red' };
@@ -607,7 +600,7 @@ export function portfolioAnalytics(tenancies, today = T0()) {
     return {
       t, id: t.id, address: t.address, tenant: t.tenant?.name || '', rent: t.rent, balance: b, due, received: got, status,
       lastPaid: lastReceipt(t), fresh: fresh(t), oldest: b > 0 ? oldest(t) : null, monthsOwed: t.rent ? Math.max(0, b) / t.rent : 0,
-      stage: RECS[t.rec.state], holds: activeHolds(t).map(h => holdLabel(h.type)),
+      stage: RECS[t.rec.state], paused: t.pause ? pauseLabel(t.pause.reason) : '',
       sent: t.rec.msgs.filter(m => m.status === 'sent').length, lastSent: t.rec.msgs.filter(m => m.status === 'sent').map(m => m.t).pop() || null,
       plan: p ? { status: p.status, by: p.by, baseline: p.baseline, extra: p.extra, repaid: prog?.toPlan || 0, behind: !!prog?.behind } : null,
       uc: t.uc?.relevant ? (t.uc.decision && t.uc.decision !== 'none' ? 'UC direct payment: ' + t.uc.decision : 'UC direct payment: not requested yet') : '',
@@ -749,7 +742,7 @@ export const maxPayment = t => Math.max(0, bal(t)) + t.rent;
 
 /* ---------------- rent insurance: policy and claim tracker ----------------
    RentWatch does not sell, arrange or decide insurance. It records the landlord's own policy, starts the
-   insurer's clock at the first missed rent, flags clashes with holds and plans, and keeps insurer money
+   insurer's clock at the first missed rent, flags clashes with paused contact and plans, and keeps insurer money
    apart from rent: an insurance payment never reduces what the tenant owes. */
 export const POLICY_TYPES = [['rent', 'Rent guarantee'], ['rent_legal', 'Rent guarantee and legal expenses'], ['legal', 'Legal expenses only'], ['guarantor', 'Guarantor service']];
 export const policyTypeLabel = k => (POLICY_TYPES.find(x => x[0] === k) || [k, k])[1];
@@ -789,9 +782,8 @@ export function insuranceView(t, today = T0()) {
     const firstMs = Date.parse(first + 'T00:00:00Z');
     const contacted = (t.rec?.msgs || []).some(m => m.status === 'sent' && m.t >= firstMs) || !!claim?.contacted;
     add('contact', 'Contact the tenant (an insurer condition)', policy.contactDays, contacted);
-    const holds = activeHolds(t);
-    if (policy.contactDays && !contacted && holds.length)
-      conflicts.push(`${policy.provider} expects the tenant to be contacted by ${fD(addDays(first, policy.contactDays))}, but contact is paused (${holdLabel(holds[0].type).toLowerCase()}). Keep contact paused, tell the insurer through their usual channel, and get professional advice if needed.`);
+    if (policy.contactDays && !contacted && t.pause)
+      conflicts.push(`${policy.provider} expects the tenant to be contacted by ${fD(addDays(first, policy.contactDays))}, but contact is paused (${pauseLabel(t.pause.reason)}). Keep contact paused, tell the insurer through their usual channel, and get professional advice if needed.`);
     const plan = curPlan(t);
     if (policy.planApproval && plan && !claim?.approvals?.plan)
       conflicts.push(`${policy.provider} must approve a repayment plan in writing. Record their approval before you agree one.`);

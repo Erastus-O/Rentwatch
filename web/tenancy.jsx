@@ -2,9 +2,9 @@
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import {
-  EVID, HOLDS, holdLabel, RECS, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
-  activeHolds, curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, DISPUTE_HOLDS, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
+  EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
+  curPlan, schedule, planProgress, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -14,7 +14,7 @@ import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
 import { DocumentBlock, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
-import { RecoveryJourney, resolveDialog, TriggerMessage } from './journey.jsx';
+import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
@@ -26,9 +26,9 @@ export function Tenancy() {
   if (t.status === 'draft') { setTimeout(() => setUI({ view: 'setup' })); return null; }
   const togglePreview = () => { setUI({ preview: !ui.preview }); scrollTo(0, 0); };
   if (ui.preview) {
-    const pv = { ...t, holdActive: activeHolds(t).length > 0, audit: (t.audit || []).filter(a => a.vis === 'shared') };
+    const pv = { ...t, contactPaused: !!t.pause, audit: (t.audit || []).filter(a => a.vis === 'shared') };
     return <>
-      <Banner tone="info">Tenant preview: this is roughly what {t.tenant.name} sees. Internal notes, hold reasons and legal drafts are hidden. <Btn kind="link" onClick={togglePreview}>Back to landlord view</Btn></Banner>
+      <Banner tone="info">Tenant preview: this is roughly what {t.tenant.name} sees. Internal notes, why contact is paused and legal drafts are hidden. <Btn kind="link" onClick={togglePreview}>Back to landlord view</Btn></Banner>
       <TenantHome t={pv} preview />
     </>;
   }
@@ -52,7 +52,7 @@ export function Tenancy() {
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
         </Row>
       </div>
-      {activeHolds(t).length > 0 && <Banner title="Hold active">All tenant contact and legal progress is paused: {activeHolds(t).map(x => holdLabel(x.type).toLowerCase()).join('; ')}. <Btn kind="link" onClick={() => setUI({ tab: 'recovery' })}>Review hold</Btn></Banner>}
+      {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
       <InsuranceBanner t={t} />
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
@@ -73,7 +73,8 @@ export function Tenancy() {
 /* ---------- details: everything about this tenancy in one place ---------- */
 const SHORT = { last: 'last day of shorter months', next: '1st of the following month' };
 function TenancyDetails({ t }) {
-  const { S, setUI } = useApp();
+  const ctx = useApp();
+  const { S, setUI } = ctx;
   const p = (S.properties || []).find(x => x.id === t.propertyId);
   const b = bal(t), iv = t.inviteStatus || { state: 'none' };
   const ci = currentInventory(t, 'checkin'), co = currentInventory(t, 'checkout');
@@ -101,8 +102,10 @@ function TenancyDetails({ t }) {
             ['Contact by', t.tenant.channel === 'text' ? 'Text message' : t.tenant.channel === 'post' ? 'Post' : 'Email'],
             ['Format', t.tenant.format || 'standard'],
             ['Contact restrictions', t.tenant.safe || 'None recorded'],
+            ['Contact paused', t.pause ? `Yes: ${pauseLabel(t.pause.reason)}, since ${fT(t.pause.since)}` : 'No'],
             ['RentWatch account', { joined: 'Joined', invited: 'Invited', expired: 'Invitation expired', none: 'Not invited' }[iv.state]],
           ]} />
+          {t.status === 'active' && <Btn kind="link" onClick={() => (t.pause ? resumeDialog : pauseDialog)(ctx, t)}>{t.pause ? 'Resume contact' : 'Pause contact'}</Btn>}
         </Panel>
         <Panel title="Agreement">
           <KeyVals label="Agreement" items={[

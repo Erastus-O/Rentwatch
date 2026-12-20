@@ -9,34 +9,30 @@ after(() => env.close());
 
 const P = (t, p) => `/api/tenancies/${t.id}${p}`;
 
-test('a dispute opens a hold, the landlord is asked to review, and agreeing with the tenant ends it and tells them', async () => {
+test('a tenant query alerts the landlord and pauses nothing', async () => {
   const o = await env.client().owner(), tc = await env.client().tenant();
   const before = (await tc.get('/api/state')).data.tenancy;
   assert.ok(before.notices.length >= 2, 'the tenant sees their notices');
   assert.equal((await tc.post(P(before, '/tenant/notices/read'))).status, 200);
   assert.ok((await tc.get('/api/state')).data.tenancy.notices.every(n => n.read));
   assert.equal((await tc.post(P(before, '/tenant/dispute'), { text: 'I paid £950 on the 2nd by bank transfer.' })).status, 200);
-  let hg = await tenancyByAddress(o, '12 Hawthorn');
-  const h = hg.holds.find(x => !x.cleared && x.type === 'dispute');
-  assert.ok(h); assert.equal(journey(hg).stage, 'check');
-  assert.ok(env.app.deps.db.all(`SELECT subject FROM outbox WHERE kind = 'owner' OR subject LIKE '%please review%'`).some(r => /please review/.test(r.subject)), 'the landlord is asked to review');
-  assert.equal((await tc.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'checking');
-  assert.equal((await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'found', amount: '950' })).status, 400, 'no manual bank check any more');
-  const owed = bal(hg);
-  const r = await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'upheld', note: 'December was charged twice.' });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  hg = await tenancyByAddress(o, '12 Hawthorn');
-  assert.equal(bal(hg), owed, 'nothing is entered by hand'); assert.ok(hg.holds.find(x => x.id === h.id).cleared);
-  assert.equal((await tc.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'upheld');
+  const hg = await tenancyByAddress(o, '12 Hawthorn');
+  const q = hg.queries.slice(-1)[0];
+  assert.equal(q.kind, 'dispute'); assert.match(q.text, /£950 on the 2nd/);
+  assert.ok(!hg.pause, 'contact is not paused');
+  assert.ok(env.app.deps.db.all(`SELECT subject FROM outbox WHERE subject LIKE '%please review%'`).length, 'the landlord is asked to review');
+  const me = (await tc.get('/api/state')).data.tenancy;
+  assert.equal(me.notices.slice(-1)[0].kind, 'checking');
+  assert.deepEqual(me.queries, [], 'the tenant view does not carry the landlord\'s copy');
+  assert.equal((await tc.post(P(hg, '/tenant/report-payment'), { amount: '100', date: T0(), ref: 'X1' })).status, 200);
+  assert.equal((await tenancyByAddress(o, '12 Hawthorn')).queries.slice(-1)[0].kind, 'paid');
 });
 
-test('no payment found: the hold ends, the tenant is told and offered a plan; reminders every 14 days', async () => {
+test('no payment found: the tenant is told and offered a plan; reminders every 14 days', async () => {
   const o = await env.client().owner();
   let f4 = await tenancyByAddress(o, 'Flat 4');
-  const h = f4.holds.find(x => !x.cleared && x.type === 'reported');
-  assert.equal(journey(f4).stage, 'check');
-  assert.equal((await o.post(P(f4, '/recovery/reminder'))).status, 409, 'no reminder while the hold is on');
-  const r = await o.post(P(f4, `/holds/${h.id}/resolve`), { outcome: 'not_received', extra: '50', first: addDays(T0(), 10), review: addDays(T0(), 90) });
+  assert.equal(f4.queries[0].kind, 'paid', 'the demo has Morgan saying they paid');
+  const r = await o.post(P(f4, '/recovery/unpaid'), { extra: '50', first: addDays(T0(), 10), review: addDays(T0(), 90) });
   assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.result.told, true); assert.equal(r.data.result.plan, true);
   f4 = await tenancyByAddress(o, 'Flat 4');
   assert.equal(f4.rec.state, 'negotiating'); assert.equal(f4.plans.slice(-1)[0].extra, 5000);
@@ -50,16 +46,29 @@ test('no payment found: the hold ends, the tenant is told and offered a plan; re
   assert.equal(f4.notices.slice(-1)[0].kind, 'reminder');
 });
 
-test('restricted contact stops notices; only the landlord can run the recovery steps', async () => {
+test('paused contact (Breathing Space, unsafe contact) stops every message until the landlord resumes it', async () => {
   const o = await env.client().owner(), tc = await env.client().tenant();
   const hg = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal((await tc.post(P(hg, '/recovery/reminder'))).status, 404);
-  assert.equal((await tc.post(P(hg, '/recovery/unpaid'), { checked: true })).status, 404);
-  await o.post(P(hg, '/holds'), { type: 'unsafe', reason: 'Tenant asked for no contact this week.' });
-  const now = await tenancyByAddress(o, '12 Hawthorn');
-  assert.ok(journey(now).paused, 'the journey shows the pause');
+  assert.equal((await tc.post(P(hg, '/recovery/unpaid'), {})).status, 404);
+  assert.equal((await tc.post(P(hg, '/resume'), { reason: 'x' })).status, 404, 'only the landlord resumes contact');
+  assert.equal((await o.post(P(hg, '/pause'), { reason: 'later' })).status, 400, 'a known reason');
+  assert.equal((await o.post(P(hg, '/pause'), { reason: 'protect', note: 'Breathing Space ref BS-1, ends 3 Feb 2027' })).status, 200);
+  let now = await tenancyByAddress(o, '12 Hawthorn');
+  assert.equal(now.pause.reason, 'protect'); assert.ok(journey(now).paused);
   assert.equal((await o.post(P(hg, '/recovery/reminder'))).status, 409);
-  assert.equal((await o.post(P(hg, '/recovery/unpaid'), { checked: true })).status, 409);
+  assert.equal((await o.post(P(hg, '/recovery/unpaid'), {})).status, 409);
+  assert.equal((await o.post(P(hg, '/messages/trigger'), { kind: 'upcoming' })).status, 409);
+  assert.equal((await tc.get('/api/state')).data.tenancy.contactPaused, true);
+  assert.equal((await tc.get('/api/state')).data.tenancy.pause, null, 'the tenant isn\'t shown the landlord\'s note');
+  assert.equal((await o.post(P(hg, '/resume'), {})).status, 400, 'a reason is needed');
+  assert.equal((await o.post(P(hg, '/resume'), { reason: 'Breathing Space ended.' })).status, 200);
+  now = await tenancyByAddress(o, '12 Hawthorn');
+  assert.equal(now.pause, null); assert.equal(now.pauses.length, 1);
+  assert.equal((await o.post(P(hg, '/messages/trigger'), { kind: 'upcoming' })).status, 200);
+  // The tenant can ask for it themselves.
+  assert.equal((await tc.post(P(hg, '/tenant/help'), { kind: 'protect', message: 'I am in Breathing Space.' })).status, 200);
+  assert.equal((await tenancyByAddress(o, '12 Hawthorn')).pause.reason, 'protect');
 });
 
 test('a new shortfall flags itself and tells the tenant at once, in neutral words', async () => {

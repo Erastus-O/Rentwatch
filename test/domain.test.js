@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import './helpers.js';
 import { schedule, planSummary, g8, legalBlocks, duePeriods, pence, gbp, bal, oldest } from '../src/shared/domain.js';
 
-const T = (over = {}) => ({ status: 'active', rent: 95000, dueDay: 1, firstDue: '2026-10-01', shortMonth: 'last', entries: [], holds: [], plans: [],
+const T = (over = {}) => ({ status: 'active', rent: 95000, dueDay: 1, firstDue: '2026-10-01', shortMonth: 'last', entries: [], plans: [],
   rec: { state: 'none', msgs: [] }, evidence: {}, legal: { drafts: [], reviewer: { name: 'R' }, excl: null, benefitUnknown: false }, ...over });
 
 test('pence parsing is exact integer arithmetic', () => {

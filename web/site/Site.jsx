@@ -154,7 +154,7 @@ function TwoViews() {
       <div className="three">
         {[
           ['Receipt', 'Reconcile every month', 'Match what arrived against what was due in a few minutes, with a clear next action.'],
-          ['ShieldAlert', 'Act early, calmly', 'Holds pause contact while you check. Supportive messages are drafted for you.'],
+          ['ShieldAlert', 'Act early, calmly', 'Tenants can tell you they\'ve paid or query a charge. Ready-written messages go out in one click.'],
           ['HandCoins', 'Plans both sides can keep', 'Affordable repayment plans that never add instalments to the debt.'],
         ].map(([ic, t, d]) => (
           <div key={t} className="mini"><Icon name={ic} size="md" color="brand" aria-hidden="true" /><b>{t}</b><p>{d}</p></div>
@@ -207,7 +207,7 @@ function Why() {
         <div className="cmp cmp-new">
           <h3>Keeping track with RentWatch</h3>
           <ul className="ticks">
-            <Tick>A hold the day after rent is due</Tick>
+            <Tick>A shortfall flagged the day after rent is due</Tick>
             <Tick>One statement you both see</Tick>
             <Tick>Plans recorded, versioned and tracked</Tick>
             <Tick>Evidence reminders before anything lapses</Tick>
@@ -235,9 +235,9 @@ function Sides() {
           <div className="mock-h"><b>Portfolio</b><span>3 of {LIMIT} active tenancies</span></div>
           <div className="mock-figs">
             <Kpi label="Rent outstanding" value="£450" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} className="kpi-alert" />
-            <Kpi label="Active holds" value="1" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+            <Kpi label="Contact paused" value="1" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
           </div>
-          <div className="mock-card tone-owed"><b>12 Hawthorn Grove</b><span className="owed">£450 owed</span><Badge variant="error" appearance="tinted" size="small" label="Hold: contact paused" /></div>
+          <div className="mock-card tone-owed"><b>12 Hawthorn Grove</b><span className="owed">£450 owed</span><Badge variant="error" appearance="tinted" size="small" label="Contact paused" /></div>
           <div className="mock-card tone-ok"><b>5 Chapel Street</b><span>£0 owed</span><Badge variant="success" appearance="tinted" size="small" label="Paid up and compliant" /></div>
         </div>
       ),
@@ -286,7 +286,7 @@ function Sides() {
 function Features() {
   const f = [
     ['Receipt', 'Monthly reconciliation', 'Charges are created from the agreement. Corrections are linked entries, so the original always stays visible.'],
-    ['ShieldAlert', 'Shortfall holds', 'Contact pauses automatically while you check for a missed payment, a dispute or a Breathing Space notice.'],
+    ['ShieldAlert', 'Breathing Space respected', 'Pause contact for Breathing Space or unsafe contact, and nothing goes out and no possession step can be taken.'],
     ['HandCoins', 'Payment plans', 'Propose, counter and accept plans with versions both sides can see. Progress is tracked against what was agreed.'],
     ['Wallet', 'Universal Credit requests', 'Prepare a managed payment request with the figures already filled in.'],
     ['ShieldCheck', 'Compliance evidence', 'Deposit, gas safety, EPC, electrical and How to Rent records, with reminders before anything expires.'],
@@ -314,7 +314,7 @@ function Pricing() {
     { name: 'Free trial', for: 'Try everything', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'),
       items: ['Every landlord feature', `Up to ${LIMIT} active tenancies`, 'Invite your tenants', 'No card to start'] },
     { name: 'Landlord', for: 'For small portfolios', price: PRICE_GBP, per: 'a month', cta: 'Start free trial', href: appLink('signup'), featured: true,
-      items: [`Up to ${LIMIT} active tenancies`, 'Reconciliation, holds and plans', 'Evidence tracking and reminders', 'Cancel any time, effective at the end of the paid month'] },
+      items: [`Up to ${LIMIT} active tenancies`, 'Payments, messages and plans', 'Evidence tracking and reminders', 'Cancel any time, effective at the end of the paid month'] },
     { name: 'Tenant', for: 'For people renting', price: 'Free', per: 'always', cta: 'I have an invite', href: appLink('invite'),
       items: ['Your statement, always up to date', "Tell your landlord you've paid", 'Suggest an affordable plan', 'Free independent advice links'] },
   ];

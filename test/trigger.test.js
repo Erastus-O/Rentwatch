@@ -14,7 +14,7 @@ test('the landlord triggers a message to the tenant by email', async () => {
   assert.equal(triggerMessage(leah, 'missed').why, 'No rent payment has been missed.', 'a message that does not fit is explained');
   assert.equal((await o.post(P(leah), { kind: 'missed' })).status, 409);
   assert.equal((await o.post(P(hg), { kind: 'nonsense' })).status, 400);
-  assert.equal((await o.post(P(f4), { kind: 'shortfall' })).status, 409, 'not while a hold pauses contact');
+  assert.equal((await o.post(P(f4), { kind: 'nonsense' })).status, 400);
   assert.equal((await t.post(P(hg), { kind: 'missed' })).status, 404, 'tenants cannot trigger messages');
 
   const r = await o.post(P(hg), { kind: 'missed' });

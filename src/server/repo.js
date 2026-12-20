@@ -1,4 +1,4 @@
-// Tenancy aggregate persistence. A tenancy is one row plus its ledger entries, holds and plans.
+// Tenancy aggregate persistence. A tenancy is one row plus its ledger entries and plans.
 import { randomBytes, createHash } from 'node:crypto';
 import { now, duePeriods, monthLabel, bal, oldest, T0, curPlan, gbp } from '../shared/domain.js';
 
@@ -17,7 +17,6 @@ const CORE = ['id', 'orgId', 'status', 'rev', 'entries', 'holds', 'plans', 'orgN
 export function makeRepo(db) {
   const hooks = {}; // set by the app, e.g. onShortfall(t, amount) to email the landlord
   const rowToEntry = r => ({ id: r.id, type: r.type, p: r.pence, d: r.effective_date, period: r.period || undefined, ref: r.ref || '', src: r.source || '', rev: r.reverses || undefined, note: r.note || undefined, sourceEvent: r.source_event || undefined });
-  const rowToHold = r => ({ id: r.id, type: r.type, reason: r.reason, opened: r.opened_at, by: r.opened_by, cleared: r.cleared ? JSON.parse(r.cleared) : null });
   const rowToPlan = r => ({ id: r.id, v: r.version, by: r.originator, extra: r.extra, first: r.first_date, review: r.review_date, status: r.status, t: r.created_at, baseline: r.baseline ?? undefined, acceptedAt: r.accepted_at || undefined, acceptedBy: r.accepted_by || undefined });
 
   function load(id) {
@@ -26,7 +25,11 @@ export function makeRepo(db) {
     const org = db.get('SELECT o.name, u.name AS landlord FROM orgs o LEFT JOIN users u ON u.id = o.owner_id WHERE o.id = ?', r.org_id);
     const t = { ...JSON.parse(r.doc), id: r.id, orgId: r.org_id, status: r.status, rev: r.rev, orgName: org?.name || '', landlordName: org?.landlord || '' };
     t.entries = db.all('SELECT * FROM ledger WHERE tenancy_id = ? ORDER BY effective_date, created_at', id).map(rowToEntry);
-    t.holds = db.all('SELECT * FROM holds WHERE tenancy_id = ? ORDER BY opened_at', id).map(rowToHold);
+    // Holds were retired: an open Breathing Space or unsafe-contact hold carries over as paused contact.
+    if (t.pause === undefined) {
+      const h = db.get(`SELECT * FROM holds WHERE tenancy_id = ? AND cleared IS NULL AND type IN ('protect', 'unsafe') ORDER BY opened_at DESC LIMIT 1`, id);
+      t.pause = h ? { reason: h.type, note: h.reason, since: h.opened_at, by: h.opened_by } : null;
+    }
     t.plans = db.all('SELECT * FROM plans WHERE tenancy_id = ? ORDER BY version', id).map(rowToPlan);
     return t;
   }
@@ -37,15 +40,11 @@ export function makeRepo(db) {
     return load(t.id);
   }
 
-  // Writes the row with an optimistic revision check, then upserts holds and plans.
+  // Writes the row with an optimistic revision check, then upserts plans.
   function save(t, loadedRev) {
     const res = db.run('UPDATE tenancies SET status = ?, rev = ?, doc = ?, updated_at = ? WHERE id = ? AND rev = ?',
       t.status, t.rev, JSON.stringify(docOf(t)), now(), t.id, loadedRev);
     if (res.changes !== 1) throw conflict('This record changed while you were working. Reload and try again.');
-    for (const h of t.holds) {
-      db.run(`INSERT INTO holds (id, tenancy_id, type, reason, opened_at, opened_by, cleared) VALUES (?,?,?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET cleared = excluded.cleared`, h.id, t.id, h.type, h.reason, h.opened, h.by, h.cleared ? JSON.stringify(h.cleared) : null);
-    }
     for (const p of t.plans) {
       db.run(`INSERT INTO plans (id, tenancy_id, version, originator, extra, first_date, review_date, status, baseline, accepted_at, accepted_by, created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, baseline = excluded.baseline,

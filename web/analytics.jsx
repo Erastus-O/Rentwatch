@@ -116,7 +116,7 @@ export function Analytics() {
           rows={A.recovery.map(r => ({
             key: r.id, cells: [
               home(r, 'recovery'),
-              <span className="an-stack"><Tag c={r.holds.length ? 't-red' : 't-warn'}>{r.holds.length ? 'Hold: contact paused' : r.stage}</Tag>{r.holds.length ? <span className="note-i">{r.holds[0]}</span> : null}</span>,
+              <span className="an-stack"><Tag c={r.paused ? 't-red' : 't-warn'}>{r.paused ? 'Contact paused' : r.stage}</Tag>{r.paused ? <span className="note-i">{r.paused}</span> : null}</span>,
               r.sent ? `${r.sent} sent` : 'None',
               <span className="an-stack"><span>{planText(r.plan)}</span>{r.uc && <span className="note-i">{r.uc}</span>}</span>,
               r.next,
@@ -147,7 +147,7 @@ export function Analytics() {
       </>}
         {q === 'risk' && <>
         <RiskMap rows={A.risk} active={T.active} go={go} />
-        <Gate tone="info" title="A ranking of facts, not a recommendation">Risk comes from how much is owed, how long, how often rent has been short and how a plan is going. Possession is a last resort: a tenancy with an active hold, such as Breathing Space, cannot move forward, and a solicitor decides whether to proceed.</Gate>
+        <Gate tone="info" title="A ranking of facts, not a recommendation">Risk comes from how much is owed, how long, how often rent has been short and how a plan is going. Possession is a last resort: a tenancy with contact paused, such as for Breathing Space, cannot move forward, and a solicitor decides whether to proceed.</Gate>
         <Details summary="Show the risk scores as a table">
           <DataTable label="Risk by tenancy" empty="No one owes money."
             cols={[{ label: 'Home', grow: 1.6 }, { label: 'Risk' }, { label: 'Score', num: true }, { label: 'Owed', num: true }, { label: 'Why', grow: 3 }]}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
 import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import {
-  EVID, LIMIT, T0, gbp, fD, fT, bal, activeHolds, evStatus, evTag, urgency, tags, nextAction,
+  EVID, LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
   PROPERTY_KINDS, kindLabel, multiUnit, portfolioAnalytics,
 } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
@@ -142,12 +142,12 @@ export function Portfolio() {
         [props.length, 'Properties'],
         [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
         [gbp(owed), 'Rent outstanding across all homes', owed > 0],
-        [all.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
+        [all.filter(t => t.pause).length, 'Contact paused'],
       ] : [
         [inView.length, 'Homes in this property'],
         [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
         [gbp(viewOwed), 'Rent outstanding in this property', viewOwed > 0],
-        [inView.reduce((a, t) => a + activeHolds(t).length, 0), 'Active holds'],
+        [inView.filter(t => t.pause).length, 'Contact paused'],
       ]} />
       {props.length > 1 && (
         <div className="pfilter" role="search" aria-label="Filter properties">

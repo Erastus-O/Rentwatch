@@ -19,7 +19,7 @@ export function TenantHome({ t, preview = false }) {
   const notices = (t.notices || []).slice().reverse(), unread = notices.filter(n => !n.read).length;
   useEffect(() => { if (unread && !preview) api('POST', tPath(t, '/tenant/notices/read')).catch(() => {}); }, [unread, preview]);
   const latest = notices[0];
-  const actionable = latest && b > 0 && !t.holdActive && ['shortfall', 'notReceived', 'reminder'].includes(latest.kind);
+  const actionable = latest && b > 0 && !t.contactPaused && ['shortfall', 'notReceived', 'reminder'].includes(latest.kind);
 
   const paid = () => openDialog({
     title: "Tell us you've paid", ok: 'Send',
@@ -28,7 +28,7 @@ export function TenantHome({ t, preview = false }) {
       { name: 'date', label: 'Date you paid', type: 'date', value: T0(), required: true },
       { name: 'ref', label: 'Reference you used', value: t.ref },
     ],
-    submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), 'Thanks. Your landlord will check, and reminders are paused.'),
+    submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), "Thanks. We've told your landlord, and they'll reply."),
   });
   // Paying in RentWatch: choose the amount and method, then the provider's checkout (simulated in the demo).
   const pay = t.pay || { enabled: false, methods: [] };
@@ -72,7 +72,7 @@ export function TenantHome({ t, preview = false }) {
   const dispute = () => openDialog({
     title: 'Something looks wrong', ok: 'Send',
     fields: [{ name: 'text', label: 'What looks wrong?', type: 'textarea', required: true }],
-    submit: v => run(() => api('POST', tPath(t, '/tenant/dispute'), v), 'Sent. Reminders are paused while your landlord checks.'),
+    submit: v => run(() => api('POST', tPath(t, '/tenant/dispute'), v), "Sent. We've told your landlord, and they'll reply."),
   });
   const help = () => openDialog({
     title: 'Ask for help', ok: 'Send',
@@ -99,7 +99,6 @@ export function TenantHome({ t, preview = false }) {
         {!preview && <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Download statement (CSV)</Btn>}
       </div>
       {ended && <Banner tone="info">Your tenancy has ended. Your access is limited to your final statement.</Banner>}
-      {t.holdActive && <Banner tone="info">Your landlord is checking something you raised. Reminders are paused until it is resolved.</Banner>}
       {latest && !ended && (
         <section className={'panel notices' + (actionable ? ' needs' : '')} aria-labelledby="notices-h">
           <h2 id="notices-h">Notifications{unread ? <> <Tag c="t-red">{`${unread} new`}</Tag></> : null}</h2>

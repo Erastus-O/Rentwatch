@@ -2,7 +2,7 @@
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
 // money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, activeHolds, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
+import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
 import { noticeTenant } from './commands.js';
@@ -105,7 +105,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
   }
 
   // A chargeback: the tenant's bank disputes a card payment. Opened: the provider takes the money back, so the
-  // receipt is reversed and a hold pauses reminders while the bank decides. Won: the money returns and the
+  // receipt is reversed while the bank decides. Won: the money returns and the
   // payment counts again. Lost: it stays off the account, the scheme's fee is charged, and recovery resumes.
   function dispute(id, status, reason = '') {
     const p = db.get('SELECT * FROM payments WHERE id = ?', id);
@@ -115,22 +115,19 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     const say = (t, text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
     if (status === 'opened') {
       if (d) return { duplicate: true, status: d.status };
-      const did = 'dsp_' + uid(); let holdId = null, revId = null;
+      const did = 'dsp_' + uid(); let revId = null;
       repo.mutate(p.tenancy_id, t => {
-        const h = { id: uid(), type: 'chargeback', reason: `Card payment of ${gbp(p.amount)} disputed through the tenant's bank${reason ? ': ' + reason : ''}. Reminders pause until the bank decides.`, opened: now(), by: 'RentWatch', cleared: null };
-        t.holds.push(h); holdId = h.id;
-        outbox?.cancelQueued(t, 'Card payment disputed');
         const e = p.entry_id && t.entries.find(x => x.id === p.entry_id);
         if (e && !t.entries.some(x => x.rev === e.id)) {
           const r = repo.addEntry(t, { type: 'reversal', p: -e.p, d: T0(), rev: e.id, src: 'Card payment disputed', ref: t.ref, note: 'The tenant\'s bank disputed this card payment and the money was taken back while it is decided.', sourceEvent: 'dispute:' + id }, 'RentWatch');
           if (r) { revId = r.id; t.rev++; }
         }
         say(t, `The ${gbp(p.amount)} card payment of ${fD(new Date(p.updated_at).toISOString().slice(0, 10))} was disputed through the tenant's bank. It has been taken off the account while the bank decides.`);
-        noticeTenant(t, { outbox, audit: (text, vis) => say(t, text, vis) }, 'dispute', { title: 'Your card payment is being disputed', body: `Your bank has told us you disputed your ${gbp(p.amount)} rent payment, so it has been taken off your account while your bank decides. If this was a mistake, contact your bank. Rent reminders are paused until it is settled.` }, 'dispute:' + id, { force: true });
+        noticeTenant(t, { outbox, audit: (text, vis) => say(t, text, vis) }, 'dispute', { title: 'Your card payment is being disputed', body: `Your bank has told us you disputed your ${gbp(p.amount)} rent payment, so it has been taken off your account while your bank decides. If this was a mistake, contact your bank.` }, 'dispute:' + id, { force: true });
         repo.sync(t);
       });
       db.run('INSERT INTO payment_disputes (id, payment_id, org_id, tenancy_id, amount, reason, status, fee, hold_id, reversal_id, opened_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-        did, id, p.org_id, p.tenancy_id, p.amount, String(reason).slice(0, 200), 'open', 0, holdId, revId, now());
+        did, id, p.org_id, p.tenancy_id, p.amount, String(reason).slice(0, 200), 'open', 0, null, revId, now());
       notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: `A card payment of ${gbp(p.amount)} has been disputed`, body: 'The tenant\'s bank disputed a rent payment. The money has been taken back while the bank decides, and the payment is off the rent account for now. You may be asked for evidence such as the tenancy agreement and rent statement.', dedupe: 'dispute:' + id });
       return { status: 'open' };
     }
@@ -138,8 +135,6 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     if (d.status !== 'open') return { duplicate: true, status: d.status };
     const won = status === 'won';
     repo.mutate(p.tenancy_id, t => {
-      const h = t.holds.find(x => x.id === d.hold_id && !x.cleared);
-      if (h) h.cleared = { reason: won ? 'The bank decided the dispute for the landlord' : 'The bank decided the dispute for the tenant', ev: 'Payment provider event', by: 'RentWatch', t: now(), actorId: null };
       if (won) {
         const e = repo.addEntry(t, { type: 'receipt', p: -p.amount, d: T0(), ref: t.ref, src: 'Card payment restored after dispute', sourceEvent: 'dispute-won:' + id }, 'RentWatch');
         if (e) t.rev++;
@@ -152,7 +147,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
       repo.sync(t);
     });
     db.run('UPDATE payment_disputes SET status = ?, fee = ?, closed_at = ? WHERE id = ?', won ? 'won' : 'lost', won ? 0 : DISPUTE_FEE, now(), d.id);
-    notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: won ? `Dispute won: ${gbp(p.amount)} returned` : `Dispute lost: ${gbp(p.amount)} is owed as rent`, body: won ? 'The payment is back in your wallet and on the rent account.' : `The payment stays off the rent account and a ${gbp(DISPUTE_FEE)} dispute fee was charged. The recovery journey on the tenancy shows the next step.`, dedupe: `dispute:${id}:${status}` });
+    notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: won ? `Dispute won: ${gbp(p.amount)} returned` : `Dispute lost: ${gbp(p.amount)} is owed as rent`, body: won ? 'The payment is back in your wallet and on the rent account.' : `The payment stays off the rent account and a ${gbp(DISPUTE_FEE)} dispute fee was charged. Use Trigger message on the tenancy's Recovery tab to follow it up.`, dedupe: `dispute:${id}:${status}` });
     return { status: won ? 'won' : 'lost' };
   }
 
@@ -183,7 +178,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
       const s = settings.get(r.org_id).payments;
       if (!s.reminders.enabled) continue;
       const t = repo.load(r.id), due = nextDue(t);
-      if (!due || dayDiff(T0(), due) > s.reminders.days || activeHolds(t).length || /no contact/i.test(t.tenant?.safe || '')) continue;
+      if (!due || dayDiff(T0(), due) > s.reminders.days || t.pause || /no contact/i.test(t.tenant?.safe || '')) continue;
       if (bal(t) <= -t.rent) continue; // already paid ahead
       const to = t.tenant.channel === 'text' ? t.tenant.phone : t.tenant.email;
       if (!to || t.tenant.channel === 'post') continue;

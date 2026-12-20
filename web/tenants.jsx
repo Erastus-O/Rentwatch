@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Popover } from '@nokgridcore/ui/popover';
 import { SearchInput } from '@nokgridcore/ui/search-input';
 import { Chip } from '@nokgridcore/ui/chip';
-import { gbp, bal, urgency, tags, nextAction, activeHolds, evBad, curPlan, legalStage, portfolioAnalytics, LIMIT } from '../src/shared/domain.js';
+import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfolioAnalytics, LIMIT } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
 import { startAddTenant } from './owner.jsx';
 
 const STATUS = [['active', 'Active'], ['setup', 'Being set up'], ['ended', 'Ended or referred']];
 const MONTH = [['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Not paid']];
-const FLAGS = [['owes', 'Owes rent'], ['hold', 'Contact paused by a hold'], ['evidence', 'Evidence overdue or missing'], ['plan', 'Has a repayment plan'], ['account', 'Not yet joined RentWatch'], ['legal', 'Possession under way']];
+const FLAGS = [['owes', 'Owes rent'], ['hold', 'Contact paused'], ['evidence', 'Evidence overdue or missing'], ['plan', 'Has a repayment plan'], ['account', 'Not yet joined RentWatch'], ['legal', 'Possession under way']];
 const SORTS = [['urgency', 'Most urgent first'], ['name', 'Tenant name, A to Z'], ['balance', 'Highest balance first'], ['property', 'Property, then flat']];
 const MONTH_TAG = { paid: ['Paid', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };
 const EMPTY = { props: [], status: [], month: [], flags: [], sort: 'urgency' };
@@ -19,7 +19,7 @@ const EMPTY = { props: [], status: [], month: [], flags: [], sort: 'urgency' };
 const statusOf = t => (t.status === 'active' ? 'active' : t.status === 'draft' ? 'setup' : 'ended');
 const flagOf = {
   owes: t => t.status === 'active' && bal(t) > 0,
-  hold: t => activeHolds(t).length > 0,
+  hold: t => !!t.pause,
   evidence: t => t.status === 'active' && evBad(t).length > 0,
   plan: t => !!curPlan(t),
   account: t => t.status === 'active' && t.inviteStatus?.state !== 'joined',

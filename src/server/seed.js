@@ -95,7 +95,7 @@ export async function seed({ db, repo, billing }) {
     audit(T1, 'Supportive message sent by email.', 'shared');
     audit(T1, 'Landlord proposed version 1: £200 a month extra towards arrears.', 'shared');
 
-    // 2. Partial payment, tenant reports the rest was sent: a hold pauses contact. Universal Credit relevant.
+    // 2. Partial payment, tenant says the rest was sent: the landlord is asked to review it. Universal Credit relevant.
     const s2 = addMonths(addDays(t0, -4), -8);
     const T2 = make({ address: 'Flat 4, 88 Kirkstall Road, Leeds', postcode: 'LS3 1HS', tenant: { name: 'Morgan Reid', email: 'morgan.reid@example.com', phone: '07700 900456', channel: 'text', format: 'large print', safe: 'No calls before 10am' },
       start: s2, firstDue: s2, dueDay: Number(s2.slice(8)), shortMonth: 'last', rent: 115000, ref: 'KR88-REID', deposit: 132600, lastRecon: ts - 30 * 36e5,
@@ -108,20 +108,20 @@ export async function seed({ db, repo, billing }) {
       ch.slice(0, -1).forEach(c => pay(t, c, 2));
       payOnline(t, 60000, addDays(t0, -1), 'card', ts - 864e5); // still clearing in the wallet
       t.rec.state = 'unmatched';
-      // Cover with a 45-day notice window and a 7-day tenant contact condition that clashes with the hold.
+      // Cover with a 45-day notice window and a 7-day tenant contact condition.
       t.insurance = { policies: [{ id: uid(), provider: 'Aire Rent Protect (fictional)', number: 'ARP-2291', type: 'rent', start: addMonths(t0, -5), end: addMonths(t0, 7), notifyDays: 45, lateExcessDays: 45, noPayDays: 90,
         contactDays: 7, monthlyLimit: 150000, maxMonths: 12, excess: 0, planApproval: false, legalApproval: false, reportTo: 'claims@aire-rent-protect.example', notes: '', added: ts, by: 'Sam Patel' }], claims: [] };
-      t.holds = [{ id: uid(), type: 'reported', reason: 'Tenant says the remaining £550 was sent by bank transfer yesterday, reference KR88.', opened: ts - 5 * 36e5, by: 'Morgan Reid', cleared: null }];
+      t.queries = [{ id: uid(), kind: 'paid', text: 'Paid the remaining £550 by bank transfer yesterday, reference KR88.', t: ts - 5 * 36e5 }];
       t.notices = [
         { id: uid(), kind: 'shortfall', title: "We haven't received your full rent yet", body: `Our statement shows £550 outstanding for the rent due on ${fD(ch[ch.length - 1].d)}. If you've already paid, tell us and we'll check. You can also pay now, tell us if something looks wrong, or ask for help.`, t: ts - 20 * 36e5, read: true },
-        { id: uid(), kind: 'checking', title: 'Your landlord is checking', body: 'Thanks for letting us know. Your landlord has been asked to check their bank account. Reminders are paused until they reply.', t: ts - 5 * 36e5, read: true },
+        { id: uid(), kind: 'checking', title: "We've told your landlord", body: 'Thanks for letting us know. Your landlord has been asked to review it against the payments made in RentWatch and reply to you.', t: ts - 5 * 36e5, read: true },
       ];
       const expires = ts + 40 * 36e5;
       db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + DEMO.invite.code), t.id, 'text', expires, ts);
       t.invite = { expires, channel: 'text', sentAt: ts };
       audit(t, `Invitation sent by text. Expires ${fT(expires)}.`);
     });
-    audit(T2, 'Tenant reported a payment of £550. Reminders paused while the landlord checks.', 'shared', 'Morgan Reid');
+    audit(T2, 'Morgan Reid says they have paid: “Paid the remaining £550 by bank transfer yesterday, reference KR88.”', 'shared', 'Morgan Reid');
 
     // 3. Paid up; gas safety review due soon.
     const s3 = addMonths(t0, -14);

@@ -17,7 +17,7 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
-import { now, T0, normPC, activeHolds, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
+import { now, T0, normPC, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -75,14 +75,14 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
   }
   const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: documents.list(t.id) });
-  // Tenants never receive internal notes, contact restrictions, hold reasons, legal drafts or the internal audit.
+  // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
     shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
     tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
-    holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
+    contactPaused: !!t.pause, pause: null, pauses: [], queries: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
     notices: (t.notices || []).slice(-30), receipts: receipts.forTenancy(t.id),
@@ -297,8 +297,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   });
   // No manual receipts or bank reconciliation: rent is paid in RentWatch and confirmed by the payment provider.
   route('POST', '/api/tenancies/:id/entries/:eid/reverse', ({ user, params, body }) => tcmd(C.reverseEntry)({ user, params, body: { ...body, entryId: params.eid } }));
-  route('POST', '/api/tenancies/:id/holds', tcmd((t, b, ctx) => { C.openHold(t, { type: b.type, reason: b.reason }, ctx); }));
-  route('POST', '/api/tenancies/:id/holds/:hid/clear', ({ user, params, body }) => tcmd(C.clearHold)({ user, params, body: { ...body, holdId: params.hid } }));
+  route('POST', '/api/tenancies/:id/pause', tcmd(C.pauseContact));
+  route('POST', '/api/tenancies/:id/resume', tcmd(C.resumeContact));
   route('POST', '/api/tenancies/:id/shortfall/confirm', tcmd(C.confirmShortfall));
   route('POST', '/api/tenancies/:id/messages', tcmd(C.queueMessage));
   route('POST', '/api/tenancies/:id/messages/allow-repeat', tcmd(C.allowRepeat));
@@ -327,7 +327,6 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // The recovery flow: the landlord's steps after a shortfall.
   route('POST', '/api/tenancies/:id/recovery/unpaid', tcmd(C.confirmUnpaid));
   route('POST', '/api/tenancies/:id/recovery/reminder', tcmd(C.sendReminder));
-  route('POST', '/api/tenancies/:id/holds/:hid/resolve', ({ user, params, body }) => tcmd(C.resolveDispute)({ user, params, body: { ...body, holdId: params.hid } }));
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
 

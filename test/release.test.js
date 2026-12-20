@@ -38,30 +38,29 @@ test('release 1: replayed due events and payment events create one charge and on
   assert.equal(bad.status, 400, 'unsigned events are refused');
 });
 
-test('release 2: a dispute received while a reminder waits prevents dispatch; billing cannot override a hold', async () => {
+test('release 2: paused contact stops a message that is already queued; billing cannot lift it, only the landlord with a reason', async () => {
   const o = await env.client().owner(), tn = await env.client().tenant();
   const t = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal((await o.post(`/api/tenancies/${t.id}/messages`)).status, 400, 'one message only without review');
   await o.post(`/api/tenancies/${t.id}/messages/allow-repeat`, { reason: 'New month' });
   const q = await o.post(`/api/tenancies/${t.id}/messages`);
   assert.equal(q.status, 200, JSON.stringify(q.data));
-  assert.equal((await tn.post(`/api/tenancies/${t.id}/tenant/dispute`, { text: 'I paid in November' })).status, 200);
+  assert.equal((await tn.post(`/api/tenancies/${t.id}/tenant/help`, { kind: 'protect', message: 'I have entered Breathing Space.' })).status, 200);
   advance(120e3);
   env.app.deps.outbox.process();
   const job = env.app.deps.db.get('SELECT status FROM outbox WHERE id = ?', q.data.result.job);
   assert.equal(job.status, 'cancelled');
   const now1 = await tenancyByAddress(o, '12 Hawthorn');
   assert.ok(!now1.rec.msgs.some(m => m.job === q.data.result.job && m.status === 'sent'));
-  // Changing billing does not lift the hold.
+  // Changing billing does not lift the pause.
   await o.post('/api/demo/billing-event', { type: 'paid' });
   assert.equal((await o.post(`/api/tenancies/${t.id}/messages/allow-repeat`, { reason: 'x' })).status, 200);
   const blocked = await o.post(`/api/tenancies/${t.id}/messages`);
   assert.equal(blocked.status, 400);
-  assert.match(blocked.data.error, /hold is active/);
-  // Only an authorised review with reason and evidence clears it.
-  const hold = (await tenancyByAddress(o, '12 Hawthorn')).holds.find(h => !h.cleared);
-  assert.equal((await o.post(`/api/tenancies/${t.id}/holds/${hold.id}/clear`, { reason: 'Checked bank' })).status, 400);
-  assert.equal((await o.post(`/api/tenancies/${t.id}/holds/${hold.id}/clear`, { reason: 'Checked bank', evidence: 'STMT-11', reviewer: 'Sam Patel' })).status, 200);
+  assert.match(blocked.data.error, /paused/);
+  // Only the landlord, with a reason, resumes contact.
+  assert.equal((await o.post(`/api/tenancies/${t.id}/resume`, {})).status, 400);
+  assert.equal((await o.post(`/api/tenancies/${t.id}/resume`, { reason: 'Breathing Space ended (BS-11).' })).status, 200);
 });
 
 test('release 4: two simultaneous acceptances make one agreement; a stale counteroffer cannot replace it', async () => {
@@ -102,7 +101,8 @@ test('release 5: tenants see only their own records and never internal notes', a
   const raw = JSON.stringify(ms);
   assert.ok(!raw.includes('No calls before 10am'), 'contact restrictions stay internal');
   assert.ok(!raw.includes('"legal"'), 'no legal workspace');
-  assert.ok(!raw.includes('sent by bank transfer yesterday'), 'hold reasons stay internal');
+  assert.deepEqual(ms.tenancy.queries, [], 'the landlord\'s record of queries stays internal');
+  assert.equal(ms.tenancy.pause, null, 'why contact is paused stays internal');
   assert.ok(ms.tenancy.audit.every(a => a.vis === 'shared'));
   assert.ok(!JSON.stringify((await jordan.get('/api/state')).data).includes(kirkstall.id));
 });

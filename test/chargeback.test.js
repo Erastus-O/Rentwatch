@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, tenancyByAddress } from './helpers.js';
-import { bal, activeHolds, journey, DISPUTE_FEE } from '../src/shared/domain.js';
+import { bal, DISPUTE_FEE } from '../src/shared/domain.js';
 
 let env;
 before(async () => { env = await start(); });
@@ -14,7 +14,7 @@ const payCard = async (t, tid, pounds, key) => {
   return r.data.payment.id;
 };
 
-test('a disputed card payment comes off the rent account and pauses reminders; won, it comes back', async () => {
+test('a disputed card payment comes off the rent account; won, it comes back', async () => {
   const o = await env.client().owner(), t = await env.client().tenant();
   const tid = (await t.get('/api/state')).data.tenancy.id;
   const start0 = bal(await tenancyByAddress(o, '12 Hawthorn'));
@@ -26,9 +26,7 @@ test('a disputed card payment comes off the rent account and pauses reminders; w
   assert.equal(opened.status, 200, JSON.stringify(opened.data));
   let hg = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal(bal(hg), start0, 'the payment is taken off the account');
-  const h = activeHolds(hg).find(x => x.type === 'chargeback');
-  assert.ok(h, 'a hold pauses reminders'); assert.ok(journey(hg).paused);
-  assert.equal((await o.post(`/api/tenancies/${tid}/recovery/reminder`)).status, 409, 'no reminders during a dispute');
+  assert.ok(!hg.pause, 'contact is not paused');
   assert.equal((await t.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'dispute', 'the tenant is told');
   assert.equal((await o.post(`/api/payments/${pid}/demo-dispute`, { status: 'opened' })).data.duplicate, true, 'opening twice changes nothing');
   let w = (await o.get('/api/wallet')).data;
@@ -37,7 +35,6 @@ test('a disputed card payment comes off the rent account and pauses reminders; w
   assert.equal((await o.post(`/api/payments/${pid}/demo-dispute`, { status: 'won' })).status, 200);
   hg = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal(bal(hg), start0 - 10000, 'won: the payment counts again');
-  assert.ok(!activeHolds(hg).some(x => x.type === 'chargeback'), 'the hold ends');
   w = (await o.get('/api/wallet')).data;
   assert.equal(w.payments.find(p => p.id === pid).dispute.status, 'won'); assert.equal(w.disputed, 0);
 });
@@ -51,7 +48,6 @@ test('a lost dispute stays off the account, charges the fee, and money already w
   assert.equal((await o.post(`/api/payments/${pid}/demo-dispute`, { status: 'lost' })).status, 200);
   const hg = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal(bal(hg), before, 'lost: the payment stays off the account');
-  assert.ok(!activeHolds(hg).some(x => x.type === 'chargeback'), 'recovery can carry on');
   let w = (await o.get('/api/wallet')).data;
   assert.equal(w.payments.find(p => p.id === pid).state, 'reversed'); assert.equal(w.disputeFees, DISPUTE_FEE);
 

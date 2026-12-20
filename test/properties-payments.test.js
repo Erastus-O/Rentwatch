@@ -159,13 +159,15 @@ test('changing a password needs the current one and signs out other devices', as
   assert.equal((await b.get('/api/state')).status, 401, 'other devices are signed out');
 });
 
-test('rent reminders go out once per due date, never while a hold is active', async () => {
-  const { db, payments } = env.app.deps;
+test('rent reminders go out once per due date, never while contact is paused', async () => {
+  const { db, payments, repo } = env.app.deps;
+  const f4 = db.get(`SELECT id FROM tenancies WHERE doc LIKE '%Flat 4, 88 Kirkstall%'`).id;
+  repo.mutate(f4, t => { t.pause = { reason: 'protect', note: '', since: Date.now(), by: 'Sam Patel' }; });
   setClock(Date.parse('2026-12-29T12:00:00Z')); // 3 days before rent is due on 1 January
   try {
     payments.sendReminders(); payments.sendReminders();
     const rows = db.all(`SELECT recipient, dedupe_key FROM outbox WHERE kind = 'reminder'`);
     assert.equal(rows.filter(r => r.recipient === 'jordan.ellis@example.com').length, 1, 'one reminder, not two');
-    assert.ok(!rows.some(r => r.recipient === '07700 900456'), 'no reminder while the Flat 4 hold is active');
+    assert.ok(!rows.some(r => r.recipient === '07700 900456'), 'no reminder while contact with Flat 4 is paused');
   } finally { setClock(NOON); }
 });

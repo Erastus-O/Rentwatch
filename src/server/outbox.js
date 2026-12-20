@@ -14,7 +14,7 @@ export function makeOutbox(db, repo, { delayMs = 30e3 } = {}) {
     return id;
   }
 
-  // Called inside the transaction that opens a hold or ends a tenancy.
+  // Called inside the transaction that pauses contact or ends a tenancy.
   function cancelQueued(t, reason) {
     const res = db.run(`UPDATE outbox SET status = 'cancelled', last_error = ?, updated_at = ? WHERE tenancy_id = ? AND status = 'queued' AND kind = 'supportive'`, reason, now(), t.id);
     for (const m of t.rec.msgs) if (m.status === 'queued') m.status = 'cancelled';
