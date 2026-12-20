@@ -103,7 +103,7 @@ export function Payments() {
         </div>
         <Panel>
           <DataTable label="Payments received" empty={w.payments.length ? 'No payments match.' : 'No rent has been paid in RentWatch yet.'}
-            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Fee', num: true, grow: 0.6 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.4 }, ...(ctx.demo ? [{ label: 'Demo', grow: 1.1 }] : [])]}
+            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Provider fee', num: true, grow: 0.7 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.4 }, ...(ctx.demo ? [{ label: 'Demo', grow: 1.1 }] : [])]}
             rows={list.map(p => ({
               key: p.id, onOpen: () => open(p), label: `${gbp(p.amount)} from ${p.tenant}, ${fD(p.paidOn)}. Open the rent account.`,
               cells: [
@@ -117,7 +117,7 @@ export function Payments() {
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
-        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. Provider fees are charged to you, never the tenant: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
+        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. The provider fee is only what the payment provider charges to process each payment, and RentWatch adds nothing. It is charged to you, never the tenant: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
         <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account until then. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>

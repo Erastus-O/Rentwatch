@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   curPlan, schedule, planProgress, planTable, PLAN_ROW, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -158,6 +158,7 @@ function Account({ t }) {
   const { run, openDialog, toast, go } = useApp();
   // Payments made in RentWatch, as the wallet sees them, keyed by the account entry they created.
   const paid = t.wallet || [];
+  const feeText = `pay by bank ${gbp(PAY_FEES.bank.fixed)}; card ${PAY_FEES.card.pct}% + ${gbp(PAY_FEES.card.fixed)}`;
   const ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t, paid);
   // One row per rent charge (and opening arrears, and corrections to them). Payments are shown inside each charge.
   const rows = ledgerRows(t).filter(e => e.type !== 'receipt' && !(e.type === 'reversal' && t.entries.find(x => x.id === e.rev)?.type === 'receipt'));
@@ -193,7 +194,7 @@ function Account({ t }) {
       ['Paid by', w ? payLabel(w.method) : dwp ? 'Universal Credit, paid by the DWP' : e.src || '—'],
       ['Reference', e.ref || '—'],
       w && ['Payment ID', <code>{w.id}</code>],
-      w && ['Fee', w.fee ? gbp(w.fee) : 'None'],
+      w && ['Provider fee', w.fee ? `${gbp(w.fee)} (charged by the payment provider to process it)` : 'None'],
       w && ['You receive', gbp(w.net)],
       w && ['Wallet', <span className="an-stack"><Tag c={PSTATE[w.state][1]}>{PSTATE[w.state][0]}</Tag><span className="note-i">{pnote(w)}</span></span>],
       w?.dispute && ['Card dispute', `${w.dispute.status === 'open' ? 'Open' : w.dispute.status === 'won' ? 'Won' : 'Lost'} · opened ${fD(w.dispute.opened)}${w.dispute.reason ? ' · ' + w.dispute.reason : ''}`],
@@ -260,11 +261,11 @@ function Account({ t }) {
         ]} />
       {paid.length > 0 && <>
         <h3>Paid in RentWatch</h3>
-        <DataTable label="Paid in RentWatch" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Fee', num: true, grow: 0.6 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Wallet', grow: 1.4 }]}
+        <DataTable label="Paid in RentWatch" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Provider fee', num: true, grow: 0.7 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Wallet', grow: 1.4 }]}
           rows={paid.map(p => ({ key: p.id, onOpen: () => go('payments'), label: `${gbp(p.amount)} paid ${fD(p.paidOn)}. Open Payments.`,
             cells: [fD(p.paidOn), payLabel(p.method), gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', p.state === 'failed' ? '—' : gbp(p.net),
               <span className="an-stack"><Tag c={PSTATE[p.state][1]}>{PSTATE[p.state][0]}</Tag><span className="note-i">{pnote(p)}</span></span>] }))} />
-        <Note>Confirmed by the payment provider and added to the account automatically. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
+        <Note>Confirmed by the payment provider and added to the account automatically. The provider fee is only what the payment provider charges to process each payment ({feeText}). RentWatch adds no fee of its own, and the tenant is never charged. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full and the money has settled · <b>Clearing</b> paid in full, but the payment is still clearing · <b>Part-payment</b> less than the full rent was paid, so the rest is a shortfall · <b>Declined</b> nothing was received, because a payment didn't go through or none was made, so all of it is a shortfall. Payments count against the oldest rent first. A shortfall alerts you and sends the tenant a notice straight away.</Note>
       <Note>One charge per rental period, created from the agreement. If a DWP payment is wrong, correct it from View on the rent it went towards: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
