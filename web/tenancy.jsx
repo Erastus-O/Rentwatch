@@ -233,7 +233,6 @@ function Account({ t }) {
           {st.from.length ? st.from.map(payment) : <p className="note-i">No payment has gone towards this yet.</p>}
           {st.failed.map(p => <Note key={p.id}>A payment of {gbp(p.amount)} by {payLabel(p.method).toLowerCase()} on {fD(p.paidOn)} didn't go through{p.failure ? ': ' + p.failure : ''}. Payment ID <code>{p.id}</code>. Nothing was taken.</Note>)}
         </>}
-        {canCorrect(e) && <Row><Btn kind="tertiary" onClick={() => reverse(e)}>Correct this entry</Btn></Row>}
       </>,
     });
   };
@@ -266,7 +265,7 @@ function Account({ t }) {
         <Note>Confirmed by the payment provider and added to the account automatically. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full and the money has settled · <b>Clearing</b> paid in full, but the payment is still clearing · <b>Part-payment</b> less than the full rent was paid, so the rest is a shortfall · <b>Declined</b> nothing was received, because a payment didn't go through or none was made, so all of it is a shortfall. Payments count against the oldest rent first. A shortfall alerts you and sends the tenant a notice straight away.</Note>
-      <Note>One charge per rental period, created from the agreement. If a charge or a DWP payment is wrong, correct it from View: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
+      <Note>One charge per rental period, created from the agreement. If a DWP payment is wrong, correct it from View on the rent it went towards: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
 }
