@@ -371,7 +371,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
     return tcmd(C.orderInventory)(args);
   });
-  route('PUT', '/api/tenancies/:id/inventories/:iid', ({ user, params, body }) => tcmd(C.rescheduleInventory)({ user, params, body: { ...body, invId: params.iid } }));
+  // No route to move a booking: once set, the date stays. Cancel and book again instead.
   route('POST', '/api/tenancies/:id/inventories/:iid/cancel', ({ user, params, body }) => tcmd(C.cancelInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/inventories/:iid/complete', ({ user, params, body }) => tcmd(C.completeInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/tenant/inventories/:iid/attendance', ({ user, params, body }) => tcmd(C.tenantInventoryAttendance, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));

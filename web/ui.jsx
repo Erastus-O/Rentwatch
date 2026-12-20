@@ -90,7 +90,7 @@ export function Details({ summary, children, open }) {
 }
 
 /* ---------- tables ---------- */
-// cols: [{ label, num, grow }]. rows: [{ key, cls, cells: [node] }]
+// cols: [{ label, num, grow }]. rows: [{ key, cls, cells: [node], onOpen, label }]. onOpen makes the whole row open something.
 const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: 0 });
 export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
   return (
@@ -101,7 +101,9 @@ export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
         </div>
       }>
         {rows.length ? rows.map((r, i) => (
-          <TableRow key={r.key ?? i} role="row" tabIndex={-1} className={r.cls || ''}>
+          <TableRow key={r.key ?? i} role="row" tabIndex={r.onOpen ? 0 : -1} className={(r.cls || '') + (r.onOpen ? ' row-link' : '')} aria-label={r.onOpen ? r.label : undefined}
+            onClick={r.onOpen ? e => { if (!e.target.closest('button,a,input,label')) r.onOpen(); } : undefined}
+            onKeyDown={r.onOpen ? e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); r.onOpen(); } } : undefined}>
             {r.cells.map((cell, j) => (
               <TableCell key={j} role="cell" data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
             ))}

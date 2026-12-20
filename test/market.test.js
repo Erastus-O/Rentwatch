@@ -115,9 +115,9 @@ test('inventories: book, confirm, move, complete, tenant comments; tenants never
   assert.equal(tv.notes, undefined); assert.equal(tv.clerk.contact, undefined); assert.equal(tv.clerk.name, 'Dana Okafor');
   assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change' })).status, 400, 'a change request needs times');
   assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change', note: 'Any afternoon that week' })).status, 200);
-  assert.equal((await o.put(`/api/tenancies/${hg.id}/inventories/${iid}`, { date: '2027-01-12', time: '14:00' })).status, 200);
+  assert.equal((await o.put(`/api/tenancies/${hg.id}/inventories/${iid}`, { date: '2027-01-12', time: '14:00' })).status, 404, 'once set, the date is the date');
   let ov = (await tenancyByAddress(o, '12 Hawthorn')).inventories.find(i => i.id === iid);
-  assert.equal(ov.attendance, null, 'moving it asks the tenant again'); assert.equal(ov.history.length, 1);
+  assert.equal(ov.date, '2027-01-10'); assert.equal(ov.attendance.answer, 'change');
   assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/response`, { answer: 'agreed' })).status, 409, 'no response before the report');
   assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories/${iid}/complete`, { completed: '2026-12-18', reportRef: 'INV-HG12-OUT', summary: 'Clean, but carpet stain in bedroom two.' })).status, 400, 'a check-out records differences');
   assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories/${iid}/complete`, { completed: '2026-12-18', reportRef: 'INV-HG12-OUT', summary: 'Clean, but carpet stain in bedroom two.', differences: 'Carpet stain in bedroom two, not in the check-in report.', keys: '4' })).status, 200);
@@ -142,7 +142,6 @@ test('mid-tenancy checks: active tenancies only, 24 hours notice, one booking at
   const inv = (await tenancyByAddress(o, '5 Chapel')).inventories.find(i => i.id === r.data.result.id);
   assert.equal(inv.tenantInvited, true, 'the tenant is always told: that is the notice');
   assert.equal((await book(ch, addDays(T0(), 5))).status, 409, 'one mid-tenancy check booked at a time');
-  assert.equal((await o.put(`${I(ch)}/${inv.id}`, { date: T0(), time: '09:00' })).status, 400, 'cannot move it to today either');
   assert.equal((await o.post(`${I(ch)}/${inv.id}/complete`, { completed: T0(), reportRef: 'MID-1', summary: 'Clean and tidy; small leak under the kitchen sink.', differences: 'Leak under sink: plumber booked.' })).status, 200);
   assert.equal((await book(ch, addDays(T0(), 90))).status, 200, 'another one can be booked after the last is done');
 });

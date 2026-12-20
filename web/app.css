@@ -501,3 +501,8 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .ib-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--nok-space-3); margin-bottom: var(--nok-space-3); }
 .ib-pay { max-width: 560px; }
 .stepnames li { list-style: none; }
+/* Clickable table rows open a detail page. */
+.tbl [role=row].row-link { cursor: pointer; }
+.tbl [role=row].row-link:hover { background: var(--nok-color-background-sunken); }
+.tbl [role=row].row-link:focus-visible { outline: 2px solid var(--rw-pink); outline-offset: -2px; }
+.inv-tags { margin-top: var(--nok-space-2); gap: 6px; }

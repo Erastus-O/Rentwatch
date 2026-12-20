@@ -564,19 +564,6 @@ export function orderInventory(t, body, ctx) {
   return { id, amount, ref: inv.order.ref, clerk: PANEL_CLERK.name };
 }
 
-export function rescheduleInventory(t, body, ctx) {
-  const i = findInv(t, body.invId);
-  if (i.status !== 'booked') throw conflict('Only a booked inventory can be moved.');
-  const d = date(body.date, 'Choose a valid date.');
-  if (d < T0()) throw bad('Choose today or a later date.');
-  if (i.type === 'midterm' && d <= T0()) throw bad('Give the tenant at least 24 hours\' notice: choose tomorrow or later.');
-  const time = TIME(body.time);
-  i.history.push({ date: i.date, time: i.time, t: now() });
-  Object.assign(i, { date: d, time, attendance: null });
-  ctx.audit(`${invLabel(i.type)} moved to ${whenText(i)}.`, 'shared');
-  if (i.tenantInvited && t.status === 'active') tellTenant(t, ctx, `${invLabel(i.type)} moved`, `${invLabel(i.type)} is now on ${whenText(i)}. Please confirm in RentWatch.`, 'inv:' + i.id + ':' + i.history.length);
-}
-
 export function cancelInventory(t, body, ctx) {
   const i = findInv(t, body.invId);
   if (i.status !== 'booked') throw conflict('Only a booked inventory can be cancelled.');

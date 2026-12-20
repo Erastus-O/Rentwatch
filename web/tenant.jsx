@@ -150,7 +150,7 @@ function TenantInventory({ t, preview }) {
     title: 'Ask for another time', ok: 'Send',
     intro: <p>{invLabel(i.type)} on {fD(i.date)} at {i.time}.</p>,
     fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
-    submit: v => run(() => api('POST', path(i, 'attendance'), { answer: 'change', note: v.note }), 'Sent. Your landlord will suggest a new time.'),
+    submit: v => run(() => api('POST', path(i, 'attendance'), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
   });
   const comment = i => openDialog({
     title: 'Comment on the report', ok: 'Send comments',
@@ -166,7 +166,7 @@ function TenantInventory({ t, preview }) {
           <p><b>{fD(i.date)} at {i.time}</b>, carried out by {i.conductor === 'clerk' ? `${i.clerk?.name}${i.clerk?.company ? ', ' + i.clerk.company : ''}` : 'your landlord'}.</p>
           {!i.tenantInvited ? <Note>You haven't been asked to attend, but you can ask your landlord if you'd like to.</Note>
             : i.attendance?.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed you'll be there">Being there lets you point out anything you want recorded.</Gate>
-            : i.attendance?.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{i.attendance.note}” Your landlord will move it and ask you again.</Gate>
+            : i.attendance?.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{i.attendance.note}” If your landlord agrees, they will cancel this one and book a new time.</Gate>
             : !preview && <><p>You're invited to attend. Being there lets you point out anything you want recorded.</p>
               <Row><Btn kind="primary" onClick={() => run(() => api('POST', path(i, 'attendance'), { answer: 'confirmed' }), "Thanks. You're confirmed.")}>I can attend</Btn><Btn kind="secondary" onClick={() => changeTime(i)}>Ask for another time</Btn></Row></>}
         </>

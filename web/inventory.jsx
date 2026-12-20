@@ -29,40 +29,6 @@ const TYPE_NOTE = {
 };
 const tomorrow = () => { const d = new Date(T0() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 const defaultDate = (t, type) => (type === 'checkin' ? (t && t.start >= T0() ? t.start : '') : type === 'midterm' ? tomorrow() : '');
-const bookingFields = (typeOf, startValue) => [
-  { name: 'date', label: 'Date', type: 'date', required: true, value: startValue },
-  { name: 'time', label: 'Time', type: 'time', required: true, value: '10:00' },
-  { name: 'conductor', label: 'Who carries it out', type: 'select', value: 'clerk', options: [['clerk', 'An independent inventory clerk'], ['self', 'I will do it myself']] },
-  { name: 'clerkName', label: "Clerk's name", required: true, when: v => v.conductor === 'clerk' },
-  { name: 'clerkCompany', label: 'Company (optional)', when: v => v.conductor === 'clerk' },
-  { name: 'clerkContact', label: 'Clerk phone or email (optional)', when: v => v.conductor === 'clerk', help: 'Not shown to the tenant.' },
-  { name: 'tenantInvited', label: 'Invite the tenant to attend', type: 'checkbox', value: true, when: v => typeOf(v) !== 'midterm' },
-  { name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'For example where the keys are. Not shown to the tenant.' },
-];
-const booked = type => `${invLabel(type)} booked${type === 'midterm' ? '. The tenant has been given notice.' : ''}`;
-
-// Book from a home's row (type known) or move an existing booking.
-export function bookDialog(ctx, t, type, existing) {
-  const { openDialog, run } = ctx;
-  const moving = !!existing;
-  openDialog({
-    title: moving ? `Move the ${invLabel(type).toLowerCase()}` : `Book a ${invLabel(type).toLowerCase()}`,
-    ok: moving ? 'Move booking' : 'Book',
-    intro: <>
-      <p><b>{t.address}</b>{t.tenant?.name ? ` · ${t.tenant.name}` : ''}</p>
-      <Note>{TYPE_NOTE[type]}</Note>
-      {moving && existing.attendance?.answer === 'change' && <Note>The tenant asked for: “{existing.attendance.note}”</Note>}
-    </>,
-    fields: moving ? [
-      { name: 'date', label: 'Date', type: 'date', required: true, value: existing.date },
-      { name: 'time', label: 'Time', type: 'time', required: true, value: existing.time },
-    ] : bookingFields(() => type, defaultDate(t, type)),
-    submit: v => run(() => moving
-      ? api('PUT', `/api/tenancies/${t.id}/inventories/${existing.id}`, v)
-      : api('POST', `/api/tenancies/${t.id}/inventories`, { ...v, type }), moving ? 'Booking moved. The tenant has been asked to confirm.' : booked(type)),
-  });
-}
-
 function completeDialog(ctx, t, i) {
   ctx.openDialog({
     title: `Record the ${invLabel(i.type).toLowerCase()} report`, ok: 'Save report',
@@ -313,6 +279,8 @@ export function Inventories() {
   const { S, go, ui, setUI } = ctx;
   const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
   if (ui.invBook) return <BookFlow homes={homes} done={() => { setUI({ invBook: false }); scrollTo(0, 0); }} />;
+  const open = ui.invOpen && homes.flatMap(t => (t.inventories || []).map(i => ({ t, i }))).find(x => x.i.id === ui.invOpen);
+  if (open) return <InventoryDetail ctx={ctx} t={open.t} i={open.i} back={() => { setUI({ invOpen: null }); scrollTo(0, 0); }} />;
   return <InventoryList ctx={ctx} homes={homes} />;
 }
 
@@ -355,7 +323,7 @@ function InventoryList({ ctx, homes }) {
     ...(f.to ? [[`To ${fD(f.to)}`, () => set({ ...f, to: '' })]] : []),
   ];
   const close = refocus => { setOpen(false); if (refocus) btn.current?.querySelector('button')?.focus(); };
-  const shown = all.find(x => x.i.id === ui.invOpen);
+  const openInv = i => { setUI({ invOpen: i.id }); scrollTo(0, 0); };
   const home = t => <button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{short(t.address)}</button>;
 
   return (
@@ -404,26 +372,79 @@ function InventoryList({ ctx, homes }) {
                 <span className="an-stack"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}</span>,
                 i.conductor === 'clerk' ? <span className="cell2">{i.clerk?.name}<small>{o ? 'RentWatch clerk' : i.clerk?.company || 'Your clerk'}</small></span> : 'You',
                 o ? <span className="an-stack">{gbp(o.amount)}<Tag c={PAY_TAG[o.status][1]}>{PAY_TAG[o.status][0]}</Tag></span> : <span className="note-i">No charge</span>,
-                isOpen(x) ? <Row className="tight">
-                  <Btn kind="primary" size="xs" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>
-                  <Btn kind="secondary" size="xs" onClick={() => bookDialog(ctx, t, i.type, i)}>Move</Btn>
-                  <Btn kind="tertiary" size="xs" onClick={() => cancelDialog(ctx, t, i)}>Cancel</Btn>
-                </Row> : i.status === 'completed'
-                  ? <Btn kind="secondary" size="xs" onClick={() => setUI({ invOpen: ui.invOpen === i.id ? null : i.id })} aria-expanded={ui.invOpen === i.id}>{ui.invOpen === i.id ? 'Hide report' : 'View report'}</Btn>
-                  : <span className="note-i">{i.cancelled?.reason || '—'}</span>,
+                <Row className="tight">
+                  {isOpen(x) && <Btn kind="primary" size="xs" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>}
+                  <Btn kind="secondary" size="xs" icon="ChevronRight" iconPosition="right" onClick={() => openInv(i)} aria-label={`View details: ${invLabel(i.type)}, ${short(t.address)}, ${fD(when(i))}`}>View</Btn>
+                </Row>,
               ],
+              onOpen: () => openInv(i), label: `${invLabel(i.type)}, ${short(t.address)}, ${fD(when(i))}. Open details.`,
             };
           })} />
         <p className="note tbl-count">Showing {rows.length} of {all.length} inventor{all.length === 1 ? 'y' : 'ies'}</p>
         {rows.some(x => isOpen(x) && x.i.notes) && <Note>Private notes: {rows.filter(x => isOpen(x) && x.i.notes).map(x => `${short(x.t.address)}: ${x.i.notes}`).join(' · ')}</Note>}
       </Panel>
+    </>
+  );
+}
 
-      {shown && shown.i.status === 'completed' && (
-        <Panel title={`${invLabel(shown.i.type)} report: ${short(shown.t.address)}`}>
-          <Report i={shown.i} t={shown.t} />
-          <Row><Btn kind="tertiary" size="sm" onClick={() => setUI({ invOpen: null })}>Close report</Btn></Row>
+/* ---------- one inventory: every detail, its payment and its report ---------- */
+const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full (cancelled before the day)', kept: 'Fee kept (cancelled on the day)' };
+function InventoryDetail({ ctx, t, i, back }) {
+  const { go } = ctx;
+  const st = invState(i), o = i.order, open = st === 'upcoming' || st === 'overdue';
+  const who = i.conductor === 'clerk' ? `${i.clerk?.name}${i.clerk?.company ? ', ' + i.clerk.company : ''}${o ? ' (RentWatch clerk)' : ''}` : 'You';
+  const att = !i.tenantInvited ? 'Not invited' : !i.attendance ? 'Invited, no answer yet' : i.attendance.answer === 'confirmed' ? `Confirmed ${fT(i.attendance.t)}` : `Asked for another time ${fT(i.attendance.t)}: “${i.attendance.note}”`;
+  return (
+    <>
+      <div className="top">
+        <div>
+          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={back}>Back</Btn>
+          <h1>{invLabel(i.type)}</h1>
+          <p className="sub">{t.address} · {fD(when(i))}{i.status === 'booked' ? ` at ${i.time}` : ''}</p>
+          <Row className="tight inv-tags"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}{o && <Tag c={PAY_TAG[o.status][1]}>{`${PAY_TAG[o.status][0]} ${gbp(o.amount)}`}</Tag>}</Row>
+        </div>
+        {open && <Row>
+          <Btn kind="primary" size="md" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>
+          <Btn kind="tertiary" size="md" onClick={() => cancelDialog(ctx, t, i)}>Cancel booking</Btn>
+        </Row>}
+      </div>
+      {st === 'overdue' && <Gate tone="wait" title="The date has passed">Record the report once it is done, or cancel the booking if it didn't happen.</Gate>}
+      {i.attendance?.answer === 'change' && i.status === 'booked' && <Gate tone="info" title="The tenant asked for another time">“{i.attendance.note}” The date can't be changed once set: cancel this booking and book a new one if you agree.</Gate>}
+
+      <div className="grid2 details-grid">
+        <Panel title="Booking">
+          <KeyVals label="Booking" items={[
+            ['Type', invLabel(i.type)],
+            ['Home', <button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{t.address}, {t.postcode}</button>],
+            ['Tenant', t.tenant?.name || '—'],
+            ['Date', `${fD(i.date)} at ${i.time}`],
+            ['Carried out by', who],
+            ...(i.conductor === 'clerk' && i.clerk?.contact ? [['Clerk contact', i.clerk.contact]] : []),
+            ['Tenant attendance', att],
+            ['Booked', `${fT(i.booked)}${i.by ? ' by ' + i.by : ''}`],
+            ...(i.history?.length ? [['Earlier dates', i.history.map(h => `${fD(h.date)} ${h.time}`).join(', ')]] : []),
+            ...(i.notes ? [['Private notes', i.notes]] : []),
+            ...(i.cancelled ? [['Cancelled', `${fT(i.cancelled.t)}${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}`]] : []),
+          ]} />
         </Panel>
-      )}
+        <Panel title="Payment">
+          {o ? <KeyVals label="Payment" items={[
+            ['Amount', `${gbp(o.amount)} including VAT`],
+            ['Paid with', (INV_PAY.find(m => m[0] === o.method) || [, o.method])[1]],
+            ['Reference', o.ref],
+            ['Paid', fT(o.paidAt)],
+            ['Status', PAY_TEXT[o.status] + (o.closedAt ? `, ${fT(o.closedAt)}` : '')],
+          ]} /> : <Note>No charge. {i.conductor === 'clerk' ? 'You arranged this clerk yourself.' : 'You are carrying it out yourself.'}</Note>}
+          {o?.simulated && <Note>Demo payment: no money was taken.</Note>}
+        </Panel>
+      </div>
+
+      <Panel title="Report">
+        {i.status === 'completed' ? <Report i={i} t={t} />
+          : i.status === 'cancelled' ? <Note>This booking was cancelled, so there is no report.</Note>
+          : <><Note>No report yet. Once the {invLabel(i.type).toLowerCase()} is done, record it here. The tenant can then agree with it or add comments.</Note>
+            <Row><Btn kind="primary" size="sm" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn></Row></>}
+      </Panel>
     </>
   );
 }
