@@ -139,26 +139,10 @@ export function setupStep(t, body, ctx) {
 }
 
 /* ---------------- ledger ---------------- */
-const RECEIPT_SOURCES = ['Owner-confirmed bank statement', 'DWP managed payment', 'DWP arrears deduction', 'Cash with receipt'];
-export function recordReceipt(t, body, ctx) {
-  requireActive(t);
-  const p = money(body.amount, 'Enter an amount.');
-  const d = date(body.date, 'Enter the date the payment cleared.');
-  if (d > T0()) throw bad('A receipt cannot be in the future.');
-  const ref = str(body.ref, 80), src = oneOf(body.source || RECEIPT_SOURCES[0], RECEIPT_SOURCES, 'Choose a source.');
-  if (!body.allowDuplicate && t.entries.some(e => e.type === 'receipt' && e.d === d && e.p === -p && e.ref === ref && !t.entries.some(x => x.rev === e.id)))
-    throw conflict('This receipt is already recorded (same date, amount and reference).');
-  const e = ctx.repo.addEntry(t, { type: 'receipt', p: -p, d, ref, src, sourceEvent: body.sourceEvent || ctx.idempotencyKey }, ctx.actor);
-  if (!e) throw conflict('This payment event has already been recorded.');
-  t.rev++; t.lastRecon = now();
-  ctx.audit(`Receipt of ${gbp(p)} recorded (${src}).`, 'shared');
-  if (t.legal.reviewer) ctx.audit('Account changed during legal review. Reviewer alerted; earlier approvals lapse.');
-  ctx.repo.sync(t);
-  return { entry: e.id };
-}
+// Receipts are never entered by hand: rent is paid in RentWatch and the payment provider confirms it (payments.js).
 export function reverseEntry(t, body, ctx) {
   const e = t.entries.find(x => x.id === body.entryId);
-  if (!e || !['receipt', 'charge', 'opening'].includes(e.type)) throw bad('That entry cannot be corrected.');
+  if (!e || !['charge', 'opening'].includes(e.type)) throw bad(e?.type === 'receipt' ? 'Payments are confirmed by the payment provider and can only be reversed by it.' : 'That entry cannot be corrected.');
   if (t.entries.some(x => x.rev === e.id)) throw conflict('That entry has already been corrected.');
   if (/^pay:/.test(e.sourceEvent || '')) throw conflict('This payment was confirmed by the payment provider. Only the provider can reverse it, for example if the tenant\'s bank disputes it.');
   const why = need(body.reason, 'Give a reason.', 300);
@@ -166,11 +150,6 @@ export function reverseEntry(t, body, ctx) {
   t.rev++;
   ctx.audit(`Entry of ${fD(e.d)} for ${gbp(Math.abs(e.p))} corrected: ${why}.`, 'shared');
   ctx.repo.sync(t);
-}
-export function reconcile(t, body, ctx) {
-  requireActive(t);
-  t.lastRecon = now();
-  ctx.audit('Owner confirmed the account matches the bank statement.');
 }
 
 /* ---------------- holds ---------------- */
@@ -196,11 +175,10 @@ export function clearHold(t, body, ctx) {
 export function confirmShortfall(t, body, ctx) {
   requireActive(t);
   if (t.rec.state !== 'unmatched') throw conflict('There is no unconfirmed shortfall.');
-  if (!fresh(t)) throw bad('Reconcile against your bank statement first.');
   if (activeHolds(t).length) throw bad('Clear the hold first.');
   if (bal(t) <= 0) throw bad('Nothing is owed.');
   t.rec.state = 'confirmed';
-  ctx.audit(`Owner confirmed a shortfall of ${gbp(bal(t))} after reconciling.`);
+  ctx.audit(`Owner confirmed a shortfall of ${gbp(bal(t))}.`);
 }
 export function queueMessage(t, body, ctx) {
   const blocks = sendBlocks(t);
@@ -506,7 +484,7 @@ export function tenantDispute(t, body, ctx) {
 }
 // A dispute or a reported payment: the landlord is asked to check the bank, and the tenant is told.
 function askLandlordToCheck(t, ctx, what) {
-  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please check and reconcile`, body: `Contact with the tenant is paused. Open the Recovery tab for ${t.address}, check your bank account and record what you find.`, dedupe: `check:${t.id}:${t.holds.length}` });
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please review`, body: `Contact with the tenant is paused. Open the Recovery tab for ${t.address} to review it: every payment made in RentWatch is listed in Payments.`, dedupe: `check:${t.id}:${t.holds.length}` });
   noticeTenant(t, ctx, 'checking', NOTICE.checking(t), `checking:${t.id}:${t.holds.length}`, { force: true });
 }
 
@@ -529,7 +507,6 @@ export function tenantReadNotices(t, body, ctx) {
 /* ---------------- recovery flow: the landlord's steps ---------------- */
 // After checking the bank: the payment was not found. The tenant is told and offered a plan if one is given.
 function tellUnpaid(t, body, ctx) {
-  t.lastRecon = now();
   if (t.rec.state === 'unmatched') t.rec.state = 'confirmed';
   let plan = null;
   if (body.extra !== '' && body.extra != null) {
@@ -546,30 +523,27 @@ export function confirmUnpaid(t, body, ctx) {
   requireActive(t);
   if (bal(t) <= 0) throw bad('Nothing is owed.');
   if (activeHolds(t).length) throw conflict('A hold is on. Resolve it first.');
-  if (body.checked !== true && body.checked !== '1') throw bad('Confirm that you have checked your bank account.');
-  ctx.audit(`Landlord checked the bank: ${gbp(bal(t))} not received.`);
+  ctx.audit(`Landlord confirmed ${gbp(bal(t))} has not been received in RentWatch.`);
   return tellUnpaid(t, body, ctx);
 }
-// The tenant said they paid or disputed the figures. The landlord checks the bank and records the outcome.
+// The tenant said they paid or disputed the figures. Every payment is in RentWatch, so the landlord reviews the
+// claim: no payment was received (the tenant is told, with a plan offer), or the tenant is right (the charge is
+// corrected on the Account tab). There is no manual bank check.
 export function resolveDispute(t, body, ctx) {
   requireActive(t);
   const h = t.holds.find(x => x.id === body.holdId && !x.cleared);
   if (!h) throw bad('That hold is not active.');
-  if (!DISPUTE_HOLDS.includes(h.type)) throw conflict('This hold needs an authorised review, not a bank check.');
-  const outcome = oneOf(body.outcome, ['found', 'not_found'], 'Choose what you found.');
-  if (outcome === 'found') {
-    const amount = money(body.amount, 'Enter the amount you received.'), d = date(body.date, 'Enter the date it arrived.');
-    if (d > T0()) throw bad('The date cannot be in the future.');
-    recordReceipt(t, { amount: body.amount, date: d, ref: body.ref, source: RECEIPT_SOURCES[0] }, ctx);
-    h.cleared = { reason: 'Payment found in the bank account', ev: str(body.ref, 80) || 'Bank statement', by: ctx.actor, t: now(), actorId: ctx.user.id };
-    t.lastRecon = now();
-    ctx.audit(`Hold ended: payment of ${gbp(amount)} found and recorded.`, 'shared');
-    noticeTenant(t, ctx, 'received', NOTICE.received(t, amount), `found:${h.id}`, { force: true });
+  if (!DISPUTE_HOLDS.includes(h.type)) throw conflict('This hold needs an authorised review.');
+  const outcome = oneOf(body.outcome, ['not_received', 'upheld'], 'Choose the outcome.');
+  if (outcome === 'upheld') {
+    const note = str(body.note, 300);
+    h.cleared = { reason: 'The landlord agrees with the tenant' + (note ? ': ' + note : ''), ev: 'Reviewed in RentWatch', by: ctx.actor, t: now(), actorId: ctx.user.id };
+    ctx.audit(`Hold ended: the landlord agrees with the tenant.${note ? ' ' + note : ''}`, 'shared');
+    noticeTenant(t, ctx, 'upheld', NOTICE.upheld(t, note), `upheld:${h.id}`, { force: true });
     return { outcome, balance: bal(t) };
   }
-  const ev = need(body.evidence, 'Say what you checked, for example "Bank statement 1 to 20 December".', 200);
-  h.cleared = { reason: 'No payment found after checking the bank', ev, by: ctx.actor, t: now(), actorId: ctx.user.id };
-  ctx.audit(`Hold ended: no payment found (${ev}).`, 'shared');
+  h.cleared = { reason: 'No matching payment was received in RentWatch', ev: 'RentWatch payment records', by: ctx.actor, t: now(), actorId: ctx.user.id };
+  ctx.audit('Hold ended: no matching payment was received in RentWatch.', 'shared');
   if (bal(t) <= 0) return { outcome, balance: bal(t) };
   return { outcome, ...tellUnpaid(t, body, ctx) };
 }

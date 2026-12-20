@@ -293,9 +293,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     const r = repo.mutate(params.id, t => C.issueInvite(t, ctxFor(user, t)));
     return { ok: true, expires: r.expires, demo: demo ? { code: r.code } : undefined };
   });
-  route('POST', '/api/tenancies/:id/entries', tcmd(C.recordReceipt), { idempotent: true });
+  // No manual receipts or bank reconciliation: rent is paid in RentWatch and confirmed by the payment provider.
   route('POST', '/api/tenancies/:id/entries/:eid/reverse', ({ user, params, body }) => tcmd(C.reverseEntry)({ user, params, body: { ...body, entryId: params.eid } }));
-  route('POST', '/api/tenancies/:id/reconcile', tcmd(C.reconcile));
   route('POST', '/api/tenancies/:id/holds', tcmd((t, b, ctx) => { C.openHold(t, { type: b.type, reason: b.reason }, ctx); }));
   route('POST', '/api/tenancies/:id/holds/:hid/clear', ({ user, params, body }) => tcmd(C.clearHold)({ user, params, body: { ...body, holdId: params.hid } }));
   route('POST', '/api/tenancies/:id/shortfall/confirm', tcmd(C.confirmShortfall));

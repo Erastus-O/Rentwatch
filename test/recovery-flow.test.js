@@ -9,7 +9,7 @@ after(() => env.close());
 
 const P = (t, p) => `/api/tenancies/${t.id}${p}`;
 
-test('a dispute opens a hold, the landlord is asked to check, and finding the payment ends it and tells the tenant', async () => {
+test('a dispute opens a hold, the landlord is asked to review, and agreeing with the tenant ends it and tells them', async () => {
   const o = await env.client().owner(), tc = await env.client().tenant();
   const before = (await tc.get('/api/state')).data.tenancy;
   assert.ok(before.notices.length >= 2, 'the tenant sees their notices');
@@ -19,15 +19,15 @@ test('a dispute opens a hold, the landlord is asked to check, and finding the pa
   let hg = await tenancyByAddress(o, '12 Hawthorn');
   const h = hg.holds.find(x => !x.cleared && x.type === 'dispute');
   assert.ok(h); assert.equal(journey(hg).stage, 'check');
-  assert.ok(env.app.deps.db.all(`SELECT subject FROM outbox WHERE kind = 'owner' OR subject LIKE '%please check and reconcile%'`).some(r => /check and reconcile/.test(r.subject)), 'the landlord is asked to check');
+  assert.ok(env.app.deps.db.all(`SELECT subject FROM outbox WHERE kind = 'owner' OR subject LIKE '%please review%'`).some(r => /please review/.test(r.subject)), 'the landlord is asked to review');
   assert.equal((await tc.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'checking');
-  assert.equal((await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'found' })).status, 400, 'found needs an amount');
+  assert.equal((await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'found', amount: '950' })).status, 400, 'no manual bank check any more');
   const owed = bal(hg);
-  const r = await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'found', amount: '950', date: T0(), ref: 'BACS ELLIS' });
+  const r = await o.post(P(hg, `/holds/${h.id}/resolve`), { outcome: 'upheld', note: 'December was charged twice.' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   hg = await tenancyByAddress(o, '12 Hawthorn');
-  assert.equal(bal(hg), owed - 95000); assert.ok(hg.holds.find(x => x.id === h.id).cleared);
-  assert.equal((await tc.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'received');
+  assert.equal(bal(hg), owed, 'nothing is entered by hand'); assert.ok(hg.holds.find(x => x.id === h.id).cleared);
+  assert.equal((await tc.get('/api/state')).data.tenancy.notices.slice(-1)[0].kind, 'upheld');
 });
 
 test('no payment found: the hold ends, the tenant is told and offered a plan; reminders every 14 days', async () => {
@@ -36,8 +36,7 @@ test('no payment found: the hold ends, the tenant is told and offered a plan; re
   const h = f4.holds.find(x => !x.cleared && x.type === 'reported');
   assert.equal(journey(f4).stage, 'check');
   assert.equal((await o.post(P(f4, '/recovery/reminder'))).status, 409, 'no reminder while the hold is on');
-  assert.equal((await o.post(P(f4, `/holds/${h.id}/resolve`), { outcome: 'not_found' })).status, 400, 'say what you checked');
-  const r = await o.post(P(f4, `/holds/${h.id}/resolve`), { outcome: 'not_found', evidence: 'Bank statement 1 to 19 December', extra: '50', first: addDays(T0(), 10), review: addDays(T0(), 90) });
+  const r = await o.post(P(f4, `/holds/${h.id}/resolve`), { outcome: 'not_received', extra: '50', first: addDays(T0(), 10), review: addDays(T0(), 90) });
   assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.result.told, true); assert.equal(r.data.result.plan, true);
   f4 = await tenancyByAddress(o, 'Flat 4');
   assert.equal(f4.rec.state, 'negotiating'); assert.equal(f4.plans.slice(-1)[0].extra, 5000);
@@ -75,8 +74,7 @@ test('a new shortfall flags itself and tells the tenant at once, in neutral word
   const n = ch.notices.slice(before);
   assert.equal(n.length, 1); assert.equal(n[0].kind, 'shortfall'); assert.doesNotMatch(n[0].body, /arrears|fail|must/i);
   assert.ok(env.app.deps.db.get(`SELECT id FROM outbox WHERE kind = 'notice' AND tenancy_id = ?`, ch.id), 'also sent by their channel');
-  assert.equal((await o2.post(P(ch, '/recovery/unpaid'), {})).status, 400, 'the landlord confirms they checked the bank');
-  const r = await o2.post(P(ch, '/recovery/unpaid'), { checked: true });
+  const r = await o2.post(P(ch, '/recovery/unpaid'), {});
   assert.equal(r.status, 200); assert.equal(r.data.result.told, true);
   ch = await tenancyByAddress(o2, '5 Chapel');
   assert.equal(ch.rec.state, 'contacted'); assert.equal(journey(ch).stage, 'plan');

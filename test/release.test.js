@@ -16,16 +16,11 @@ test('release 1: replayed due events and payment events create one charge and on
   env.app.deps.repo.syncAll(); env.app.deps.repo.syncAll();
   assert.equal((await tenancyByAddress(o, '5 Chapel')).entries.filter(e => e.type === 'charge').length, charges);
 
-  const body = { amount: '10.00', date: T0(), ref: 'X1', source: 'Owner-confirmed bank statement' };
-  assert.equal((await o.post(`/api/tenancies/${t.id}/entries`, body)).status, 400, 'idempotency key required');
-  const a = await o.post(`/api/tenancies/${t.id}/entries`, body, { 'Idempotency-Key': 'k-1' });
-  const b = await o.post(`/api/tenancies/${t.id}/entries`, body, { 'Idempotency-Key': 'k-1' });
-  assert.equal(a.status, 200); assert.equal(b.status, 200);
-  assert.equal(b.headers.get('idempotent-replay'), 'true');
-  const after1 = await tenancyByAddress(o, '5 Chapel');
-  assert.equal(after1.entries.filter(e => e.type === 'receipt' && e.ref === 'X1').length, 1);
-  // A different key with identical details is caught as a probable duplicate.
-  assert.equal((await o.post(`/api/tenancies/${t.id}/entries`, body, { 'Idempotency-Key': 'k-2' })).status, 409);
+  // Payments only come from the payment provider: there is no way to enter or reconcile a receipt by hand.
+  assert.equal((await o.post(`/api/tenancies/${t.id}/entries`, { amount: '10.00', date: T0(), ref: 'X1' }, { 'Idempotency-Key': 'k-1' })).status, 404);
+  assert.equal((await o.post(`/api/tenancies/${t.id}/reconcile`)).status, 404);
+  const rc = t.entries.find(e => e.type === 'receipt');
+  assert.equal((await o.post(`/api/tenancies/${t.id}/entries/${rc.id}/reverse`, { reason: 'x' })).status, 400, 'payments cannot be corrected by hand');
 
   // A signed billing webhook delivered twice grants one entitlement and one invoice.
   const { billing } = env.app.deps;
@@ -98,7 +93,7 @@ test('release 5: tenants see only their own records and never internal notes', a
 
   for (const path of [`/api/tenancies/${hawthorn.id}`, `/api/tenancies/${hawthorn.id}/statement.csv`]) assert.equal((await morgan.get(path)).status, 404);
   assert.equal((await morgan.post(`/api/tenancies/${hawthorn.id}/tenant/dispute`, { text: 'x' })).status, 404);
-  assert.equal((await jordan.post(`/api/tenancies/${hawthorn.id}/reconcile`)).status, 404, 'tenants cannot call owner actions');
+  assert.equal((await jordan.post(`/api/tenancies/${hawthorn.id}/recovery/reminder`)).status, 404, 'tenants cannot call owner actions');
   assert.equal((await jordan.post(`/api/tenancies/${hawthorn.id}/drafts`, { kind: 'notice' })).status, 404);
 
   const ms = (await morgan.get('/api/state')).data;

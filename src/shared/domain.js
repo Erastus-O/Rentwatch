@@ -15,7 +15,7 @@ export const EVID = [
 export const EVID_KEYS = EVID.map(e => e[0]);
 export const HOLDS = [
   ['dispute', 'Tenant disputes the figures'],
-  ['reported', 'Tenant reports a payment we have not matched'],
+  ['reported', 'Tenant says they have paid'],
   ['unsafe', 'Unsafe or restricted contact'],
   ['protect', 'Debt protection (for example Breathing Space)'],
   ['court', 'Ongoing court matter needs urgent review'],
@@ -150,7 +150,9 @@ export function nextDue(t) {
   if (d <= n) d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth() + 1);
   return d;
 }
-export const fresh = t => !!(t.lastRecon && now() - t.lastRecon < 864e5);
+// Rent is paid in RentWatch and confirmed by the payment provider, so the account is always current:
+// there is no manual reconciliation against a bank statement.
+export const fresh = () => true;
 export const activeHolds = t => (t.holds || []).filter(x => !x.cleared);
 export const curPlan = t => (t.plans || []).filter(p => p.status !== 'superseded' && p.status !== 'withdrawn').slice(-1)[0];
 export function ledgerRows(t) {
@@ -201,7 +203,6 @@ export function sendBlocks(t, { dispatch = false } = {}) {
   const b = [];
   if (t.status !== 'active') b.push('The tenancy is not active.');
   if (activeHolds(t).length) b.push('A hold is active.');
-  if (!fresh(t)) b.push('The account has not been reconciled in the last 24 hours.');
   if (bal(t) <= 0) b.push('Nothing is owed.');
   if (t.rec.state === 'unmatched') b.push('Confirm the shortfall first.');
   const hr = hourNow();
@@ -218,13 +219,14 @@ export function supportiveMessage(t) {
    1 Shortfall flagged: rent is short after the due date. The landlord is alerted and the tenant gets a
      neutral notice straight away (unless contact is restricted), with ways to pay, say they've paid or dispute.
    2 Tenant responds: they pay, say they've paid, or dispute. Saying they've paid or disputing opens a hold.
-   3 Check and reconcile: while the hold is on, nothing goes to the tenant. The landlord checks the bank:
-     payment found (recorded, hold ends) or not found (hold ends, tenant told, plan offered).
+   3 Review the dispute: while the hold is on, nothing goes to the tenant. Every payment is in Payments, so the
+     landlord reviews the tenant's claim: no payment received (hold ends, tenant told, plan offered), or the
+     tenant is right (hold ends, the charge is corrected).
    4 Payment plan: the tenant is told the payment wasn't received and offered a plan.
    5 Further action: a formal reminder, Universal Credit direct payment, an insurance claim.
    6 Court: once 3 months' rent is owed (Ground 8), possession can be prepared with a solicitor. */
 export const JOURNEY = [
-  ['flagged', 'Shortfall flagged'], ['tenant', 'Tenant responds'], ['check', 'Check and reconcile'],
+  ['flagged', 'Shortfall flagged'], ['tenant', 'Tenant responds'], ['check', 'Review the dispute'],
   ['plan', 'Payment plan'], ['further', 'Further action'], ['court', 'Court'],
 ];
 export const DISPUTE_HOLDS = ['dispute', 'reported'];
@@ -253,9 +255,10 @@ export function journey(t, today = T0()) {
 export const NOTICE = {
   shortfall: t => ({ title: `We haven't received your full rent yet`, body: `Our statement shows ${gbp(bal(t))} outstanding for the rent due on ${fD(oldest(t))}. If you've already paid, tell us and we'll check. You can also pay now, tell us if something looks wrong, or ask for help.` }),
   received: (t, a) => ({ title: `We've checked: your landlord has received your payment`, body: `${a ? gbp(a) + ' has been added to your account. ' : ''}${bal(t) > 0 ? `${gbp(bal(t))} is still outstanding.` : 'You are up to date. Thank you.'}` }),
-  notReceived: (t, plan) => ({ title: `Your landlord couldn't find your payment`, body: `Your landlord checked their bank account and hasn't received the ${gbp(bal(t))} shown on your statement. If you can, please pay now.${plan ? ` If paying in full is hard, your landlord has offered a repayment plan of ${gbp(plan.extra)} a month on top of your rent from ${fD(plan.first)}. You can accept it or suggest a different amount.` : ' If paying in full is hard, you can suggest a repayment plan you can afford.'} Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` }),
+  notReceived: (t, plan) => ({ title: `No payment has been received`, body: `No payment of the ${gbp(bal(t))} shown on your statement has been received in RentWatch. If you can, please pay now.${plan ? ` If paying in full is hard, your landlord has offered a repayment plan of ${gbp(plan.extra)} a month on top of your rent from ${fD(plan.first)}. You can accept it or suggest a different amount.` : ' If paying in full is hard, you can suggest a repayment plan you can afford.'} Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` }),
   reminder: t => ({ title: `Formal reminder: ${gbp(bal(t))} rent arrears`, body: `This is a formal reminder that ${gbp(bal(t))} rent is outstanding at ${t.address}, about ${(bal(t) / t.rent).toFixed(1)} months' rent. Please pay, or agree a repayment plan with your landlord in RentWatch. If arrears reach 3 months' rent, your landlord may take legal advice about possession. Free, independent advice: StepChange 0800 138 1111, National Debtline 0808 808 4000, Citizens Advice 0800 144 8848.` }),
-  checking: t => ({ title: `Your landlord is checking`, body: `Thanks for letting us know. Your landlord has been asked to check their bank account. Reminders are paused until they reply.` }),
+  checking: t => ({ title: `Your landlord is looking into it`, body: `Thanks for letting us know. Your landlord has been asked to review it against the payments made in RentWatch. Reminders are paused until they reply.` }),
+  upheld: (t, note) => ({ title: `Your landlord agrees`, body: `Your landlord has reviewed what you raised and agrees.${note ? ' ' + note : ''} Your account will be corrected. Reminders resume only if anything is still owed.` }),
 };
 
 /* ---------------- possession ---------------- */
@@ -325,7 +328,6 @@ export function tags(t) {
   const bad = evBad(t).length;
   if (bad) out.push([bad + ' evidence item' + (bad > 1 ? 's' : '') + ' overdue or missing', 't-red']);
   if (t.legal.service || t.legal.filing || curDraft(t, 'notice')) out.push(['Possession: ' + legalStage(t), 't-red']);
-  if (!fresh(t)) out.push(['Reconcile due', 't-warn']);
   if (!out.length) out.push(['Paid up and compliant', 't-ok']);
   return out;
 }
@@ -335,8 +337,7 @@ export function nextAction(t) {
   const nd = t.insurance ? notifyDue(insuranceView(t)) : null;
   if (nd) return `Notify ${insuranceView(t).policy.provider} by ${fD(nd.due)}${nd.daysLeft < 0 ? ' (overdue)' : ''}.`;
   if (activeHolds(t).length) return 'Review the hold before any contact.';
-  if (!fresh(t)) return 'Reconcile against your bank statement.';
-  if (t.rec.state === 'unmatched') return 'Confirm the shortfall after reconciling.';
+  if (t.rec.state === 'unmatched') return 'Rent is short: the tenant has been told. Follow it up on the Recovery tab.';
   if (t.rec.state === 'confirmed') return 'Send one supportive message.';
   const p = curPlan(t);
   if (p && p.status === 'proposed') return p.by === 'tenant' ? 'Respond to the tenant’s proposal.' : 'Waiting for the tenant to respond to your proposal.';
@@ -376,7 +377,7 @@ Request type: ${u.type === 'both' ? 'Managed payment and arrears deduction' : u.
 Tenant: ${t.tenant.name}
 Current address: ${t.address}, ${t.postcode}
 Rent schedule: ${gbp(t.rent)} monthly, due day ${t.dueDay}
-Verified arrears at ${fD(T0())}: ${gbp(Math.max(0, bal(t)))} (last reconciled ${fT(t.lastRecon)})
+Verified arrears at ${fD(T0())}: ${gbp(Math.max(0, bal(t)))} (from payments recorded in RentWatch)
 Relevant circumstances: [add only what the service needs]
 Evidence list: tenancy agreement, rent statement from RentWatch, proof of landlord identity`;
 }
@@ -480,7 +481,7 @@ export function unpaidCharges(t) {
 }
 
 // The status of each rent charge, for the rent account table. Payments are applied to the oldest charge first.
-//   Confirmed: paid in full.  Reconcile: the tenant disputes it or says they paid, and the landlord is checking.
+//   Confirmed: paid in full.  Reconcile: the tenant disputes it or says they paid, and the landlord is reviewing it.
 //   Payment plan: being repaid under an agreed plan.  Overdue: not fully paid more than 10 days after the due date.
 //   Partial payment: some of it paid.  Unconfirmed: nothing received yet, or a payment didn't go through.
 export const OVERDUE_DAYS = 10;

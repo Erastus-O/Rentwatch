@@ -1,5 +1,5 @@
 // The recovery journey on a tenancy: where things are after a shortfall, and the one next step.
-// Shortfall flagged -> tenant responds -> check and reconcile -> payment plan -> further action -> court.
+// Shortfall flagged -> tenant responds -> review the dispute -> payment plan -> further action -> court.
 import { JOURNEY, journey, gbp, fD, fT, bal, oldest, holdLabel, T0, addDays, NOTICE, DISPUTE_HOLDS } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
@@ -14,32 +14,30 @@ const planFields = t => [
 const planBody = v => (v.offer ? { extra: v.extra, first: v.first, review: v.review } : {});
 
 export function resolveDialog(ctx, t, h) {
+  const own = (t.wallet || []).filter(p => p.state !== 'failed').slice(0, 3);
   ctx.openDialog({
-    title: 'Check your bank account', ok: 'Save',
+    title: 'Review what the tenant raised', ok: 'Save',
     intro: <>
       <p><b>{holdLabel(h.type)}</b> · raised {fT(h.opened)}<br />“{h.reason}”</p>
-      <Note>Look for the payment in your bank account, then record what you found. Nothing goes to the tenant until you do.</Note>
+      <Note>Every rent payment is made in RentWatch, so any payment from {t.tenant.name} is already on the account. {own.length ? `Their latest: ${own.map(p => `${gbp(p.amount)} on ${fD(p.paidOn)}`).join(', ')}.` : 'They have not paid in RentWatch yet.'}</Note>
     </>,
     fields: [
-      { name: 'outcome', label: 'What did you find?', type: 'select', value: 'found', options: [['found', 'I found the payment'], ['not_found', "I couldn't find the payment"]] },
-      { name: 'amount', label: 'Amount received (£)', type: 'number', required: true, when: v => v.outcome === 'found', attrs: { min: 1, step: '0.01' } },
-      { name: 'date', label: 'Date it arrived', type: 'date', required: true, value: T0(), when: v => v.outcome === 'found' },
-      { name: 'ref', label: 'Bank reference (optional)', when: v => v.outcome === 'found' },
-      { name: 'evidence', label: 'What you checked', required: true, when: v => v.outcome === 'not_found', help: 'For example "Bank statement 1 to 20 December".' },
-      ...planFields(t).map(f => ({ ...f, when: v => v.outcome === 'not_found' && (!f.when || f.when(v)) })),
+      { name: 'outcome', label: 'Outcome', type: 'select', value: 'not_received', options: [['not_received', 'No such payment was received'], ['upheld', 'The tenant is right']] },
+      ...planFields(t).map(f => ({ ...f, when: v => v.outcome === 'not_received' && (!f.when || f.when(v)) })),
+      { name: 'note', label: 'What will change (optional)', type: 'textarea', when: v => v.outcome === 'upheld', help: 'For example "December was charged twice; I am removing the extra charge."' },
     ],
-    extra: v => v.outcome === 'not_found' ? <Note>The hold ends and {t.tenant.name} is told the payment wasn't received{v.offer ? ', with your plan offer' : ''}.</Note> : <Note>The payment is added to the account, the hold ends and {t.tenant.name} is told.</Note>,
-    submit: v => ctx.run(() => api('POST', tPath(t, `/holds/${h.id}/resolve`), { ...v, ...(v.outcome === 'not_found' ? planBody(v) : {}) }),
-      r => r.result?.outcome === 'found' ? 'Payment recorded. The hold has ended and the tenant has been told.' : r.result?.told ? 'Hold ended. The tenant has been told the payment was not received.' : 'Hold ended.'),
+    extra: v => v.outcome === 'upheld' ? <Note>The hold ends and {t.tenant.name} is told you agree. If a charge is wrong, correct it on the Account tab.</Note> : <Note>The hold ends and {t.tenant.name} is told no payment was received{v.offer ? ', with your plan offer' : ''}.</Note>,
+    submit: v => ctx.run(() => api('POST', tPath(t, `/holds/${h.id}/resolve`), { outcome: v.outcome, note: v.note, ...(v.outcome === 'not_received' ? planBody(v) : {}) }),
+      r => r.result?.outcome === 'upheld' ? 'Hold ended. The tenant has been told you agree.' : r.result?.told ? 'Hold ended. The tenant has been told no payment was received.' : 'Hold ended.'),
   });
 }
 
 function unpaidDialog(ctx, t) {
   ctx.openDialog({
     title: 'Payment not received', ok: 'Tell the tenant',
-    intro: <Note>Check your bank account first. {t.tenant.name} is then told the payment wasn't received, with a plan offer if you make one. The message is neutral and includes free advice services.</Note>,
-    fields: [{ name: 'checked', label: `I've checked my bank account and the ${gbp(bal(t))} hasn't arrived`, type: 'checkbox', value: false }, ...planFields(t)],
-    submit: v => ctx.run(() => api('POST', tPath(t, '/recovery/unpaid'), { checked: v.checked, ...planBody(v) }), r => r.result?.told ? 'The tenant has been told.' : 'Saved. Contact is restricted, so nothing was sent.'),
+    intro: <Note>{t.tenant.name} hasn't paid the {gbp(bal(t))} in RentWatch. They are told the payment wasn't received, with a plan offer if you make one. The message is neutral and includes free advice services.</Note>,
+    fields: planFields(t),
+    submit: v => ctx.run(() => api('POST', tPath(t, '/recovery/unpaid'), planBody(v)), r => r.result?.told ? 'The tenant has been told.' : 'Saved. Contact is restricted, so nothing was sent.'),
   });
 }
 
@@ -72,13 +70,13 @@ export function RecoveryJourney({ t }) {
     </>,
     tenant: <>
       <p>{gbp(bal(t))} is short. {firstNotice ? <>{t.tenant.name} was told on {fT(firstNotice.t)} and can pay, say they've paid or dispute it.</> : <>{t.tenant.name} has not been told because contact is restricted.</>}</p>
-      <Note>If you hear nothing, check your bank account. When you're sure it hasn't arrived, tell the tenant and offer a plan.</Note>
-      <Row><Btn kind="primary" size="md" onClick={() => unpaidDialog(ctx, t)}>Payment not received</Btn><Btn size="md" onClick={() => tab('account')}>I found a payment</Btn></Row>
+      <Note>If they pay in RentWatch, it's added automatically and this ends. If you hear nothing, tell them the payment wasn't received and offer a plan.</Note>
+      <Row><Btn kind="primary" size="md" onClick={() => unpaidDialog(ctx, t)}>Payment not received</Btn></Row>
     </>,
     check: j.dispute && <>
       <p><b>{holdLabel(j.dispute.type)}.</b> “{j.dispute.reason}” Contact with the tenant is paused.</p>
-      <Note>Check your bank account and record what you found. If the payment is there, it's added and the hold ends. If not, the hold ends and the tenant is told, with a plan offer.</Note>
-      <Row><Btn kind="primary" size="md" onClick={() => resolveDialog(ctx, t, j.dispute)}>Check and reconcile</Btn></Row>
+      <Note>Any payment made in RentWatch is already on the account, so review what they raised: if no payment was received, the tenant is told and offered a plan. If they're right, say so and correct the charge.</Note>
+      <Row><Btn kind="primary" size="md" onClick={() => resolveDialog(ctx, t, j.dispute)}>Review</Btn></Row>
     </>,
     plan: <>
       <p>{j.plan ? (j.plan.status === 'accepted' ? <>A plan is agreed: {gbp(j.plan.extra)} a month extra{j.onTrack ? ', on track' : ''}.</> : <>A plan is proposed: {gbp(j.plan.extra)} a month extra, waiting for {j.plan.by === 'owner' ? t.tenant.name : 'your reply'}.</>) : <>{t.tenant.name} has been told the payment wasn't received. No plan yet.</>}</p>

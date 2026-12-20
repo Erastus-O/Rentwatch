@@ -52,7 +52,7 @@ export async function seed({ db, repo, billing }) {
     };
     const audit = (t, text, vis = 'internal', actor = 'Sam Patel', at = ts) =>
       db.run('INSERT INTO audit (id, org_id, tenancy_id, actor, text, vis, at) VALUES (?,?,?,?,?,?,?)', uid(), orgId, t.id, actor, text, vis, at);
-    const pay = (t, c, days = 1) => repo.addEntry(t, { type: 'receipt', p: -c.p, d: addDays(c.d, days), ref: t.ref, src: 'Owner-confirmed bank statement', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
+    const pay = (t, c, days = 1) => repo.addEntry(t, { type: 'receipt', p: -c.p, d: addDays(c.d, days), ref: t.ref, src: 'Rent history imported at setup', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
     // A rent payment made in RentWatch: a receipt on the account and a payment record for the wallet.
     const payOnline = (t, amount, d, method, at = Date.parse(d + 'T08:30:00Z')) => {
       const pid = 'pay_' + uid();
@@ -155,7 +155,7 @@ export async function seed({ db, repo, billing }) {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.forEach((c, i) => {
         const online = i >= ch.length - 3, pid = 'pay_' + uid();
-        const e = repo.addEntry(t, { type: 'receipt', p: -c.p, d: c.d, ref: t.ref, src: online ? 'Paid in RentWatch (pay by bank)' : 'Owner-confirmed bank statement', sourceEvent: online ? 'pay:' + pid : 'seed:' + uid() }, online ? 'RentWatch' : 'Sam Patel');
+        const e = repo.addEntry(t, { type: 'receipt', p: -c.p, d: c.d, ref: t.ref, src: online ? 'Paid in RentWatch (pay by bank)' : 'Rent history imported at setup', sourceEvent: online ? 'pay:' + pid : 'seed:' + uid() }, online ? 'RentWatch' : 'Sam Patel');
         if (online) db.run(`INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, entry_id, created_at, updated_at) VALUES (?,?,?,NULL,?, 'bank', 'succeeded', 'demo', ?, ?, ?)`,
           pid, orgId, t.id, c.p, e.id, Date.parse(c.d + 'T08:30:00Z'), Date.parse(c.d + 'T08:30:05Z'));
       });

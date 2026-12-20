@@ -79,5 +79,5 @@ test('a payment confirmed by the provider cannot be corrected by hand', async ()
   const w = (await o.get('/api/wallet')).data;
   const p = w.payments.find(x => x.entryId && x.state !== 'reversed' && x.state !== 'disputed');
   const r = await o.post(`/api/tenancies/${p.tenancyId}/entries/${p.entryId}/reverse`, { reason: 'Testing' });
-  assert.equal(r.status, 409);
+  assert.equal(r.status, 400);
 });

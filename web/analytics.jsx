@@ -55,10 +55,9 @@ export function Analytics() {
       <div className="top">
         <div>
           <h1>Analytics</h1>
-          <Note>From your rent accounts on {fD(T0())}. Rent paid in RentWatch counts straight away; other payments count once you record them from your bank statement.</Note>
+          <Note>From your rent accounts on {fD(T0())}. Rent is paid in RentWatch and counts as soon as the payment provider confirms it.</Note>
         </div>
       </div>
-      {T.stale > 0 && <Gate tone="wait" title={`${T.stale} tenanc${T.stale > 1 ? 'ies have' : 'y has'} not been reconciled in the last 24 hours`}>Recent payments may be missing, so some tenants could show as owing when they have paid.</Gate>}
 
       <Figs items={[
         [pct === null ? gbp(T.receivedThisMonth) : `${pct}%`, `Collected in ${A.monthLabel}: ${gbp(T.receivedThisMonth)} of ${gbp(T.dueThisMonth)} due`],

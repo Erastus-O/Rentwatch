@@ -149,7 +149,6 @@ function TenancyDetails({ t }) {
 
 /* ---------- account ---------- */
 const LBL = { charge: 'Rent charge', receipt: 'Receipt', reversal: 'Correction', opening: 'Opening arrears' };
-const SOURCES = ['Owner-confirmed bank statement', 'DWP managed payment', 'DWP arrears deduction', 'Cash with receipt'].map(x => [x, x]);
 const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
 
 function Account({ t }) {
@@ -160,20 +159,6 @@ function Account({ t }) {
   const paid = t.wallet || [], byEntry = Object.fromEntries(paid.filter(p => p.entryId).map(p => [p.entryId, p]));
   const PSTATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'], failed: ['Failed', 't-red'] };
   const pnote = p => p.state === 'pending' ? `Available in your wallet ${fD(p.availableOn)}` : p.state === 'disputed' ? "Bank deciding" : p.state === 'reversed' ? 'Returned to the tenant' : p.dispute?.status === 'won' ? 'Dispute won' : 'In your wallet';
-  const receipt = () => {
-    const key = newKey();   // one key per dialog, so a double submit is recorded once
-    openDialog({
-      title: 'Record a receipt', k: key,
-      fields: [
-        { name: 'amount', label: 'Amount (£)', type: 'number', required: true, attrs: { min: 0.01, step: '0.01' } },
-        { name: 'date', label: 'Date cleared', type: 'date', value: T0(), required: true },
-        { name: 'ref', label: 'Bank reference', value: t.ref },
-        { name: 'source', label: 'Source', type: 'select', options: SOURCES, value: SOURCES[0][0] },
-      ],
-      extra: () => <Note>Match by tenancy, amount, reference and date. If you are not sure a payment belongs to this tenancy, do not record it here.</Note>,
-      submit: v => run(() => api('POST', tPath(t, '/entries'), v, { 'Idempotency-Key': key }), 'Receipt recorded'),
-    });
-  };
   const reverse = e => openDialog({
     title: 'Correct this entry', k: e.id, ok: 'Add correction',
     intro: <><p>{fD(e.d)} · {gbp(Math.abs(e.p))} · {e.src}</p><p>A linked correction reverses it. The original stays visible.</p></>,
@@ -184,11 +169,7 @@ function Account({ t }) {
   return (
     <Panel title="Account">
       <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
-      <p>Last reconciliation: <b>{fT(t.lastRecon)}</b>{!fresh(t) && <> <Tag c="t-warn">Stale: tenant contact is disabled until you reconcile</Tag></>}. Next action: <b>{nextAction(t)}</b></p>
-      <Row>
-        <Btn kind="primary" icon="Plus" iconPosition="left" onClick={receipt} disabled={!live}>Record receipt</Btn>
-        <Btn icon="CheckCircle" iconPosition="left" onClick={() => act(() => api('POST', tPath(t, '/reconcile')), 'Reconciled')} disabled={!live}>Mark reconciled with bank statement</Btn>
-      </Row>
+      <p>Payments are added automatically when the tenant pays in RentWatch: there's nothing to record or check. Next action: <b>{nextAction(t)}</b></p>
       <DataTable label="Rent account"
         cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.8 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.8 }, { label: 'Status', grow: 1.1 }, { label: 'Actions', grow: 0.6 }]}
         rows={[
@@ -201,8 +182,8 @@ function Account({ t }) {
               signed(e.p), gbp(e.run),
               cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span>
                 : byEntry[e.id] ? <span className="an-stack"><Tag c={PSTATE[byEntry[e.id].state][1]}>{`Paid in RentWatch · ${PSTATE[byEntry[e.id].state][0]}`}</Tag><span className="note-i">{payLabel(byEntry[e.id].method)} · fee {gbp(byEntry[e.id].fee)} · {pnote(byEntry[e.id])}</span></span>
-                : e.type === 'receipt' && !e.reversed ? <span className="note-i">{/^Paid in RentWatch/.test(e.src || '') ? 'Paid in RentWatch' : 'Checked by you against your bank'}</span> : '',
-              ['receipt', 'charge', 'opening'].includes(e.type) && !e.reversed && !byEntry[e.id] && !/^Paid in RentWatch/.test(e.src || '') ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
+                : e.type === 'receipt' && !e.reversed ? <span className="note-i">Payment received</span> : '',
+              ['charge', 'opening'].includes(e.type) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
             ],
           })),
         ]} />
@@ -212,10 +193,10 @@ function Account({ t }) {
           rows={paid.map(p => ({ key: p.id, onOpen: () => go('payments'), label: `${gbp(p.amount)} paid ${fD(p.paidOn)}. Open Payments.`,
             cells: [fD(p.paidOn), payLabel(p.method), gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', p.state === 'failed' ? '—' : gbp(p.net),
               <span className="an-stack"><Tag c={PSTATE[p.state][1]}>{PSTATE[p.state][0]}</Tag><span className="note-i">{pnote(p)}</span></span>] }))} />
-        <Note>These payments were confirmed by the payment provider and added to the account automatically: there's nothing for you to check. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
+        <Note>Confirmed by the payment provider and added to the account automatically. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full · <b>Unconfirmed</b> nothing received yet, or a payment didn't go through · <b>Partial payment</b> some of it paid · <b>Overdue</b> not fully paid {OVERDUE_DAYS} days after the due date · <b>Reconcile</b> the tenant disputes it or says they paid, so check your bank · <b>Payment plan</b> being repaid under an agreed plan. Payments count against the oldest rent first.</Note>
-      <Note>One charge per rental period, created from the agreement. Corrections are added as linked entries and the original stays visible. Plan instalments are never added to the debt.</Note>
+      <Note>One charge per rental period, created from the agreement. If a charge is wrong, correct it: the correction is added as a linked entry and the original stays visible. Payments can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
 }
@@ -249,7 +230,7 @@ function Recovery({ t }) {
         <Log empty="No holds." items={t.holds.slice().reverse().map(x => (
           <li key={x.id}><b>{holdLabel(x.type)}</b> · opened {fT(x.opened)} by {x.by}<br />{x.reason}
             {x.cleared ? <><br /><span className="ok">Cleared {fT(x.cleared.t)} by {x.cleared.by}: {x.cleared.reason} (evidence: {x.cleared.ev})</span></>
-              : DISPUTE_HOLDS.includes(x.type) ? <> <Btn kind="link" onClick={() => resolveDialog(ctx, t, x)}>Check and reconcile</Btn></> : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
+              : DISPUTE_HOLDS.includes(x.type) ? <> <Btn kind="link" onClick={() => resolveDialog(ctx, t, x)}>Review</Btn></> : <> <Btn kind="link" onClick={() => clearHold(x)}>Review and clear</Btn></>}
           </li>
         ))} />
         <Row><Btn icon="Pause" iconPosition="left" onClick={openHold}>Open a hold</Btn></Row>
