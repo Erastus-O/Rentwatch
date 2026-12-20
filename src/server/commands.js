@@ -544,7 +544,7 @@ function tenantQuery(t, ctx, kind, text, what) {
   const q = { id: uid(), kind, text, t: now() };
   (t.queries = t.queries || []).push(q);
   ctx.audit(`${t.tenant.name} ${kind === 'paid' ? 'says they have paid' : 'says something looks wrong'}: “${text}”`, 'shared');
-  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please review`, body: `Open the Recovery tab for ${t.address} to review it and reply: every payment made in RentWatch is listed in Payments.`, dedupe: `query:${q.id}` });
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${what}: please review`, body: `${t.tenant.name} wrote: “${text}” Check it against Payments, where every payment made in RentWatch is listed, then reply with Trigger message on the Recovery tab for ${t.address}.`, dedupe: `query:${q.id}` });
   noticeTenant(t, ctx, 'checking', NOTICE.checking(t), `checking:${q.id}`, { force: true });
   return { query: q.id };
 }
