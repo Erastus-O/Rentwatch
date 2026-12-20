@@ -288,8 +288,14 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tagrow { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .tbl [role=row].row-draft { background: #fffcf0; }
 /* tenancy details */
-.details-grid { align-items: start; }
-.details-grid > .panel { margin-top: var(--nok-space-4); }
+.details-grid { align-items: stretch; }
+/* Panels side by side share one height, and so do the boxes inside them; any link sits under its box. */
+.details-grid > .panel { margin-top: var(--nok-space-4); display: flex; flex-direction: column; }
+.details-grid > .panel > .kv { flex: 1 0 auto; }
+/* A panel's link sits beside its title, so the boxes below start and end level with their neighbours'. */
+.details-grid > .panel { position: relative; }
+.details-grid > .panel > :is(button, a):last-child { position: absolute; top: var(--nok-space-6); right: var(--nok-space-6); margin: 0; }
+.details-grid > .panel > .tbl { flex: 1 0 auto; width: 100%; align-self: stretch; }
 .details-grid .kv { margin-top: 0; }
 /* checkout */
 .checkout { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 18px; border-radius: 16px; background: var(--rw-pink-tint); color: var(--rw-pink-ink); margin-bottom: 8px; }
