@@ -243,7 +243,6 @@ function Account({ t }) {
   return (
     <Panel title="Account">
       <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
-      <p>Payments are added automatically when the tenant pays in RentWatch, and Universal Credit paid by the DWP is recorded on the Recovery tab. Open View on a rent charge to see the payments and receipts that went towards it. Next action: <b>{nextAction(t)}</b></p>
       <DataTable label="Rent account"
         cols={[{ label: 'Due', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }]}
         rows={[
