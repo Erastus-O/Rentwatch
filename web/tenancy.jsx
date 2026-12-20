@@ -167,6 +167,46 @@ function Account({ t }) {
     fields: [{ name: 'reason', label: 'Reason', required: true }],
     submit: v => run(() => api('POST', tPath(t, `/entries/${e.id}/reverse`), v), 'Correction added'),
   });
+  const canCorrect = e => (['charge', 'opening'].includes(e.type) || /^DWP /.test(e.src || '')) && !e.reversed;
+  const balText = v => v > 0 ? `${gbp(v)} outstanding` : v < 0 ? `${gbp(-v)} in credit` : 'Nothing owed';
+  // Everything we know about one line of the account, with its references, in one place.
+  const view = e => {
+    const w = byEntry[e.id], r = rcpt[e.id], st = cs[e.id], orig = e.rev && t.entries.find(x => x.id === e.rev);
+    const corr = t.entries.find(x => x.rev === e.id), dwp = /^DWP /.test(e.src || '');
+    const what = w ? 'Payment made in RentWatch' : dwp ? 'Universal Credit paid by the DWP' : LBL[e.type];
+    const items = [
+      ['Entry', what + (e.reversed ? ' (reversed)' : '')],
+      [e.type === 'charge' ? 'Due' : 'Date', fD(e.d)],
+      ['Amount', signed(e.p)],
+      e.period && ['Rent period', new Date(e.period + '-01T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })],
+      st && ['Status', <span className="an-stack"><Tag c={CHARGE_STATUS[st.key][1]}>{CHARGE_STATUS[st.key][0]}</Tag>{st.detail && <span className="note-i">{st.detail}</span>}</span>],
+      ['Source', e.src || '—'],
+      e.ref && ['Reference', e.ref],
+      r && ['Receipt number', r.number],
+      r && ['Put towards', r.toward],
+      w && ['Paid by', payLabel(w.method)],
+      w && ['Payment ID', <code>{w.id}</code>],
+      w && ['Fee', w.fee ? gbp(w.fee) : 'None'],
+      w && ['You receive', w.state === 'failed' ? '—' : gbp(w.net)],
+      w && ['Wallet', <span className="an-stack"><Tag c={PSTATE[w.state][1]}>{PSTATE[w.state][0]}</Tag><span className="note-i">{pnote(w)}</span></span>],
+      w?.dispute && ['Card dispute', `${w.dispute.status === 'open' ? 'Open' : w.dispute.status === 'won' ? 'Won' : 'Lost'} · opened ${fD(w.dispute.opened)}${w.dispute.reason ? ' · ' + w.dispute.reason : ''}${w.dispute.fee ? ' · fee ' + gbp(w.dispute.fee) : ''}`],
+      orig && ['Reverses', `${LBL[orig.type]} of ${fD(orig.d)} (${signed(orig.p)})`],
+      corr && ['Corrected by', `Correction of ${fD(corr.d)}${corr.note ? ': ' + corr.note : ''}`],
+      e.note && ['Note', e.note],
+      ['Balance on the account after this', balText(e.run)],
+    ].filter(Boolean);
+    openDialog({
+      title: `${LBL[e.type]} · ${fD(e.d)}`, k: 'view' + e.id, ok: 'Done', cancel: false, submit: () => {},
+      intro: <>
+        <KeyVals label="Entry details" items={items} />
+        {(r || canCorrect(e)) && <Row>
+          {r && <Btn icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(err => toast(err.message))}>Download receipt</Btn>}
+          {canCorrect(e) && <Btn kind="tertiary" onClick={() => reverse(e)}>Correct this entry</Btn>}
+        </Row>}
+        {w && <Note>Confirmed by the payment provider, so it can only be reversed by them.</Note>}
+      </>,
+    });
+  };
   const live = t.status === 'active';
   return (
     <Panel title="Account">
@@ -186,7 +226,7 @@ function Account({ t }) {
                 : byEntry[e.id] ? <span className="an-stack"><Tag c={PSTATE[byEntry[e.id].state][1]}>{`Paid in RentWatch · ${PSTATE[byEntry[e.id].state][0]}`}</Tag><span className="note-i">{payLabel(byEntry[e.id].method)} · fee {gbp(byEntry[e.id].fee)} · {pnote(byEntry[e.id])}</span></span>
                 : e.type === 'receipt' && /^DWP /.test(e.src || '') ? <span className="an-stack"><Tag c="t-info">Universal Credit</Tag><span className="note-i">Paid by the DWP to your bank</span></span>
                 : e.type === 'receipt' && !e.reversed ? <span className="note-i">Payment received</span> : '',
-              (['charge', 'opening'].includes(e.type) || /^DWP /.test(e.src || '')) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
+              <Btn kind="link" onClick={() => view(e)} aria-label={`View ${LBL[e.type].toLowerCase()} of ${fD(e.d)}`}>View</Btn>,
             ],
           })),
         ]} />
@@ -199,7 +239,7 @@ function Account({ t }) {
         <Note>Confirmed by the payment provider and added to the account automatically. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full · <b>Unconfirmed</b> nothing received yet, or a payment didn't go through · <b>Partial payment</b> some of it paid · <b>Overdue</b> not fully paid {OVERDUE_DAYS} days after the due date · <b>Reconcile</b> the tenant disputes it or says they paid, so check your bank · <b>Payment plan</b> being repaid under an agreed plan. Payments count against the oldest rent first.</Note>
-      <Note>One charge per rental period, created from the agreement. If a charge or a DWP payment is wrong, correct it: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
+      <Note>One charge per rental period, created from the agreement. View any line for its details and references. If a charge or a DWP payment is wrong, correct it from there: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
 }
