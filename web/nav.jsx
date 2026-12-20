@@ -12,7 +12,7 @@ import { bal } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
+  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];

@@ -1,6 +1,6 @@
 // Rent payments made inside RentWatch. A tenant starts a payment; the payment provider confirms it
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
-// money: the provider pays it straight to the landlord's connected account.
+// money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, activeHolds, payLabel, maxPayment, MIN_PAYMENT, SAFE_HOURS } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';

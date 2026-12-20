@@ -685,6 +685,13 @@ export function suggestedPayment(t) {
   const due = nextDue(t);
   return due && dayDiff(T0(), due) <= 7 ? Math.max(0, t.rent + b) : 0;
 }
+// The landlord's wallet: rent paid in RentWatch is held by the regulated payment provider for the landlord until
+// they withdraw it. Each payment clears first (pending), then is available. Provider fees are the landlord's.
+// Fictional fees for the demo: pay by bank 20p; card 1.5% plus 20p.
+export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 20 } };
+export const CLEAR_DAYS = { bank: 1, card: 3 };
+export const payFee = (method, amount) => { const f = PAY_FEES[method] || PAY_FEES.card; return Math.round(amount * f.pct / 100) + f.fixed; };
+export const MIN_WITHDRAWAL = 100; // £1
 // Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.
 export const maxPayment = t => Math.max(0, bal(t)) + t.rent;
 

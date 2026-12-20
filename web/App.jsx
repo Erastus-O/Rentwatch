@@ -6,6 +6,7 @@ import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
 import { Btn, Banner, Dialog } from './ui.jsx';
 import { Access, AccessSwitch } from './access.jsx';
+import { Payments } from './wallet.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
@@ -117,7 +118,7 @@ export function App() {
   else if (!S) body = <Access />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
+    const View = { portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;

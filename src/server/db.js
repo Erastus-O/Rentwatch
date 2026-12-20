@@ -133,6 +133,16 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
+-- Money the landlord moves from their wallet to their bank account.
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  status TEXT NOT NULL CHECK (status IN ('sent','failed')),
+  bank TEXT NOT NULL, arrives TEXT NOT NULL, idem TEXT UNIQUE, by_name TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS withdrawals_org ON withdrawals(org_id, created_at);
 CREATE TABLE IF NOT EXISTS payment_events (
   id TEXT PRIMARY KEY, payment_id TEXT, received_at INTEGER NOT NULL, outcome TEXT
 );
@@ -240,6 +250,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

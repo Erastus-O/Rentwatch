@@ -10,6 +10,7 @@ import { makeMarket } from './market.js';
 import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
 import { makePayments } from './payments.js';
+import { makeWallet } from './wallet.js';
 import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
@@ -51,9 +52,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const properties = makeProperties(db, repo);
   const settings = makeSettings(db, { demo });
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings });
+  const wallet = makeWallet(db, repo, { demo, settings, outbox });
   const documents = makeDocuments(db, repo, { outbox });
   const insurance = makeInsurance(db, repo, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance };
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet };
   properties.migrate();
   repo.hooks.onShortfall = (t, amount) => {
     notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. The tenant has been sent a neutral notice with ways to pay, say they've paid or dispute it. Open RentWatch to follow it up.`, dedupe: `shortfall:${t.id}:${T0()}` });
@@ -330,6 +332,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
 
   // Rent payments
   route('POST', '/api/tenancies/:id/payments', ({ user, params, body }) => ({ ok: true, payment: payments.create(user, params.id, body) }), { idempotent: true });
+  // The landlord's wallet: rent paid in RentWatch, and withdrawals to their bank account.
+  route('GET', '/api/wallet', ({ user }) => wallet.get(user));
+  route('POST', '/api/wallet/withdrawals', ({ user, body, idem }) => ({ ok: true, withdrawal: wallet.withdraw(user, body, idem) }), { idempotent: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
   route('POST', '/api/payments/:id/demo-complete', ({ user, params, body }) => ({ ok: true, ...payments.demoComplete(user, params.id, body.outcome) }));
   route('POST', '/api/payments/webhook', ({ rawBody, req }) => ({ ok: true, ...payments.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });

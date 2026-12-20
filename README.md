@@ -66,6 +66,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   inventory.jsx    landlord inventories: step-by-step booking with payment, filterable table, record reports
   documents.jsx    upload, replace and download check-in and check-out reports
   journey.jsx      recovery journey on each tenancy: the six steps and the next action
+  wallet.jsx       Payments: the landlord's wallet of rent paid in RentWatch, clearing, fees and withdrawals
   insurance.jsx    tenancy Insurance tab: policies, insurer deadlines, claim record, insurer payments
   tenants.jsx      landlord Tenants page: every tenant in one table, with search, filters and sorting
   settings.jsx     landlord settings: profile, business details, rent payments, notifications, security, subscription
@@ -88,6 +89,7 @@ src/server/
   market.js        listings and enquiries: drafts, advert rules before going live, up to 12 photos each, replies
   properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
   payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
+  wallet.js        the landlord's wallet: balances worked out from payments and withdrawals, withdrawals once per request
   settings.js      landlord settings and owner notifications
   documents.js     check-in and check-out reports, policy schedules and insurer letters: upload checked by file contents; tenants see only reports
   insurance.js     landlord-only reminders for insurer notice deadlines and policies about to end

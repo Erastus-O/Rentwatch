@@ -530,3 +530,4 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .notice-top p { margin: 0; }
 .notice-when { font-size: 12px; color: var(--nok-color-text-secondary); }
 .notices .docold { margin-top: var(--nok-space-3); }
+.wallet-to { margin: 0 0 var(--nok-space-2); }

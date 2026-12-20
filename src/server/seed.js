@@ -53,6 +53,13 @@ export async function seed({ db, repo, billing }) {
     const audit = (t, text, vis = 'internal', actor = 'Sam Patel', at = ts) =>
       db.run('INSERT INTO audit (id, org_id, tenancy_id, actor, text, vis, at) VALUES (?,?,?,?,?,?,?)', uid(), orgId, t.id, actor, text, vis, at);
     const pay = (t, c, days = 1) => repo.addEntry(t, { type: 'receipt', p: -c.p, d: addDays(c.d, days), ref: t.ref, src: 'Owner-confirmed bank statement', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
+    // A rent payment made in RentWatch: a receipt on the account and a payment record for the wallet.
+    const payOnline = (t, amount, d, method, at = Date.parse(d + 'T08:30:00Z')) => {
+      const pid = 'pay_' + uid();
+      const e = repo.addEntry(t, { type: 'receipt', p: -amount, d, ref: t.ref, src: `Paid in RentWatch (${method === 'card' ? 'debit card' : 'pay by bank'})`, sourceEvent: 'pay:' + pid }, 'RentWatch');
+      db.run(`INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, entry_id, created_at, updated_at) VALUES (?,?,?,NULL,?,?, 'succeeded', 'demo', ?, ?, ?)`,
+        pid, t.orgId, t.id, amount, method, e.id, at, at + 5000);
+    };
     const finish = (t, fn) => { const r0 = t.rev; t.rec.state = 'seeding'; repo.sync(t); fn?.(t); t.rev += 1; repo.save(t, r0); return t; };
     const m1 = t0.slice(0, 8) + '01';
 
@@ -108,7 +115,7 @@ export async function seed({ db, repo, billing }) {
     finish(T2, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.slice(0, -1).forEach(c => pay(t, c, 2));
-      repo.addEntry(t, { type: 'receipt', p: -60000, d: addDays(ch[ch.length - 1].d, 1), ref: 'KR88-REID', src: 'Owner-confirmed bank statement', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
+      payOnline(t, 60000, addDays(t0, -1), 'card', ts - 864e5); // still clearing in the wallet
       t.rec.state = 'unmatched';
       // Cover with a 45-day notice window and a 7-day tenant contact condition that clashes with the hold.
       t.insurance = { policies: [{ id: uid(), provider: 'Aire Rent Protect (fictional)', number: 'ARP-2291', type: 'rent', start: addMonths(t0, -5), end: addMonths(t0, 7), notifyDays: 45, lateExcessDays: 45, noPayDays: 90,
@@ -132,7 +139,8 @@ export async function seed({ db, repo, billing }) {
       evidence: full(i => addDays(t0, i === 2 ? 18 : 200 + i * 40)),
       inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')] });
     finish(T3, t => {
-      t.entries.filter(e => e.type === 'charge').forEach(c => pay(t, c, 0)); t.rec.state = 'none';
+      const chs = t.entries.filter(e => e.type === 'charge');
+      chs.forEach((c, i) => (i >= chs.length - 2 ? payOnline(t, c.p, c.d, 'card') : pay(t, c, 0))); t.rec.state = 'none';
       // Cover that ends soon, to show the renewal reminder.
       t.insurance = { policies: [{ id: uid(), provider: 'Example Rent Guard (fictional)', number: 'ERG-20455', type: 'rent', start: addDays(addMonths(t0, -12), 21), end: addDays(t0, 20), notifyDays: 31, lateExcessDays: null, noPayDays: null,
         contactDays: null, monthlyLimit: 150000, maxMonths: 6, excess: 0, planApproval: false, legalApproval: false, reportTo: '', notes: '', added: ts, by: 'Sam Patel' }], claims: [] };
@@ -154,6 +162,9 @@ export async function seed({ db, repo, billing }) {
       t.rec.state = 'none';
     });
 
+    // An earlier withdrawal from the wallet to the landlord's bank account.
+    db.run('INSERT INTO withdrawals (id, org_id, amount, status, bank, arrives, idem, by_name, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      'wd_' + uid(), orgId, 197960, 'sent', 'Patel Homes Ltd ••••4321', addDays(t0, -24), null, 'Sam Patel', ts - 25 * 864e5);
     // Landlord settings: a demo payout account is connected, so tenants can pay in RentWatch.
     db.run('INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?)', orgId, JSON.stringify({
       profile: { phone: '0113 496 0123' },
