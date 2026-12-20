@@ -156,7 +156,7 @@ export function Analytics() {
         </Details>
         <h3 className="an-h3">Closest to possession</h3>
         <DataTable label="Possession order" empty="No tenancy owes money."
-          cols={[{ label: 'Order', num: true }, { label: 'Home', grow: 1.6 }, { label: 'Owed', num: true }, { label: 'Position', grow: 2.4 }, { label: '' }]}
+          cols={[{ label: 'Order', grow: 0.35 }, { label: 'Home', grow: 1.6 }, { label: 'Owed', num: true }, { label: 'Position', grow: 2.4 }, { label: '' }]}
           rows={A.possession.map((r, i) => ({
             key: r.id, cells: [String(i + 1), home(r), gbp(r.balance), <span className="an-stack"><Tag c={r.position.tone}>{r.position.label}</Tag>{r.position.detail && <span className="note-i">{r.position.detail}</span>}</span>,
               <Btn kind="tertiary" size="sm" onClick={() => go('tenancy', { tid: r.id, tab: 'possession', preview: false, step: null })} aria-label={`Open possession for ${r.address}`}>Review</Btn>],
