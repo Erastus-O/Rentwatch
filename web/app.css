@@ -550,3 +550,8 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .msg-sent { list-style: none; padding: 0; margin: var(--nok-space-2) 0 0; display: grid; gap: 6px; }
 .msg-sent time { color: var(--nok-color-text-secondary); margin-right: 6px; }
 .doc-preview { display: block; max-width: 100%; max-height: 360px; margin: 0 auto var(--nok-space-3); border-radius: 12px; border: 1px solid var(--nok-color-border-default); }
+/* Every table: the contents of each row sit at the top of the row, not in the middle. Cells line up on their first
+   line of text, so a button's label sits level with the text beside it. */
+.tbl [role=row]:not(.tbl-hrow) { align-items: baseline !important; }
+.tbl [role=cell] { align-items: baseline !important; }
+.tbl [role=cell] .row { margin-top: 0; align-items: baseline; }
