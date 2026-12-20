@@ -62,7 +62,7 @@ export function makeSettings(db, { demo }) {
     if (!methods.bank && !methods.card) throw bad('Keep at least one payment method on, or disconnect your payout account to stop online payments.');
     const days = Number(body.reminderDays ?? s.payments.reminders.days);
     if (![1, 3, 5, 7].includes(days)) throw bad('Choose when to send rent reminders.');
-    s.payments = { ...s.payments, methods, reminders: { enabled: bool(body.reminders), days }, receipts: bool(body.receipts) };
+    s.payments = { ...s.payments, methods, reminders: { enabled: bool(body.reminders), days }, receipts: true }; // receipts are always sent
     save(user.org_id, s);
   }
 

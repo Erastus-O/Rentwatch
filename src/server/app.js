@@ -11,6 +11,7 @@ import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
 import { makePayments } from './payments.js';
 import { makeWallet } from './wallet.js';
+import { makeReceipts } from './receipts.js';
 import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
@@ -51,11 +52,12 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const market = makeMarket(db, { outbox });
   const properties = makeProperties(db, repo);
   const settings = makeSettings(db, { demo });
-  const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings });
+  const receipts = makeReceipts(db);
+  const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts });
   const wallet = makeWallet(db, repo, { demo, settings, outbox });
   const documents = makeDocuments(db, repo, { outbox });
   const insurance = makeInsurance(db, repo, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet };
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet, receipts };
   properties.migrate();
   repo.hooks.onShortfall = (t, amount) => {
     notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. The tenant has been sent a neutral notice with ways to pay, say they've paid or dispute it. Open RentWatch to follow it up.`, dedupe: `shortfall:${t.id}:${T0()}` });
@@ -72,7 +74,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!r) return { state: 'none' };
     return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
   }
-  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), documents: documents.list(t.id) });
+  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: documents.list(t.id) });
   // Tenants never receive internal notes, contact restrictions, hold reasons, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
@@ -83,7 +85,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     holdActive: activeHolds(t).length > 0, holds: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
-    notices: (t.notices || []).slice(-30),
+    notices: (t.notices || []).slice(-30), receipts: receipts.forTenancy(t.id),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
   });
 
@@ -97,7 +99,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   }
   function ctxFor(user, t, extra = {}) {
     return {
-      db, repo, outbox, user, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
+      db, repo, outbox, receipts, user, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
       ...extra,
     };
@@ -334,6 +336,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/payments', ({ user, params, body }) => ({ ok: true, payment: payments.create(user, params.id, body) }), { idempotent: true });
   // The landlord's wallet: rent paid in RentWatch, and withdrawals to their bank account.
   route('GET', '/api/wallet', ({ user }) => wallet.get(user));
+  route('GET', '/api/receipts/:id', ({ user, params }) => receipts.pdf(user, params.id));
   route('POST', '/api/wallet/withdrawals', ({ user, body, idem }) => ({ ok: true, withdrawal: wallet.withdraw(user, body, idem) }), { idempotent: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
   route('POST', '/api/payments/:id/demo-dispute', ({ user, params, body }) => ({ ok: true, ...payments.demoDispute(user, params.id, ['opened', 'won', 'lost'].includes(body.status) ? body.status : 'opened') }));

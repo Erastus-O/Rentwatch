@@ -23,6 +23,14 @@ export async function downloadDocument(t, d) {
   return saveFile(r.name, new Blob([bytes], { type: r.mime }));
 }
 
+// Downloads a payment receipt as a PDF. Also works in the in-browser demo, because it goes through the API.
+export async function downloadReceipt(rc) {
+  const r = await api('GET', `/api/receipts/${rc.id}`);
+  const bin = atob(r.data), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return saveFile(r.name, new Blob([bytes], { type: r.mime }));
+}
+
 function FileRow({ t, d, children }) {
   const { toast } = useApp();
   return (

@@ -89,6 +89,7 @@ src/server/
   market.js        listings and enquiries: drafts, advert rules before going live, up to 12 photos each, replies
   properties.js    properties (buildings or houses) and the homes in them; links existing tenancies at start-up
   payments.js      rent paid in RentWatch: checkout, signed provider events, one receipt per payment, reminders
+  receipts.js      numbered tenant receipts (RW-YEAR-00001), what each payment was put towards, PDF
   wallet.js        the landlord's wallet: balances worked out from payments and withdrawals, withdrawals once per request
   settings.js      landlord settings and owner notifications
   documents.js     check-in and check-out reports, policy schedules and insurer letters: upload checked by file contents; tenants see only reports
@@ -114,6 +115,7 @@ How the spec's rules are enforced:
 - **Recovery journey.** A shortfall after the due cut-off alerts the landlord and sends the tenant a neutral notice at once (in their notifications and by their chosen channel), with ways to pay, say they've paid or dispute it. Saying they've paid or disputing opens a hold: contact pauses and the landlord is asked to check the bank. Payment found: it's recorded, the hold ends and the tenant is told. Not found: the hold ends and the tenant is told, with a plan offer. Then formal reminders (at most every 14 days), Universal Credit or insurance, and at 3 months' rent, possession with a solicitor. Unsafe-contact and debt-protection holds stop every notice.
 - **Card disputes (chargebacks).** A signed provider event opens a dispute: the receipt is reversed with a note, a hold pauses reminders and notices, and the payment is taken out of the wallet balance. Won: the payment is restored. Lost: it stays off, the scheme's fee is charged, and the recovery journey takes over. Disputed money already withdrawn shows as owed back, taken from the next payments.
 - **Universal Credit.** Rent is paid in RentWatch and confirmed by the payment provider, with no manual receipts or bank reconciliation. The one exception is Universal Credit: the DWP pays housing costs or an arrears deduction straight to the landlord's bank, so those payments are recorded on the tenancy with the DWP reference (only where Universal Credit is marked relevant), can be corrected, and are listed on the Payments page.
+- **Receipts.** Every payment the tenant makes gets a numbered receipt, in RentWatch and by email (unless they asked for no contact): paid in RentWatch once the provider confirms it, or paid by the DWP once recorded. It says what the money was put towards (oldest rent first) and the balance after it, and the tenant or landlord can download it as a PDF from the tenant's payments panel or the landlord's Account tab. Numbers run per landlord per year. Receipts can't be switched off.
 - **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
 
 ## What is simulated

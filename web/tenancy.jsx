@@ -12,7 +12,7 @@ import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details
 import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
-import { DocumentBlock } from './documents.jsx';
+import { DocumentBlock, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { RecoveryJourney, resolveDialog } from './journey.jsx';
 
@@ -152,11 +152,13 @@ const LBL = { charge: 'Rent charge', receipt: 'Receipt', reversal: 'Correction',
 const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
 
 function Account({ t }) {
-  const { act, run, openDialog } = useApp();
+  const { act, run, openDialog, toast } = useApp();
   const { go } = useApp();
   const rows = ledgerRows(t), ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t);
   // Payments made in RentWatch, as the wallet sees them, keyed by the receipt they created on this account.
   const paid = t.wallet || [], byEntry = Object.fromEntries(paid.filter(p => p.entryId).map(p => [p.entryId, p]));
+  const rcpt = Object.fromEntries((t.receipts || []).filter(r => r.entryId).map(r => [r.entryId, r]));
+  const rlink = e => rcpt[e.id] && <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadReceipt(rcpt[e.id]).catch(err => toast(err.message))} aria-label={`Download receipt ${rcpt[e.id].number}`}>{rcpt[e.id].number}</Btn>;
   const PSTATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'], failed: ['Failed', 't-red'] };
   const pnote = p => p.state === 'pending' ? `Available in your wallet ${fD(p.availableOn)}` : p.state === 'disputed' ? "Bank deciding" : p.state === 'reversed' ? 'Returned to the tenant' : p.dispute?.status === 'won' ? 'Dispute won' : 'In your wallet';
   const reverse = e => openDialog({
@@ -178,7 +180,7 @@ function Account({ t }) {
             key: e.id, cls: e.reversed ? 'rev' : '',
             cells: [
               fD(e.d), LBL[e.type] + (e.reversed ? ' (reversed)' : ''),
-              <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
+              <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}{rlink(e)}</span>,
               signed(e.p), gbp(e.run),
               cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span>
                 : byEntry[e.id] ? <span className="an-stack"><Tag c={PSTATE[byEntry[e.id].state][1]}>{`Paid in RentWatch · ${PSTATE[byEntry[e.id].state][0]}`}</Tag><span className="note-i">{payLabel(byEntry[e.id].method)} · fee {gbp(byEntry[e.id].fee)} · {pnote(byEntry[e.id])}</span></span>

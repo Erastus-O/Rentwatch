@@ -4,6 +4,8 @@ import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
 import { now, T0, addDays, addMonths, EVID, fT, fD } from '../shared/domain.js';
 import { DEMO_PHOTOS } from './seed-photos.js';
+import { simplePdf as demoPdf } from './pdf.js';
+import { issueReceipt, towards } from './receipts.js';
 
 export const DEMO = {
   owner: { email: 'demo@rentwatch.example', password: 'leeds-demo-2026' },
@@ -12,20 +14,6 @@ export const DEMO = {
 };
 
 // A one-page PDF with plain text, for the demo's check-in report.
-function demoPdf(lines) {
-  const esc = x => x.replace(/[\\()]/g, m => '\\' + m);
-  const content = 'BT /F1 12 Tf 56 800 Td 18 TL ' + lines.map(l => `(${esc(l)}) '`).join(' ') + ' ET';
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
-  let out = '%PDF-1.4\n';
-  const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
-  const xref = out.length;
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
-    `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
-
 export async function seed({ db, repo, billing }) {
   const [ownerHash, tenantHash] = await Promise.all([hashPassword(DEMO.owner.password), hashPassword(DEMO.tenant.password)]);
   db.tx(() => {
@@ -55,10 +43,11 @@ export async function seed({ db, repo, billing }) {
     const pay = (t, c, days = 1) => repo.addEntry(t, { type: 'receipt', p: -c.p, d: addDays(c.d, days), ref: t.ref, src: 'Rent history imported at setup', sourceEvent: 'seed:' + uid() }, 'Sam Patel');
     // A rent payment made in RentWatch: a receipt on the account and a payment record for the wallet.
     const payOnline = (t, amount, d, method, at = Date.parse(d + 'T08:30:00Z')) => {
-      const pid = 'pay_' + uid();
+      const pid = 'pay_' + uid(), toward = towards(t, amount);
       const e = repo.addEntry(t, { type: 'receipt', p: -amount, d, ref: t.ref, src: `Paid in RentWatch (${method === 'card' ? 'debit card' : 'pay by bank'})`, sourceEvent: 'pay:' + pid }, 'RentWatch');
       db.run(`INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, entry_id, created_at, updated_at) VALUES (?,?,?,NULL,?,?, 'succeeded', 'demo', ?, ?, ?)`,
         pid, t.orgId, t.id, amount, method, e.id, at, at + 5000);
+      issueReceipt(db, t, { amount, method: method === 'card' ? 'Debit card' : 'Pay by bank', paidOn: d, paymentId: pid, entryId: e.id, toward, landlord: 'Patel Homes, Leeds', at: at + 6000 });
     };
     const finish = (t, fn) => { const r0 = t.rev; t.rec.state = 'seeding'; repo.sync(t); fn?.(t); t.rev += 1; repo.save(t, r0); return t; };
     const m1 = t0.slice(0, 8) + '01';

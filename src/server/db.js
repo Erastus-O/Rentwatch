@@ -133,6 +133,14 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
+-- A numbered receipt for every payment the tenant makes (in RentWatch or by the DWP).
+CREATE TABLE IF NOT EXISTS receipts (
+  id TEXT PRIMARY KEY, number TEXT NOT NULL, org_id TEXT NOT NULL, tenancy_id TEXT NOT NULL,
+  payment_id TEXT, entry_id TEXT, amount INTEGER NOT NULL, method TEXT NOT NULL, paid_on TEXT NOT NULL,
+  balance_after INTEGER NOT NULL, toward TEXT NOT NULL, landlord TEXT NOT NULL, address TEXT NOT NULL, tenant TEXT NOT NULL, ref TEXT,
+  created_at INTEGER NOT NULL, UNIQUE (org_id, number)
+);
+CREATE INDEX IF NOT EXISTS receipts_tenancy ON receipts(tenancy_id, created_at);
 -- Money the landlord moves from their wallet to their bank account.
 CREATE TABLE IF NOT EXISTS withdrawals (
   id TEXT PRIMARY KEY,
@@ -259,6 +267,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

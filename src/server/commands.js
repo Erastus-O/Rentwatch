@@ -12,6 +12,7 @@ import {
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
 import { notifyOwner } from './settings.js';
+import { towards } from './receipts.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const need = (v, msg, max) => { const s = str(v, max); if (!s) throw bad(msg); return s; };
@@ -154,8 +155,11 @@ export function recordDwpPayment(t, body, ctx) {
   const ref = need(body.ref, 'Enter the DWP payment reference from the remittance.', 80);
   if (t.entries.some(e => e.type === 'receipt' && e.d === d && e.p === -p && e.ref === ref && !t.entries.some(x => x.rev === e.id)))
     throw conflict('This DWP payment is already recorded (same date, amount and reference).');
+  const toward = towards(t, p);
   const e = ctx.repo.addEntry(t, { type: 'receipt', p: -p, d, ref, src: DWP_KINDS[kind], sourceEvent: ctx.idempotencyKey ? 'dwp:' + ctx.idempotencyKey : undefined }, ctx.actor);
   if (!e) throw conflict('This DWP payment has already been recorded.');
+  ctx.receipts?.issue(t, { amount: p, method: `Universal Credit (${DWP_KINDS[kind]})`, paidOn: d, entryId: e.id, toward },
+    { outbox: ctx.outbox, notice: n => noticeTenant(t, ctx, n.kind, n, n.key, { force: true }) });
   t.rev++;
   ctx.audit(`Universal Credit: ${DWP_KINDS[kind].replace('DWP ', '')} of ${gbp(p)} from the DWP recorded (reference ${ref}).`, 'shared');
   if (t.legal.reviewer) ctx.audit('Account changed during legal review. Reviewer alerted; earlier approvals lapse.');

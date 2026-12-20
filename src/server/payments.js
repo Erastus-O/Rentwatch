@@ -6,10 +6,11 @@ import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, activeHolds, p
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
 import { noticeTenant } from './commands.js';
+import { towards } from './receipts.js';
 
 const STALE_MS = 30 * 60e3; // an unfinished checkout older than this is treated as abandoned
 
-export function makePayments(db, repo, { demo, secret, outbox, settings }) {
+export function makePayments(db, repo, { demo, secret, outbox, settings, receipts }) {
   // A disputed card payment shows as such to both sides: open, it's 'disputed'; lost, 'reversed'.
   const disputeOf = id => db.get('SELECT status FROM payment_disputes WHERE payment_id = ?', id)?.status;
   const row = r => { const d = r.status === 'succeeded' && disputeOf(r.id); return { id: r.id, tenancyId: r.tenancy_id, amount: r.amount, method: r.method, status: d === 'open' ? 'disputed' : d === 'lost' ? 'reversed' : r.status, failure: r.failure || '', t: r.created_at, updated: r.updated_at }; };
@@ -62,13 +63,17 @@ export function makePayments(db, repo, { demo, secret, outbox, settings }) {
       let entryId = null, status = 'succeeded', note = '';
       repo.mutate(p.tenancy_id, t => {
         if (t.status !== 'active') { status = 'failed'; note = 'The tenancy is no longer active, so the payment must be refunded.'; return; }
+        const toward = towards(t, p.amount);
         const e = repo.addEntry(t, { type: 'receipt', p: -p.amount, d: T0(), ref: t.ref, src: 'Paid in RentWatch (' + payLabel(p.method).toLowerCase() + ')', sourceEvent: 'pay:' + id }, 'RentWatch');
         if (!e) return;
         entryId = e.id; t.rev++;
         repo.audit({ orgId: t.orgId, tid: t.id, actor: t.tenant.name, text: `Paid ${gbp(p.amount)} in RentWatch by ${payLabel(p.method).toLowerCase()}. Balance now ${gbp(Math.max(0, bal(t)))}${bal(t) < 0 ? ` with ${gbp(-bal(t))} in credit` : ''}.`, vis: 'shared', rev: t.rev });
         if (t.legal?.reviewer) repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: 'Account changed during legal review. Reviewer alerted; earlier approvals lapse.', rev: t.rev });
         repo.sync(t);
-        if (s.payments.receipts && t.tenant.email) outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'receipt', channel: 'email', recipient: t.tenant.email, subject: 'Payment received', body: `We received your payment of ${gbp(p.amount)}. Thank you.`, dedupe: 'payrcpt:' + id });
+        // Every payment gets a numbered receipt: in the tenant's notifications, by email, and as a PDF.
+        const say = (text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
+        receipts?.issue(t, { amount: p.amount, method: payLabel(p.method), paidOn: T0(), paymentId: id, entryId: e.id, toward },
+          { outbox, notice: n => noticeTenant(t, { outbox, audit: say }, n.kind, n, n.key, { force: true }) });
       });
       db.run('UPDATE payments SET status = ?, failure = ?, entry_id = ?, updated_at = ? WHERE id = ?', status, note, entryId, now(), id);
       if (status === 'succeeded') notifyOwner(db, outbox, p.org_id, 'paymentReceived', { tid: p.tenancy_id, subject: 'Rent received', body: `${gbp(p.amount)} was paid in RentWatch.`, dedupe: 'payok:' + id });

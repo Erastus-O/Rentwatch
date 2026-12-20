@@ -5,7 +5,7 @@ import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
-import { DocumentBlock } from './documents.jsx';
+import { DocumentBlock, downloadReceipt } from './documents.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
 const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']];
@@ -141,9 +141,13 @@ export function TenantHome({ t, preview = false }) {
           ]} />
         {rows.length > 24 && <Note>Showing the latest 24 entries. Download the statement for the full history.</Note>}
       </Panel>
-      {(t.payments || []).length > 0 && <Panel title="Your payments in RentWatch">
-        <DataTable label="Your payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
-          rows={t.payments.slice(0, 12).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} />
+      {((t.receipts || []).length > 0 || (t.payments || []).some(x => x.status !== 'succeeded')) && <Panel title="Your payments and receipts" intro="You get a receipt for every payment. Download one any time as proof of payment.">
+        {(t.receipts || []).length > 0 && <DataTable label="Your receipts" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Receipt', grow: 1.1 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Paid by', grow: 1.4 }, { label: 'Put towards', grow: 1.6 }, { label: '', grow: 0.9 }]}
+          rows={t.receipts.map(r => ({ key: r.id, cells: [fD(r.paidOn), r.number, gbp(r.amount), r.method, r.toward,
+            <Btn kind="secondary" size="xs" icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(e => toast(e.message))} disabled={preview} aria-label={`Download receipt ${r.number}`}>Receipt</Btn>] }))} />}
+        {(t.payments || []).some(x => x.status !== 'succeeded') && <><h3>Payments that didn't complete</h3>
+          <DataTable label="Unfinished payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
+            rows={t.payments.filter(x => x.status !== 'succeeded').slice(0, 8).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} /></>}
       </Panel>}
       {((t.inventories || []).length > 0 || (t.documents || []).length > 0) && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
         {(t.documents || []).filter(d => d.status === 'current').map(d => (
