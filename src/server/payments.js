@@ -10,7 +10,9 @@ import { noticeTenant } from './commands.js';
 const STALE_MS = 30 * 60e3; // an unfinished checkout older than this is treated as abandoned
 
 export function makePayments(db, repo, { demo, secret, outbox, settings }) {
-  const row = r => ({ id: r.id, tenancyId: r.tenancy_id, amount: r.amount, method: r.method, status: r.status, failure: r.failure || '', t: r.created_at, updated: r.updated_at });
+  // A disputed card payment shows as such to both sides: open, it's 'disputed'; lost, 'reversed'.
+  const disputeOf = id => db.get('SELECT status FROM payment_disputes WHERE payment_id = ?', id)?.status;
+  const row = r => { const d = r.status === 'succeeded' && disputeOf(r.id); return { id: r.id, tenancyId: r.tenancy_id, amount: r.amount, method: r.method, status: d === 'open' ? 'disputed' : d === 'lost' ? 'reversed' : r.status, failure: r.failure || '', t: r.created_at, updated: r.updated_at }; };
   const forTenancy = tid => db.all('SELECT * FROM payments WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 50', tid).map(row);
 
   function create(user, tid, body) {

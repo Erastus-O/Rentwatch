@@ -154,7 +154,12 @@ const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
 
 function Account({ t }) {
   const { act, run, openDialog } = useApp();
+  const { go } = useApp();
   const rows = ledgerRows(t), ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t);
+  // Payments made in RentWatch, as the wallet sees them, keyed by the receipt they created on this account.
+  const paid = t.wallet || [], byEntry = Object.fromEntries(paid.filter(p => p.entryId).map(p => [p.entryId, p]));
+  const PSTATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'], failed: ['Failed', 't-red'] };
+  const pnote = p => p.state === 'pending' ? `Available in your wallet ${fD(p.availableOn)}` : p.state === 'disputed' ? "Bank deciding" : p.state === 'reversed' ? 'Returned to the tenant' : p.dispute?.status === 'won' ? 'Dispute won' : 'In your wallet';
   const receipt = () => {
     const key = newKey();   // one key per dialog, so a double submit is recorded once
     openDialog({
@@ -194,11 +199,21 @@ function Account({ t }) {
               fD(e.d), LBL[e.type] + (e.reversed ? ' (reversed)' : ''),
               <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
               signed(e.p), gbp(e.run),
-              cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span> : e.type === 'receipt' && !e.reversed ? <span className="note-i">Payment received</span> : '',
-              ['receipt', 'charge', 'opening'].includes(e.type) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
+              cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span>
+                : byEntry[e.id] ? <span className="an-stack"><Tag c={PSTATE[byEntry[e.id].state][1]}>{`Paid in RentWatch · ${PSTATE[byEntry[e.id].state][0]}`}</Tag><span className="note-i">{payLabel(byEntry[e.id].method)} · fee {gbp(byEntry[e.id].fee)} · {pnote(byEntry[e.id])}</span></span>
+                : e.type === 'receipt' && !e.reversed ? <span className="note-i">{/^Paid in RentWatch/.test(e.src || '') ? 'Paid in RentWatch' : 'Checked by you against your bank'}</span> : '',
+              ['receipt', 'charge', 'opening'].includes(e.type) && !e.reversed && !byEntry[e.id] && !/^Paid in RentWatch/.test(e.src || '') ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
             ],
           })),
         ]} />
+      {paid.length > 0 && <>
+        <h3>Paid in RentWatch</h3>
+        <DataTable label="Paid in RentWatch" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Fee', num: true, grow: 0.6 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Wallet', grow: 1.4 }]}
+          rows={paid.map(p => ({ key: p.id, onOpen: () => go('payments'), label: `${gbp(p.amount)} paid ${fD(p.paidOn)}. Open Payments.`,
+            cells: [fD(p.paidOn), payLabel(p.method), gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', p.state === 'failed' ? '—' : gbp(p.net),
+              <span className="an-stack"><Tag c={PSTATE[p.state][1]}>{PSTATE[p.state][0]}</Tag><span className="note-i">{pnote(p)}</span></span>] }))} />
+        <Note>These payments were confirmed by the payment provider and added to the account automatically: there's nothing for you to check. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
+      </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full · <b>Unconfirmed</b> nothing received yet, or a payment didn't go through · <b>Partial payment</b> some of it paid · <b>Overdue</b> not fully paid {OVERDUE_DAYS} days after the due date · <b>Reconcile</b> the tenant disputes it or says they paid, so check your bank · <b>Payment plan</b> being repaid under an agreed plan. Payments count against the oldest rent first.</Note>
       <Note>One charge per rental period, created from the agreement. Corrections are added as linked entries and the original stays visible. Plan instalments are never added to the debt.</Note>
     </Panel>

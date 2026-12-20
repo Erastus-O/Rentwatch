@@ -13,21 +13,26 @@ const dateOf = ms => new Date(ms).toISOString().slice(0, 10);
 export function makeWallet(db, repo, { demo, settings, outbox }) {
   const ownerOnly = user => { if (user.role !== 'owner') throw notFound(); };
 
+  // One payment as the wallet sees it: fee, what the landlord receives, and whether it is clearing, available or disputed.
+  function describe(p, today = T0()) {
+    const fee = p.status === 'succeeded' ? payFee(p.method, p.amount) : 0;
+    const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
+    // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.
+    const d = db.get('SELECT status, fee, reason, opened_at, closed_at FROM payment_disputes WHERE payment_id = ?', p.id);
+    const dispute = d ? { status: d.status, fee: d.fee, reason: d.reason || '', opened: d.opened_at, closed: d.closed_at } : null;
+    const state = p.status === 'failed' ? 'failed' : d?.status === 'open' ? 'disputed' : d?.status === 'lost' ? 'reversed' : availableOn <= today ? 'available' : 'pending';
+    return { id: p.id, tenancyId: p.tenancy_id, entryId: p.entry_id || null, amount: p.amount, method: p.method, fee, net: p.amount - fee, paidOn, availableOn, state, dispute, failure: p.failure || '', t: p.created_at };
+  }
+  // The same, for one tenancy: what feeds its rent account.
+  const forTenancy = tid => db.all(`SELECT * FROM payments WHERE tenancy_id = ? AND status IN ('succeeded','failed') ORDER BY created_at DESC`, tid).map(p => describe(p));
+
   function summary(orgId) {
     const today = T0(), names = new Map();
     const tenancy = id => {
       if (!names.has(id)) { const t = repo.load(id); names.set(id, t ? { address: t.address, tenant: t.tenant?.name || '', propertyId: t.propertyId || null } : { address: 'Unknown', tenant: '' }); }
       return names.get(id);
     };
-    const payments = db.all(`SELECT * FROM payments WHERE org_id = ? AND status IN ('succeeded','failed') ORDER BY created_at DESC`, orgId).map(p => {
-      const fee = p.status === 'succeeded' ? payFee(p.method, p.amount) : 0;
-      const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
-      // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.
-      const d = db.get('SELECT status, fee, reason, opened_at, closed_at FROM payment_disputes WHERE payment_id = ?', p.id);
-      const dispute = d ? { status: d.status, fee: d.fee, reason: d.reason || '', opened: d.opened_at, closed: d.closed_at } : null;
-      const state = p.status === 'failed' ? 'failed' : d?.status === 'open' ? 'disputed' : d?.status === 'lost' ? 'reversed' : availableOn <= today ? 'available' : 'pending';
-      return { id: p.id, tenancyId: p.tenancy_id, ...tenancy(p.tenancy_id), amount: p.amount, method: p.method, fee, net: p.amount - fee, paidOn, availableOn, state, dispute, failure: p.failure || '', t: p.created_at };
-    });
+    const payments = db.all(`SELECT * FROM payments WHERE org_id = ? AND status IN ('succeeded','failed') ORDER BY created_at DESC`, orgId).map(p => ({ ...describe(p, today), ...tenancy(p.tenancy_id) }));
     const withdrawals = db.all('SELECT * FROM withdrawals WHERE org_id = ? ORDER BY created_at DESC', orgId).map(w => ({
       id: w.id, amount: w.amount, status: w.status === 'failed' ? 'failed' : w.arrives <= today ? 'paid' : 'on_its_way', bank: w.bank, arrives: w.arrives, by: w.by_name, t: w.created_at,
     }));
@@ -69,5 +74,5 @@ export function makeWallet(db, repo, { demo, settings, outbox }) {
     });
   }
 
-  return { get, withdraw, summary };
+  return { get, withdraw, summary, forTenancy };
 }

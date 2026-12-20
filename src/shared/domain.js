@@ -678,7 +678,7 @@ export const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
    Fees are the landlord's: the Tenant Fees Act 2019 bans charging tenants for making a payment. */
 export const PAY_METHODS = [['bank', 'Pay by bank'], ['card', 'Debit card']];
 export const payLabel = k => (PAY_METHODS.find(x => x[0] === k) || [k, k])[1];
-export const PAY_STATUS = { pending: ['Processing', 't-info'], succeeded: ['Paid', 't-ok'], failed: ['Failed', 't-red'], cancelled: ['Cancelled', 't-mute'] };
+export const PAY_STATUS = { pending: ['Processing', 't-info'], succeeded: ['Paid', 't-ok'], failed: ['Failed', 't-red'], cancelled: ['Cancelled', 't-mute'], disputed: ['Disputed with your bank', 't-red'], reversed: ['Returned by your bank', 't-mute'] };
 export const MIN_PAYMENT = 100; // £1
 // What to suggest: anything owed now, otherwise the next month's rent if it is due within a week.
 export function suggestedPayment(t) {

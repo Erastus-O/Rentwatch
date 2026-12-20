@@ -160,6 +160,7 @@ export function reverseEntry(t, body, ctx) {
   const e = t.entries.find(x => x.id === body.entryId);
   if (!e || !['receipt', 'charge', 'opening'].includes(e.type)) throw bad('That entry cannot be corrected.');
   if (t.entries.some(x => x.rev === e.id)) throw conflict('That entry has already been corrected.');
+  if (/^pay:/.test(e.sourceEvent || '')) throw conflict('This payment was confirmed by the payment provider. Only the provider can reverse it, for example if the tenant\'s bank disputes it.');
   const why = need(body.reason, 'Give a reason.', 300);
   ctx.repo.addEntry(t, { type: 'reversal', p: -e.p, d: T0(), rev: e.id, src: 'Correction', ref: '', note: why }, ctx.actor);
   t.rev++;
