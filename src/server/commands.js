@@ -140,9 +140,32 @@ export function setupStep(t, body, ctx) {
 
 /* ---------------- ledger ---------------- */
 // Receipts are never entered by hand: rent is paid in RentWatch and the payment provider confirms it (payments.js).
+// The one exception is Universal Credit: the DWP pays housing costs (a managed payment) or an arrears deduction
+// straight to the landlord's bank, so it can never pass through RentWatch. Only those can be recorded, with
+// the DWP's reference, and only on a tenancy where Universal Credit is marked relevant.
+export const DWP_KINDS = { managed: 'DWP managed payment', deduction: 'DWP arrears deduction' };
+export function recordDwpPayment(t, body, ctx) {
+  requireActive(t);
+  if (!t.uc?.relevant) throw bad('Mark Universal Credit as relevant for this tenancy first.');
+  const kind = oneOf(body.kind, Object.keys(DWP_KINDS), 'Choose a managed payment or an arrears deduction.');
+  const p = money(body.amount, 'Enter the amount the DWP paid.');
+  const d = date(body.date, 'Enter the date the DWP payment arrived.');
+  if (d > T0()) throw bad('The date cannot be in the future.');
+  const ref = need(body.ref, 'Enter the DWP payment reference from the remittance.', 80);
+  if (t.entries.some(e => e.type === 'receipt' && e.d === d && e.p === -p && e.ref === ref && !t.entries.some(x => x.rev === e.id)))
+    throw conflict('This DWP payment is already recorded (same date, amount and reference).');
+  const e = ctx.repo.addEntry(t, { type: 'receipt', p: -p, d, ref, src: DWP_KINDS[kind], sourceEvent: ctx.idempotencyKey ? 'dwp:' + ctx.idempotencyKey : undefined }, ctx.actor);
+  if (!e) throw conflict('This DWP payment has already been recorded.');
+  t.rev++;
+  ctx.audit(`Universal Credit: ${DWP_KINDS[kind].replace('DWP ', '')} of ${gbp(p)} from the DWP recorded (reference ${ref}).`, 'shared');
+  if (t.legal.reviewer) ctx.audit('Account changed during legal review. Reviewer alerted; earlier approvals lapse.');
+  ctx.repo.sync(t);
+  return { entry: e.id };
+}
+const isDwp = e => e?.type === 'receipt' && /^DWP /.test(e.src || '');
 export function reverseEntry(t, body, ctx) {
   const e = t.entries.find(x => x.id === body.entryId);
-  if (!e || !['charge', 'opening'].includes(e.type)) throw bad(e?.type === 'receipt' ? 'Payments are confirmed by the payment provider and can only be reversed by it.' : 'That entry cannot be corrected.');
+  if (!e || !(['charge', 'opening'].includes(e.type) || isDwp(e))) throw bad(e?.type === 'receipt' ? 'Payments are confirmed by the payment provider and can only be reversed by it.' : 'That entry cannot be corrected.');
   if (t.entries.some(x => x.rev === e.id)) throw conflict('That entry has already been corrected.');
   if (/^pay:/.test(e.sourceEvent || '')) throw conflict('This payment was confirmed by the payment provider. Only the provider can reverse it, for example if the tenant\'s bank disputes it.');
   const why = need(body.reason, 'Give a reason.', 300);

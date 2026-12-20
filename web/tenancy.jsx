@@ -169,7 +169,7 @@ function Account({ t }) {
   return (
     <Panel title="Account">
       <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
-      <p>Payments are added automatically when the tenant pays in RentWatch: there's nothing to record or check. Next action: <b>{nextAction(t)}</b></p>
+      <p>Payments are added automatically when the tenant pays in RentWatch. Universal Credit paid by the DWP is recorded on the Recovery tab. Next action: <b>{nextAction(t)}</b></p>
       <DataTable label="Rent account"
         cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.8 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Balance', num: true, grow: 0.8 }, { label: 'Status', grow: 1.1 }, { label: 'Actions', grow: 0.6 }]}
         rows={[
@@ -182,8 +182,9 @@ function Account({ t }) {
               signed(e.p), gbp(e.run),
               cs[e.id] ? <span className="an-stack"><Tag c={CHARGE_STATUS[cs[e.id].key][1]}>{CHARGE_STATUS[cs[e.id].key][0]}</Tag>{cs[e.id].detail && <span className="note-i">{cs[e.id].detail}</span>}</span>
                 : byEntry[e.id] ? <span className="an-stack"><Tag c={PSTATE[byEntry[e.id].state][1]}>{`Paid in RentWatch · ${PSTATE[byEntry[e.id].state][0]}`}</Tag><span className="note-i">{payLabel(byEntry[e.id].method)} · fee {gbp(byEntry[e.id].fee)} · {pnote(byEntry[e.id])}</span></span>
+                : e.type === 'receipt' && /^DWP /.test(e.src || '') ? <span className="an-stack"><Tag c="t-info">Universal Credit</Tag><span className="note-i">Paid by the DWP to your bank</span></span>
                 : e.type === 'receipt' && !e.reversed ? <span className="note-i">Payment received</span> : '',
-              ['charge', 'opening'].includes(e.type) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
+              (['charge', 'opening'].includes(e.type) || /^DWP /.test(e.src || '')) && !e.reversed ? <Btn kind="link" onClick={() => reverse(e)} aria-label={`Correct entry of ${fD(e.d)}`}>Correct</Btn> : '',
             ],
           })),
         ]} />
@@ -196,7 +197,7 @@ function Account({ t }) {
         <Note>Confirmed by the payment provider and added to the account automatically. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full · <b>Unconfirmed</b> nothing received yet, or a payment didn't go through · <b>Partial payment</b> some of it paid · <b>Overdue</b> not fully paid {OVERDUE_DAYS} days after the due date · <b>Reconcile</b> the tenant disputes it or says they paid, so check your bank · <b>Payment plan</b> being repaid under an agreed plan. Payments count against the oldest rent first.</Note>
-      <Note>One charge per rental period, created from the agreement. If a charge is wrong, correct it: the correction is added as a linked entry and the original stays visible. Payments can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
+      <Note>One charge per rental period, created from the agreement. If a charge or a DWP payment is wrong, correct it: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
 }
@@ -244,7 +245,7 @@ function Recovery({ t }) {
         <PlanPanel t={t} side="owner" />
       </Panel>
       <div id="uc-panel" />
-      <Panel collapsible title="Universal Credit"><UCPanel t={t} /></Panel>
+      <Panel collapsible title="Universal Credit" intro="If the tenant can't pay, Universal Credit can cover the rent: the DWP pays housing costs, or a deduction for arrears, straight to you."><UCPanel t={t} /></Panel>
     </>
   );
 }
@@ -314,6 +315,19 @@ function UCPanel({ t }) {
   const u = t.uc || {}, b = bal(t), two = b >= t.rent * 2;
   const dwp = -t.entries.filter(e => e.type === 'receipt' && /DWP/i.test(e.src)).reduce((a, e) => a + e.p, 0);
   const set = relevant => act(() => api('PUT', tPath(t, '/uc'), { relevant }));
+  // Universal Credit is paid by the DWP straight to the landlord's bank, so it's the one payment recorded by hand.
+  const dwpRows = ledgerRows(t).filter(e => e.type === 'receipt' && /^DWP /.test(e.src || ''));
+  const dwpPayment = () => { const key = newKey(); openDialog({
+    title: 'Record a DWP payment', ok: 'Record payment', k: key,
+    intro: <Note>Universal Credit is paid by the DWP straight to your bank, not through RentWatch. Record each payment from the DWP's remittance so it counts on {t.tenant.name}'s account.</Note>,
+    fields: [
+      { name: 'kind', label: 'Type', type: 'select', value: u.type === 'deduction' ? 'deduction' : 'managed', options: [['managed', 'Managed payment (housing costs)'], ['deduction', 'Deduction for arrears']] },
+      { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: u.expected ? String(u.expected / 100) : '', attrs: { min: 0.01, step: '0.01' } },
+      { name: 'date', label: 'Date it arrived', type: 'date', required: true, value: T0() },
+      { name: 'ref', label: 'DWP payment reference', required: true, help: 'From the DWP remittance advice.' },
+    ],
+    submit: v => run(() => api('POST', tPath(t, '/uc/payments'), v, { 'Idempotency-Key': key }), 'DWP payment recorded'),
+  }); };
   if (!u.relevant) return <><p>Not marked as relevant. If the tenant claims Universal Credit, DWP can pay housing costs to you (managed payment) and deduct for existing arrears.</p><Row><Btn onClick={() => set(true)}>Mark Universal Credit as relevant</Btn></Row></>;
   const record = () => openDialog({
     title: 'Universal Credit request',
@@ -325,7 +339,7 @@ function UCPanel({ t }) {
       { name: 'decision', label: 'Decision', type: 'select', options: [['none', 'Not submitted'], ['pending', 'Pending'], ['approved', 'Approved'], ['declined', 'Declined']], value: u.decision || 'none' },
       { name: 'expected', label: 'Expected monthly amount (£)', type: 'number', value: u.expected ? String(u.expected / 100) : '', attrs: { min: 0, step: '0.01' } },
     ],
-    extra: () => <Note>Record actual DWP money as receipts on the Account tab. A request never counts as a payment.</Note>,
+    extra: () => <Note>A request never counts as a payment. Record each DWP payment when it arrives.</Note>,
     submit: v => run(() => api('PUT', tPath(t, '/uc'), { relevant: true, record: true, ...v })),
   });
   return (
@@ -334,9 +348,15 @@ function UCPanel({ t }) {
       {two ? <Gate tone="ok">Arrears are {gbp(b)}, at least 2 months' rent. The two-month route is available.</Gate>
         : <Gate tone="wait">Arrears are {gbp(Math.max(0, b))}. The two-month route opens at {gbp(t.rent * 2)}.</Gate>}
       <Draft label="DWP worksheet" text={ucWorksheet(t)} height={220} toast={toast} />
-      <Row><Btn kind="primary" onClick={record}>Record request and decision</Btn><Btn kind="tertiary" onClick={() => set(false)}>Not relevant</Btn></Row>
+      <Row>
+        <Btn kind="primary" icon="Plus" iconPosition="left" onClick={dwpPayment} disabled={t.status !== 'active'}>Record a DWP payment</Btn>
+        <Btn onClick={record}>Record request and decision</Btn>
+        <Btn kind="tertiary" onClick={() => set(false)}>Not relevant</Btn>
+      </Row>
       <p>Submitted: <b>{fD(u.submitted)}</b>{u.ref && ' · ref ' + u.ref} · Decision: <b>{u.decision || 'none'}</b>{u.expected ? ' · expected ' + gbp(u.expected) + ' a month' : ''}</p>
-      <p>Actual DWP receipts recorded: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>
+      {dwpRows.length > 0 && <DataTable label="DWP payments" cols={[{ label: 'Arrived' }, { label: 'Type', grow: 1.3 }, { label: 'DWP reference', grow: 1.3 }, { label: 'Amount', num: true }]}
+        rows={dwpRows.map(e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), e.src.replace('DWP ', '').replace(/^./, c => c.toUpperCase()), e.ref, gbp(-e.p)] }))} />}
+      <p>DWP payments recorded: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>
       {u.decision === 'declined' && <Gate>DWP declined. Return to support: talk to the tenant about a plan and independent advice.</Gate>}
     </>
   );
