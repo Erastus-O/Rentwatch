@@ -10,7 +10,7 @@ import { Btn, Row, Note } from './ui.jsx';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
-export const docName = kind => DOC_KINDS[kind] || (String(kind).startsWith('repair-') ? 'Repair report' : 'Document');
+export const docName = kind => DOC_KINDS[kind] || (String(kind).startsWith('repairphoto-') ? 'Repair photo' : String(kind).startsWith('repair-') ? 'Repair report' : 'Document');
 const PRIVATE = ['policy', 'insurer'];
 export const MAX_DOC = 5 * 1024 * 1024;
 const MAX = MAX_DOC;
@@ -130,9 +130,9 @@ export async function viewDocument(ctx, t, d, { landlord = true } = {}) {
   const old = landlord ? (t.documents || []).filter(x => x.kind === d.kind && x.status === 'superseded') : [];
   const shared = !PRIVATE.includes(d.kind);
   openDialog({
-    title: DOC_KINDS[d.kind] || 'Repair report', k: 'doc' + d.id, ok: 'Done', cancel: false, submit: () => {},
+    title: docName(d.kind), k: 'doc' + d.id, ok: 'Done', cancel: false, submit: () => {},
     intro: <>
-      {preview && <img className="doc-preview" src={preview} alt={`${DOC_KINDS[d.kind] || 'Repair report'}: ${d.name}`} />}
+      {preview && <img className="doc-preview" src={preview} alt={`${docName(d.kind)}: ${d.name}`} />}
       <KeyVals label="Document details" items={[
         ['File', d.name], ['Type', `${typeLabel(d.mime)} · ${kb(d.size)}`], ['Added', `${fT(d.t)}${d.by ? ` by ${d.by}` : ''}`],
         ...(landlord ? [['Tenant', !shared ? 'Not shared: only you can see it' : d.notified ? `Told ${fT(d.notified)}, and can open it` : 'Can open it']] : []),

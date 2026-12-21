@@ -4,13 +4,17 @@
 // their contents, not their name, and earlier versions are kept for the landlord once a tenancy is active.
 import { now, fD, contactRestricted } from '../shared/domain.js';
 import { uid, bad, notFound, conflict } from './repo.js';
+import { notifyOwner } from './settings.js';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Insurance policy schedule', insurer: 'Insurer notification evidence' };
 // Tenants see their inventory reports and the tenancy's evidence, never the landlord's insurance papers.
 export const TENANT_KINDS = ['checkin', 'midterm', 'checkout', ...Object.keys(EVID_DOC_KINDS)];
 // Each repair can have its own report or photos (repair-<id>), kept for the landlord.
-export const docLabel = kind => DOC_KINDS[kind] || (/^repair-[A-Za-z0-9_-]{6,24}$/.test(kind) ? 'Repair report' : null);
+export const docLabel = kind => DOC_KINDS[kind] || (/^repair-[A-Za-z0-9_-]{6,24}$/.test(kind) ? 'Repair report' : /^repairphoto-[A-Za-z0-9_-]{6,24}$/.test(kind) ? 'Repair photo' : null);
+// Photos a tenant adds to a repair they reported: the landlord and that tenant can see them.
+export const isRepairPhoto = kind => /^repairphoto-/.test(String(kind));
+export const MAX_REPAIR_PHOTOS = 6;
 export const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const TYPES = [
   ['application/pdf', b => b.subarray(0, 5).toString('latin1') === '%PDF-'],
@@ -28,7 +32,7 @@ const cleanName = (name, mime) => {
 export function makeDocuments(db, repo, { outbox } = {}) {
   const meta = r => ({ id: r.id, kind: r.kind, name: r.name, mime: r.mime, size: r.size, status: r.status, by: r.uploaded_by, t: r.created_at, notified: r.notified_at || null });
   const list = (tid, { tenant = false } = {}) =>
-    db.all(`SELECT id, kind, name, mime, size, status, uploaded_by, created_at, notified_at FROM documents WHERE tenancy_id = ? ${tenant ? `AND status = 'current' AND kind IN (${TENANT_KINDS.map(k => `'${k}'`).join(',')})` : ''} ORDER BY created_at DESC`, tid).map(meta);
+    db.all(`SELECT id, kind, name, mime, size, status, uploaded_by, created_at, notified_at FROM documents WHERE tenancy_id = ? ${tenant ? `AND status = 'current' AND (kind IN (${TENANT_KINDS.map(k => `'${k}'`).join(',')}) OR kind LIKE 'repairphoto-%')` : ''} ORDER BY created_at DESC`, tid).map(meta);
 
   function upload(user, tid, body) {
     const kind = String(body.kind || '');
@@ -70,7 +74,7 @@ export function makeDocuments(db, repo, { outbox } = {}) {
   // The tenant only ever gets the current version of a document on their own tenancy.
   function get(user, tid, docId) {
     const r = db.get('SELECT * FROM documents WHERE id = ? AND tenancy_id = ?', docId, tid);
-    if (!r || (user.role === 'tenant' && (r.status !== 'current' || !TENANT_KINDS.includes(r.kind)))) throw notFound();
+    if (!r || (user.role === 'tenant' && (r.status !== 'current' || !(TENANT_KINDS.includes(r.kind) || isRepairPhoto(r.kind))))) throw notFound();
     return { ...meta(r), data: r.data };
   }
 
@@ -85,5 +89,30 @@ export function makeDocuments(db, repo, { outbox } = {}) {
     return { ok: true };
   }
 
-  return { list, upload, get, remove };
+  // The tenant adds a photo to a repair they reported, while it's still open. Photos only, checked by their
+  // contents; each is kept (none replace another), up to six per repair. The landlord is told.
+  function addRepairPhoto(user, tid, repId, body) {
+    const raw = String(body.data || '').replace(/^data:[^,]*,/, '');
+    if (!raw || !/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw bad('The photo could not be read. Try again.');
+    const buf = Buffer.from(raw, 'base64');
+    if (!buf.length) throw bad('The photo is empty.');
+    if (buf.length > MAX_DOC_BYTES) throw bad('The photo is larger than 5 MB. Take a smaller one, or crop it.');
+    const type = TYPES.find(([, test]) => test(buf));
+    if (!type || !type[0].startsWith('image/')) throw bad('Add a photo: JPEG, PNG or WebP.');
+    const mime = type[0], name = cleanName(body.name || 'photo', mime), id = uid(), kind = 'repairphoto-' + repId;
+    repo.mutate(tid, t => {
+      const r = (t.repairs || []).find(x => x.id === repId);
+      if (!r || !r.reported) throw notFound();
+      if (!['reported', 'booked', 'approved', 'quoted'].includes(r.status)) throw conflict('Photos can be added while the repair is open.');
+      if (db.get(`SELECT COUNT(*) n FROM documents WHERE tenancy_id = ? AND kind = ? AND status = 'current'`, tid, kind).n >= MAX_REPAIR_PHOTOS) throw conflict(`A repair can have up to ${MAX_REPAIR_PHOTOS} photos.`);
+      db.run(`INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?, 'current', ?, ?)`,
+        id, t.orgId, tid, kind, name, mime, buf.length, buf.toString('base64'), user.name, now());
+      repo.audit({ orgId: t.orgId, tid, actor: user.name, text: `Tenant added a photo to the repair report: ${name}.`, vis: 'shared', rev: t.rev });
+      notifyOwner(db, outbox, t.orgId, 'inventory', { tid, subject: `Repair photo from ${t.tenant.name}`, body: 'Open RentWatch to see it with the repair.', dedupe: 'repphoto:' + id });
+      t.rev++;
+    });
+    return { id, name, mime, size: buf.length };
+  }
+
+  return { list, upload, get, remove, addRepairPhoto };
 }

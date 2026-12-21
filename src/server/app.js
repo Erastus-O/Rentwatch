@@ -433,6 +433,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Documents (check-in and check-out reports)
   route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); return { ok: true, document: documents.upload(user, params.id, body) }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
+  route('POST', '/api/tenancies/:id/tenant/repairs/:rid/photos', ({ user, params, body }) => { access(user, params.id, ['tenant']); return { ok: true, document: documents.addRepairPhoto(user, params.id, params.rid, body) }; },
+    { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
   route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => { access(user, params.id, ['owner', 'tenant']); return documents.get(user, params.id, params.doc); });
   route('POST', '/api/tenancies/:id/documents/:doc/remove', ({ user, params }) => { access(user, params.id); return documents.remove(user, params.id, params.doc); });
 

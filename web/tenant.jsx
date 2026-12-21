@@ -7,6 +7,7 @@ import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, 
 import { PlanPanel } from './tenancy.jsx';
 import { DocumentBlock, downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
 import { TenantDeposit } from './deposit.jsx';
+import { PhotoPick, RepairPhotos, uploadRepairPhotos, repairPhotos, MAX_PHOTOS } from './repairs.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
 const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']];
@@ -173,9 +174,9 @@ export function TenantHome({ t, preview = false }) {
           <DataTable label="Unfinished payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
             rows={t.payments.filter(x => x.status !== 'succeeded').slice(0, 8).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} /></>}
       </Panel>}
-      {(t.documents || []).length > 0 && <Panel title="Your documents" intro="Documents your landlord has given you about your home and tenancy. You're told each time one is added or updated.">
+      {(t.documents || []).some(d => DOC_KINDS[d.kind]) && <Panel title="Your documents" intro="Documents your landlord has given you about your home and tenancy. You're told each time one is added or updated.">
         <DataTable label="Your documents" cols={[{ label: 'Document', grow: 1.8 }, { label: 'File', grow: 1.5 }, { label: 'Updated', grow: 1 }, { label: '', grow: 0.6 }]}
-          rows={(t.documents || []).filter(d => d.status === 'current').map(d => ({ key: d.id, cells: [<b>{DOC_KINDS[d.kind]}</b>, d.name, fT(d.t),
+          rows={(t.documents || []).filter(d => d.status === 'current' && DOC_KINDS[d.kind]).map(d => ({ key: d.id, cells: [<b>{DOC_KINDS[d.kind]}</b>, d.name, fT(d.t),
             <Btn kind="link" onClick={() => viewDocument(ctx, t, d, { landlord: false }).catch(e => toast(e.message))} aria-label={`View ${DOC_KINDS[d.kind].toLowerCase()}`} disabled={preview}>View</Btn>] }))} />
       </Panel>}
       {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
@@ -215,6 +216,7 @@ export function TenantHome({ t, preview = false }) {
 const REP_TENANT = { reported: ['Reported, waiting for your landlord', 't-warn'], booked: ['Visit booked', 't-info'], approved: ['Another visit booked', 't-info'], quoted: ['More work being arranged', 't-warn'], completed: ['Fixed', 't-ok'], closed: ['Being arranged by your landlord', 't-mute'] };
 function TenantRepairs({ t, preview }) {
   const { run, openDialog } = useApp();
+  let picked = [];
   const path = r => `/api/tenancies/${t.id}/tenant/repairs/${r.id}/attendance`;
   const when = v => `${fD(v.date)}, ${windowLabel(v.window).toLowerCase()}`;
   const changeTime = r => openDialog({
@@ -231,9 +233,27 @@ function TenantRepairs({ t, preview }) {
       { name: 'problem', label: 'Describe the problem', type: 'textarea', required: true, height: 110, help: 'Where it is, what happens and since when. For example "The bathroom extractor fan stopped working last week and mould is growing on the ceiling".' },
       { name: 'times', label: 'When could someone come in? (optional)', help: 'For example "Weekdays after 4pm" or "Any time, I work from home".' },
       { name: 'urgent', label: 'It is urgent: no heating or hot water, a serious leak, unsafe electrics, or the home can’t be locked', type: 'checkbox', value: false },
+      { node: <PhotoPick onPick={f => { picked = f; }} /> },
     ],
-    submit: v => run(() => api('POST', `/api/tenancies/${t.id}/tenant/repairs`, v), 'Sent. Your landlord has been told and you can follow the repair here.'),
+    submit: v => {
+      if (picked.some(f => f.size > 5 * 1024 * 1024)) return 'Each photo must be 5 MB or smaller.';
+      const files = picked;
+      return run(async () => {
+        const r = (await api('POST', `/api/tenancies/${t.id}/tenant/repairs`, v)).result;
+        if (files.length) await uploadRepairPhotos(t, r.id, files);
+      }, files.length ? `Sent with ${files.length} photo${files.length === 1 ? '' : 's'}. Your landlord has been told.` : 'Sent. Your landlord has been told and you can follow the repair here.');
+    },
   });
+  const addPhotos = r => {
+    const room = MAX_PHOTOS - repairPhotos(t, r.id).length;
+    let files = [];
+    openDialog({
+      title: 'Add photos', ok: 'Add photos',
+      intro: <p>{repairLabel(r.cat)}: {r.problem}</p>,
+      fields: [{ node: <PhotoPick max={room} label={`Photos (up to ${room} more)`} onPick={f => { files = f; }} /> }],
+      submit: () => (!files.length ? 'Choose at least one photo.' : run(() => uploadRepairPhotos(t, r.id, files), 'Photos added. Your landlord has been told.')),
+    });
+  };
   const list = (t.repairs || []).slice().reverse();
   return <>
     {t.status === 'active' && !preview && <Row><Btn kind="primary" icon="Plus" iconPosition="left" onClick={report}>Report a repair</Btn></Row>}
@@ -244,6 +264,9 @@ function TenantRepairs({ t, preview }) {
       <div key={r.id} className="tinv">
         <h3>{repairLabel(r.cat)} <Tag c={REP_TENANT[r.status][1]}>{REP_TENANT[r.status][0]}</Tag></h3>
         <p className="note">{r.problem}</p>
+        <RepairPhotos t={t} repId={r.id} landlord={false} />
+        {r.reported && ['reported', 'booked', 'approved', 'quoted'].includes(r.status) && !preview && repairPhotos(t, r.id).length < MAX_PHOTOS &&
+          <Row><Btn kind="link" icon="Camera" iconPosition="left" onClick={() => addPhotos(r)}>{repairPhotos(t, r.id).length ? 'Add more photos' : 'Add photos'}</Btn></Row>}
         {open ? (
           <>
             <p><b>{when(r.visit)}</b>: {r.trade.name}, {r.trade.company}.</p>

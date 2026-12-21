@@ -108,3 +108,29 @@ test('a tenant reports a repair; the landlord books it from the report, or repli
   assert.equal(tv.repairs.find(x => x.id === id2).reply.text, 'My builder is fixing all the fences on Saturday morning.');
   assert.ok(tv.notices.some(n => n.title === 'Reply about your repair'));
 });
+
+test('a tenant adds photos to a repair they reported; only images, up to six; the landlord and that tenant can see them', async () => {
+  const PNG = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]).toString('base64');
+  const PDF = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4 test').toString('base64');
+  const id = (await tn.post(`/api/tenancies/${t.id}/tenant/repairs`, { cat: 'damp', problem: 'Mould on the bedroom wall behind the wardrobe.' })).data.result.id;
+  const add = (data, name = 'wall.png') => tn.post(`/api/tenancies/${t.id}/tenant/repairs/${id}/photos`, { name, data });
+  assert.equal((await add(PDF, 'x.pdf')).status, 400, 'photos only');
+  const ok = await add(PNG);
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal((await o.post(`/api/tenancies/${t.id}/tenant/repairs/${id}/photos`, { name: 'a.png', data: PNG })).status, 404, 'only the tenant adds them here');
+  for (let i = 0; i < 5; i++) assert.equal((await add(PNG, `p${i}.png`)).status, 200);
+  assert.equal((await add(PNG, 'seventh.png')).status, 409, 'up to six');
+
+  const kind = 'repairphoto-' + id;
+  const landlordDocs = (await o.get('/api/state')).data.tenancies.find(x => x.id === t.id).documents.filter(d => d.kind === kind);
+  assert.equal(landlordDocs.length, 6);
+  const tenantDocs = (await tn.get('/api/state')).data.tenancy.documents.filter(d => d.kind === kind);
+  assert.equal(tenantDocs.length, 6);
+  const got = await tn.get(`/api/tenancies/${t.id}/documents/${tenantDocs[0].id}`);
+  assert.equal(got.status, 200); assert.equal(got.data.mime, 'image/png');
+  assert.ok(env.app.deps.db.get(`SELECT id FROM outbox WHERE dedupe_key = ?`, 'repphoto:' + ok.data.document.id), 'the landlord is told');
+
+  // Once closed, no more photos.
+  await o.post(`/api/tenancies/${t.id}/repairs/${id}/close`, { reply: 'Damp specialist booked privately for Monday.' });
+  assert.equal((await add(PNG, 'late.png')).status, 409);
+});

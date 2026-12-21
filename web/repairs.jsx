@@ -11,7 +11,7 @@ import {
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
-import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
+import { DocumentBlock, FilePick, readFile, MAX_DOC, viewDocument } from './documents.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const urgencyLabel = k => (REPAIR_URGENCY.find(x => x[0] === k) || [k, k])[1].split(':')[0];
@@ -25,6 +25,58 @@ const totalPaid = r => [r.order, r.quote?.order].filter(o => o && ['paid', 'kept
 const attTag = r => (OPEN.includes(r.status) && r.attendance && r.attendance.visit === repairVisit(r).date ? <Tag c={ATT[r.attendance.answer][1]}>{ATT[r.attendance.answer][0]}</Tag> : null);
 const FILTERS = [['open', 'Open'], ['reported', 'Reported by tenants'], ['quoted', 'Quotes to approve'], ['completed', 'Fixed'], ['closed', 'Closed or cancelled'], ['all', 'All']];
 const inFilter = (k, r) => k === 'all' || (k === 'open' ? OPEN.includes(r.status) || r.status === 'quoted' || r.status === 'reported' : k === 'closed' ? ['closed', 'cancelled'].includes(r.status) : r.status === k);
+
+/* ---------- photos from the tenant ---------- */
+export const MAX_PHOTOS = 6;
+const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
+export const repairPhotos = (t, id) => (t.documents || []).filter(d => d.kind === 'repairphoto-' + id && d.status === 'current').sort((a, b) => a.t - b.t);
+// Pick up to `max` photos; the caller uploads them. Shown inside a dialog or on its own.
+export function PhotoPick({ onPick, max = MAX_PHOTOS, label = 'Photos (optional)' }) {
+  const [files, setFiles] = useState([]);
+  const pick = list => { const f = [...list].slice(0, max); setFiles(f); onPick(f); };
+  return (
+    <div className="filepick">
+      <span className="filepick-l">{label}</span>
+      <label className="file-btn">
+        <input type="file" accept={PHOTO_TYPES} multiple aria-label={label} onChange={e => pick(e.target.files)} />
+        <span>{files.length ? 'Choose different photos' : 'Choose photos'}</span>
+      </label>
+      <small>{files.length ? files.map(f => f.name).join(', ') : `Up to ${max} photos, JPEG, PNG or WebP, 5 MB each. A clear photo helps the tradesperson bring the right parts.`}</small>
+    </div>
+  );
+}
+// Upload picked photos one by one to a repair the tenant reported. Returns how many went up.
+export async function uploadRepairPhotos(t, repId, files) {
+  let n = 0;
+  for (const f of files) {
+    if (f.size > MAX_DOC) throw new Error(`${f.name} is larger than 5 MB.`);
+    await api('POST', `/api/tenancies/${t.id}/tenant/repairs/${repId}/photos`, { name: f.name, data: await readFile(f) });
+    n++;
+  }
+  return n;
+}
+// Thumbnails of a repair's photos; each opens larger. Loaded on demand through the API.
+export function RepairPhotos({ t, repId, landlord = true }) {
+  const ctx = useApp();
+  const photos = repairPhotos(t, repId);
+  const [src, setSrc] = useState({});
+  useEffect(() => {
+    let live = true;
+    photos.filter(d => !src[d.id]).forEach(d => api('GET', `/api/tenancies/${t.id}/documents/${d.id}`)
+      .then(r => live && setSrc(o => ({ ...o, [d.id]: `data:${r.mime};base64,${r.data}` }))).catch(() => {}));
+    return () => { live = false; };
+  }, [photos.map(d => d.id).join()]);
+  if (!photos.length) return null;
+  return (
+    <ul className="rp-photos" aria-label="Photos">
+      {photos.map((d, i) => (
+        <li key={d.id}><button type="button" onClick={() => viewDocument(ctx, t, d, { landlord }).catch(e => ctx.toast(e.message))} aria-label={`Open photo ${i + 1}: ${d.name}`}>
+          {src[d.id] ? <img src={src[d.id]} alt="" /> : <span className="rp-ph-wait" />}
+        </button></li>
+      ))}
+    </ul>
+  );
+}
 
 /* ---------- dialogs ---------- */
 function visitDialog(ctx, t, r) {
@@ -144,7 +196,7 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
                 r.status === 'reported' || !v.date ? <span className="cell2">{fD(new Date(repairRaised(r)).toISOString().slice(0, 10))}<small>{r.status === 'reported' ? 'Reported' : 'Raised'}</small></span>
                   : <span className="cell2">{fD(r.status === 'completed' ? r.completed : v.date)}<small>{OPEN.includes(r.status) ? (v.window === 'am' ? 'Morning' : 'Afternoon') : r.status === 'completed' ? 'Fixed' : ''}</small></span>,
                 <span className="cell2"><button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{short(t.address)}</button><small>{t.tenant?.name || ''}</small></span>,
-                <span className="cell2">{repairLabel(r.cat)}<small>{urgencyLabel(r.urgency)} · {r.problem.length > 60 ? r.problem.slice(0, 58) + '…' : r.problem}</small></span>,
+                <span className="cell2">{repairLabel(r.cat)}<small>{urgencyLabel(r.urgency)} · {r.problem.length > 60 ? r.problem.slice(0, 58) + '…' : r.problem}{repairPhotos(t, r.id).length ? ` · ${repairPhotos(t, r.id).length} photo${repairPhotos(t, r.id).length === 1 ? '' : 's'}` : ''}</small></span>,
                 <span className="an-stack"><Tag c={TAG[st][1]}>{TAG[st][0]}</Tag>{attTag(r)}</span>,
                 r.trade ? <span className="cell2">{r.trade.name}<small>{r.trade.note}</small></span> : <span className="note-i">Not booked yet</span>,
                 totalPaid(r) ? gbp(totalPaid(r)) : <span className="note-i">—</span>,
@@ -311,6 +363,7 @@ function ReportDetail({ ctx, t, r, back }) {
           ['Home', <button type="button" className="an-link" onClick={() => ctx.go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{t.address}, {t.postcode}</button>],
           ...(r.reply ? [['Your reply', `${fT(r.reply.t)}: ${r.reply.text}`]] : []),
         ]} />
+        {repairPhotos(t, r.id).length > 0 ? <><h3 className="rp-h">Photos from the tenant</h3><RepairPhotos t={t} repId={r.id} /></> : <Note>No photos added.</Note>}
       </Panel>
     </>
   );
@@ -363,6 +416,7 @@ export function RepairDetail({ ctx, t, r, back }) {
           ]} />
         </Panel>
       </div>
+      {repairPhotos(t, r.id).length > 0 && <Panel title="Photos from the tenant"><RepairPhotos t={t} repId={r.id} /></Panel>}
       <Panel title="Visits">
         {r.visits.length ? (
           <KeyVals label="Visits" items={r.visits.map(x => [fD(x.date), `${x.outcome === 'fixed' ? 'Fixed' : 'More work needed'}: ${x.work}${x.reportRef ? ` (ref. ${x.reportRef})` : ''}`])} />
