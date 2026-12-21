@@ -11,7 +11,6 @@ import { TextArea as Textarea } from '@nokgridcore/ui/textarea';
 import { Popover } from '@nokgridcore/ui/popover';
 import { Icon } from '@nokgridcore/ui/icon';
 import { Radio } from '@nokgridcore/ui/radio';
-import MapView from './MapView.jsx';
 import { ADVICE, FURNISHING, amenityList } from '../../src/shared/domain.js';
 import {
   RADII, BEDS, PRICES, HOME_TYPES, SORTS, MUST, EMPTY_SEARCH, GEO_ATTRIBUTION,
@@ -85,9 +84,7 @@ export default function RentSpace({ hash }) {
   const [onlySaved, setOnlySaved] = useState(false);
   const [asking, setAsking] = useState(null); // [home, 'enquiry' | 'viewing']
   const [flash, setFlash] = useState('');
-  const [view, setView] = useState(() => store.get('rw_rent_view', 'list'));
   const [alerting, setAlerting] = useState(false);
-  const pickView = v => { setView(v); store.set('rw_rent_view', v); };
   useEffect(() => setLoc(s.loc), [s.loc]);
   useEffect(() => { if (flash) { const t = setTimeout(() => setFlash(''), 3500); return () => clearTimeout(t); } }, [flash]);
 
@@ -170,29 +167,23 @@ export default function RentSpace({ hash }) {
       <div className="wrap rs-main">
         <div className="rs-results">
           <div className="rs-head">
-            <div>
+            {/* The page heading and result count stay for screen readers only. */}
+            <div className="sr-only">
               <h1>{heading}</h1>
-              <p className="rs-sub" aria-live="polite">
-                {homes ? `${list.length} home${list.length === 1 ? '' : 's'}${onlySaved ? ' you saved' : ''}` : 'Loading homes…'}
-                {res.where?.kind === 'text' && !res.where.centre ? `. We couldn't place “${res.where.name}” on the map, so we matched it in the adverts instead.` : ''}
-              </p>
+              <p aria-live="polite">{homes ? `${list.length} home${list.length === 1 ? '' : 's'}${onlySaved ? ' you saved' : ''}` : 'Loading homes…'}</p>
             </div>
-            <div className="rs-view" role="group" aria-label="Show results as">
-              <button type="button" aria-pressed={view === 'list'} onClick={() => pickView('list')}><Icon name="LayoutList" size="sm" aria-hidden="true" />List</button>
-              <button type="button" aria-pressed={view === 'map'} onClick={() => pickView('map')}><Icon name="Map" size="sm" aria-hidden="true" />Map</button>
-            </div>
+            {(encodeSearch({ ...s, sort: 'recent' }) || onlySaved) && (
+              <div className="rs-chips">
+                {onlySaved && <button type="button" className="rs-chip" onClick={() => setOnlySaved(false)}>Saved homes only<Icon name="X" size="xs" aria-label="Remove" /></button>}
+                <button type="button" className="rs-clear" onClick={clearAll}>Clear search</button>
+              </div>
+            )}
             <div className="rs-sort">
               <Select label="Sort by" size="sm" value={sorts.some(x => x[0] === s.sort) ? s.sort : 'recent'} onValueChange={v => go({ sort: v })}>
                 {sorts.map(([v, l]) => <Option key={v} value={v} label={l} size="sm" />)}
               </Select>
             </div>
           </div>
-          {(encodeSearch({ ...s, sort: 'recent' }) || onlySaved) && (
-            <div className="rs-chips">
-              {onlySaved && <button type="button" className="rs-chip" onClick={() => setOnlySaved(false)}>Saved homes only<Icon name="X" size="xs" aria-label="Remove" /></button>}
-              <button type="button" className="rs-clear" onClick={clearAll}>Clear search</button>
-            </div>
-          )}
           {homes && !list.length && (
             <div className="rs-empty">
               <Icon name="Search" size="lg" aria-hidden="true" />
@@ -205,11 +196,9 @@ export default function RentSpace({ hash }) {
               </div>
             </div>
           )}
-          {view === 'map' && homes ? <MapView homes={list} where={res.where} radius={Number(s.r) || 0} saved={saved} onSave={toggleSaved} onAsk={(h, k) => setAsking([h, k])} /> : (
-            <ol className="rs-list">
-              {list.map(h => <li key={h.id}><HomeCard h={h} saved={saved.includes(h.id)} onSave={() => toggleSaved(h.id)} onAsk={k => setAsking([h, k])} near={res.where?.name} /></li>)}
-            </ol>
-          )}
+          <ol className="rs-list">
+            {list.map(h => <li key={h.id}><HomeCard h={h} saved={saved.includes(h.id)} onSave={() => toggleSaved(h.id)} onAsk={k => setAsking([h, k])} near={res.where?.name} /></li>)}
+          </ol>
           <p className="rs-attr">Distances are approximate, measured to the centre of each home's postcode district: the full address is shared by the landlord. {GEO_ATTRIBUTION}</p>
         </div>
 

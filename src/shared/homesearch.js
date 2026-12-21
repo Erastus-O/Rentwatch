@@ -5,7 +5,6 @@
 // database right 2026. Source: Office for National Statistics, licensed under the Open Government Licence v3.0.
 import GEO from './geo-england.json' with { type: 'json' };
 
-export const DISTRICTS = GEO.districts, PLACES_LL = GEO.places;
 export const GEO_ATTRIBUTION = 'Locations: contains OS data © Crown copyright and database right 2026; contains Royal Mail data © Royal Mail copyright and database right 2026; source: Office for National Statistics, Open Government Licence v3.0.';
 
 export const RADII = [[0, 'This area only'], [1, 'Within 1 mile'], [3, 'Within 3 miles'], [5, 'Within 5 miles'], [10, 'Within 10 miles'], [15, 'Within 15 miles'], [20, 'Within 20 miles'], [40, 'Within 40 miles']];
