@@ -201,6 +201,18 @@ CREATE TABLE IF NOT EXISTS enquiries (
   reply TEXT, replied_at INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS enquiries_once ON enquiries(listing_id, user_id) WHERE user_id IS NOT NULL AND status != 'closed';
+-- Email alerts for new homes, from the website's search. Confirmed by email before anything is sent.
+CREATE TABLE IF NOT EXISTS search_alerts (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL, query TEXT NOT NULL, label TEXT NOT NULL,
+  frequency TEXT NOT NULL CHECK (frequency IN ('instant','daily','weekly')),
+  token_hash TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','active','stopped')),
+  sent_ids TEXT NOT NULL, last_sent_at INTEGER,
+  created_at INTEGER NOT NULL, confirmed_at INTEGER, stopped_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS search_alerts_email ON search_alerts(email, status);
+CREATE INDEX IF NOT EXISTS search_alerts_token ON search_alerts(token_hash);
 -- Inventory companies asking to join RentWatch's clerk panel, from the public website.
 CREATE TABLE IF NOT EXISTS partner_applications (
   id TEXT PRIMARY KEY,
@@ -298,6 +310,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM search_alerts; DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

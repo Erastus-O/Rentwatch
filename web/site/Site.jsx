@@ -9,7 +9,7 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Icon } from '@nokgridcore/ui/icon';
 import { ADVICE, LIMIT, PRICE, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
 import { appLink, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
-import RentSpace from './RentSpace.jsx';
+import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
 
 const PRICE_GBP = '£' + PRICE / 100;
@@ -23,7 +23,7 @@ const LANDLORD_MENU = [
   ['#how', 'How it works', 'What landlords and tenants each see', 'Route'],
   ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
 ];
-export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : hash === '#partners' ? 'partners' : 'landlords');
+export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : 'landlords');
 
 function TopNav({ page }) {
   const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
@@ -34,7 +34,7 @@ function TopNav({ page }) {
     return () => { removeEventListener('keydown', key); removeEventListener('click', click); };
   }, []);
   const close = () => { setMenu(false); setSub(false); };
-  const cur = k => (page === k ? { 'aria-current': 'page', className: 'pn-link on' } : { className: 'pn-link' });
+  const cur = k => (page === k || (k === 'rent' && page === 'alerts') ? { 'aria-current': 'page', className: 'pn-link on' } : { className: 'pn-link' });
   return (
     <nav className="topnav" aria-label="Main">
       <div className="wrap topnav-in">
@@ -57,7 +57,7 @@ function TopNav({ page }) {
         </ul>
         <div className="topnav-ctas">
           <Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta>
-          {page === 'rent' ? <Cta size="sm" href={appLink('signup')}>Advertise a home</Cta>
+          {page === 'rent' || page === 'alerts' ? <Cta size="sm" href={appLink('signup')}>Advertise a home</Cta>
             : page === 'partners' ? <Cta size="sm" href="#apply">Apply to join</Cta>
             : <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>}
         </div>
@@ -461,14 +461,14 @@ export default function Site() {
     if (page === 'landlords' && id && id !== 'top') requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
     setShown(page);
-    document.title = { rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', landlords: 'RentWatch' }[page];
+    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', landlords: 'RentWatch' }[page];
   }, [hash]);
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
       <TopNav page={page} />
       <main id="content" tabIndex={-1}>
-        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'partners' ? <Partners /> : <Landlords />}
+        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : <Landlords />}
       </main>
       <Footer />
     </>

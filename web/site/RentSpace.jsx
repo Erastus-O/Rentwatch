@@ -10,6 +10,8 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { TextArea as Textarea } from '@nokgridcore/ui/textarea';
 import { Popover } from '@nokgridcore/ui/popover';
 import { Icon } from '@nokgridcore/ui/icon';
+import { Radio } from '@nokgridcore/ui/radio';
+import MapView from './MapView.jsx';
 import { ADVICE, FURNISHING, amenityList } from '../../src/shared/domain.js';
 import {
   RADII, BEDS, PRICES, HOME_TYPES, SORTS, MUST, EMPTY_SEARCH, GEO_ATTRIBUTION,
@@ -83,6 +85,9 @@ export default function RentSpace({ hash }) {
   const [onlySaved, setOnlySaved] = useState(false);
   const [asking, setAsking] = useState(null); // [home, 'enquiry' | 'viewing']
   const [flash, setFlash] = useState('');
+  const [view, setView] = useState(() => store.get('rw_rent_view', 'list'));
+  const [alerting, setAlerting] = useState(false);
+  const pickView = v => { setView(v); store.set('rw_rent_view', v); };
   useEffect(() => setLoc(s.loc), [s.loc]);
   useEffect(() => { if (flash) { const t = setTimeout(() => setFlash(''), 3500); return () => clearTimeout(t); } }, [flash]);
 
@@ -172,6 +177,10 @@ export default function RentSpace({ hash }) {
                 {res.where?.kind === 'text' && !res.where.centre ? `. We couldn't place “${res.where.name}” on the map, so we matched it in the adverts instead.` : ''}
               </p>
             </div>
+            <div className="rs-view" role="group" aria-label="Show results as">
+              <button type="button" aria-pressed={view === 'list'} onClick={() => pickView('list')}><Icon name="LayoutList" size="sm" aria-hidden="true" />List</button>
+              <button type="button" aria-pressed={view === 'map'} onClick={() => pickView('map')}><Icon name="Map" size="sm" aria-hidden="true" />Map</button>
+            </div>
             <div className="rs-sort">
               <Select label="Sort by" size="sm" value={sorts.some(x => x[0] === s.sort) ? s.sort : 'recent'} onValueChange={v => go({ sort: v })}>
                 {sorts.map(([v, l]) => <Option key={v} value={v} label={l} size="sm" />)}
@@ -188,21 +197,25 @@ export default function RentSpace({ hash }) {
             <div className="rs-empty">
               <Icon name="Search" size="lg" aria-hidden="true" />
               <h2>No homes match your search</h2>
-              <p>{res.where && !Number(s.r) ? 'Try widening the radius, or ' : 'Try '}removing a filter. New homes are added by landlords every week: save this search to come back to it.</p>
+              <p>{res.where && !Number(s.r) ? 'Try widening the radius, or ' : 'Try '}removing a filter. New homes are added by landlords every week: we can email you when one matches.</p>
               <div className="rs-empty-btns">
-                {res.where && Number(s.r) < 20 && <Button variant="secondary" size="sm" onClick={() => go({ r: RADII.find(x => x[0] > Number(s.r))[0] })}>Widen the radius</Button>}
+                {res.where && Number(s.r) < 20 && <Button variant="tertiary" size="sm" onClick={() => go({ r: RADII.find(x => x[0] > Number(s.r))[0] })}>Widen the radius</Button>}
+                <Button variant="secondary" size="sm" icon="Bell" iconPosition="left" onClick={() => setAlerting(true)}>Email me new homes</Button>
                 <Button variant="tertiary" size="sm" onClick={clearAll}>Clear search</Button>
               </div>
             </div>
           )}
-          <ol className="rs-list">
-            {list.map(h => <li key={h.id}><HomeCard h={h} saved={saved.includes(h.id)} onSave={() => toggleSaved(h.id)} onAsk={k => setAsking([h, k])} near={res.where?.name} /></li>)}
-          </ol>
+          {view === 'map' && homes ? <MapView homes={list} where={res.where} radius={Number(s.r) || 0} saved={saved} onSave={toggleSaved} onAsk={(h, k) => setAsking([h, k])} /> : (
+            <ol className="rs-list">
+              {list.map(h => <li key={h.id}><HomeCard h={h} saved={saved.includes(h.id)} onSave={() => toggleSaved(h.id)} onAsk={k => setAsking([h, k])} near={res.where?.name} /></li>)}
+            </ol>
+          )}
           <p className="rs-attr">Distances are approximate, measured to the centre of each home's postcode district: the full address is shared by the landlord. {GEO_ATTRIBUTION}</p>
         </div>
 
         <aside className="rs-side" aria-label="Your searches and saved homes">
           <div className="rs-card">
+            <Button variant="primary" size="md" icon="Bell" iconPosition="left" onClick={() => setAlerting(true)} className="rs-full">Email me new homes</Button>
             <Button variant="secondary" size="md" icon="Bookmark" iconPosition="left" onClick={saveSearch} className="rs-full">Save this search</Button>
             <Button variant={onlySaved ? 'primary' : 'tertiary'} size="md" icon="BookmarkCheck" iconPosition="left" onClick={() => setOnlySaved(v => !v)} className="rs-full" aria-pressed={onlySaved}>
               {onlySaved ? 'Show all homes' : `Saved homes (${saved.length})`}
@@ -233,6 +246,7 @@ export default function RentSpace({ hash }) {
         </aside>
       </div>
       {asking && <AskDialog h={asking[0]} kind={asking[1]} onClose={() => setAsking(null)} />}
+      {alerting && <AlertDialog s={s} onClose={() => setAlerting(false)} />}
     </div>
   );
 }
@@ -269,6 +283,99 @@ function HomeCard({ h, saved, onSave, onAsk }) {
         </div>
       </div>
     </article>
+  );
+}
+
+// Shared frame for the page's dialogs: focus goes in, Escape or the scrim closes, focus comes back.
+function Dialog({ title, sub, onClose, children }) {
+  const ref = useRef(null), back = useRef(document.activeElement);
+  useEffect(() => {
+    setTimeout(() => ref.current?.querySelector('input')?.focus(), 20);
+    const key = e => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', key);
+    return () => { removeEventListener('keydown', key); back.current?.focus?.(); };
+  }, []);
+  return (
+    <div className="rs-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="rs-dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-title" ref={ref}>
+        <div className="rs-dlg-head">
+          <div><h2 id="dlg-title">{title}</h2>{sub && <p>{sub}</p>}</div>
+          <Button variant="tertiary" size="sm" icon="X" iconPosition="only" aria-label="Close" onClick={onClose} />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const FREQS = [['instant', 'As soon as they are listed'], ['daily', 'Once a day'], ['weekly', 'Once a week']];
+// An email alert for this search. Confirmed by a link in an email before anything is sent.
+function AlertDialog({ s, onClose }) {
+  const [v, setV] = useState({ email: '', frequency: 'daily', consent: false });
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
+  const send = async e => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      if (window.__RW_HOMES__) throw new Error('This is a preview of the website, so no email is sent. On RentWatch you would get an email to confirm the alert.');
+      const r = await fetch('/api/public/alerts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ ...v, query: encodeSearch(s) }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Something went wrong. Try again.');
+      setDone(true);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <Dialog title="Email me new homes" sub={describeSearch(s)} onClose={onClose}>
+      {done ? (
+        <div className="rs-done" role="status">
+          <Icon name="MailOpen" size="lg" aria-hidden="true" />
+          <p><b>Check your inbox.</b> We've sent a link to {v.email}. Nothing is sent until you confirm the alert, and every email has a link to stop it.</p>
+          <Button variant="secondary" size="md" onClick={onClose}>Done</Button>
+        </div>
+      ) : (
+        <form onSubmit={send} className="rs-form">
+          <p className="rs-muted">We'll email you when a new home matches this search. Homes already listed aren't sent again.</p>
+          <Input label="Email" size="md" type="email" required value={v.email} onChange={e => setV(o => ({ ...o, email: e.target.value }))} autoComplete="email" />
+          <fieldset className="rs-must rs-col">
+            <legend>How often</legend>
+            {FREQS.map(([k, l]) => <Radio key={k} name="freq" label={l} checked={v.frequency === k} onChange={() => setV(o => ({ ...o, frequency: k }))} />)}
+          </fieldset>
+          <Checkbox label="RentWatch can email me about new homes for this search" checked={v.consent} onChange={e => setV(o => ({ ...o, consent: e.target.checked }))} />
+          {err && <p className="rs-err" role="alert">{err}</p>}
+          <div className="rs-dlg-foot">
+            <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="primary" size="md" disabled={busy}>{busy ? 'Sending…' : 'Create alert'}</Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+// The links in alert emails land here (#alerts?confirm=… or #alerts?stop=…).
+export function AlertLanding({ hash }) {
+  const p = new URLSearchParams(hash.split('?')[1] || '');
+  const action = p.has('stop') ? 'stop' : 'confirm', token = p.get(action) || '';
+  const [state, setState] = useState({ busy: true });
+  useEffect(() => {
+    if (window.__RW_HOMES__) return setState({ error: 'This is a preview of the website, so alerts are not stored here.' });
+    fetch(`/api/public/alerts/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ token }) })
+      .then(async r => { const d = await r.json().catch(() => ({})); setState(r.ok ? { ok: d } : { error: d.error || 'This link has expired.' }); })
+      .catch(() => setState({ error: 'Something went wrong. Try the link again.' }));
+  }, [token]);
+  const ok = state.ok;
+  return (
+    <section className="wrap section rs-landing" aria-live="polite">
+      <div className="rs-card">
+        {state.busy ? <p>One moment…</p> : state.error ? (
+          <><h1>That link didn't work</h1><p className="rs-muted">{state.error}</p><a className="rs-link" href="#rent">Search homes to rent</a></>
+        ) : action === 'stop' ? (
+          <><Icon name="BellOff" size="lg" aria-hidden="true" /><h1>Alert stopped</h1><p className="rs-muted">We won't email you about “{ok.label}” again.</p><a className="rs-link" href={'#rent' + (ok.query ? '?' + ok.query : '')}>See that search</a></>
+        ) : (
+          <><Icon name="BellRing" size="lg" aria-hidden="true" /><h1>Alert confirmed</h1><p className="rs-muted">We'll email you about new homes for “{ok.label}” {({ instant: 'as soon as they are listed', daily: 'once a day', weekly: 'once a week' })[ok.frequency]}. Every email has a link to stop it.</p><a className="rs-link" href={'#rent' + (ok.query ? '?' + ok.query : '')}>See the homes now</a></>
+        )}
+      </div>
+    </section>
   );
 }
 

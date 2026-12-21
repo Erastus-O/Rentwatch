@@ -16,6 +16,7 @@ import { makeReceipts } from './receipts.js';
 import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
+import { makeAlerts } from './alerts.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
 import { checkPartner } from '../shared/partners.js';
@@ -45,7 +46,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null } = {}) {
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '' } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -61,7 +62,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const wallet = makeWallet(db, repo, { demo, settings, outbox, stripe });
   const documents = makeDocuments(db, repo, { outbox });
   const insurance = makeInsurance(db, repo, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe };
+  const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -161,6 +163,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
   route('POST', '/api/public/homes/:id/enquiries', ({ params, body }) => market.enquireGuest(params.id, body), { auth: false, bodyLimit: 8 * 1024 });
+  // Email alerts for new homes: create (sends a confirmation email), confirm, and stop.
+  route('POST', '/api/public/alerts', ({ body }) => alerts.create(body), { auth: false, bodyLimit: 4 * 1024 });
+  route('POST', '/api/public/alerts/confirm', ({ body }) => alerts.confirm(body.token), { auth: false, bodyLimit: 1024 });
+  route('POST', '/api/public/alerts/stop', ({ body }) => alerts.stop(body.token), { auth: false, bodyLimit: 1024 });
   // Inventory companies applying to join the clerk panel, from the website. One open application per email; a repeat
   // gets the same answer, so whether an email has applied is not revealed.
   route('POST', '/api/public/partners', ({ body }) => {
@@ -459,7 +465,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('GET', '/api/listings/:id/photos/:pid', ({ user, params }) => market.photoById(user, params.id, params.pid));
   route('POST', '/api/listings/:id/photos/:pid/remove', ({ user, params }) => market.removePhoto(user, params.id, params.pid));
   route('POST', '/api/listings/:id/photos/:pid/move', ({ user, params, body }) => market.movePhoto(user, params.id, params.pid, body));
-  route('POST', '/api/listings/:id/status', ({ user, params, body }) => market.setStatus(user, params.id, body, { blocked: user.role === 'owner' && billing.blocked(user.org_id) }));
+  route('POST', '/api/listings/:id/status', ({ user, params, body }) => {
+    const r = market.setStatus(user, params.id, body, { blocked: user.role === 'owner' && billing.blocked(user.org_id) });
+    if (body.status === 'live') alerts.run({ only: 'instant' }); // people who asked to hear straight away
+    return r;
+  });
   route('POST', '/api/listings/:id/enquiries', ({ user, params, body }) => ({ ok: true, ...market.enquire(user, params.id, body) }));
   route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));
 
