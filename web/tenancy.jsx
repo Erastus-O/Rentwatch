@@ -11,7 +11,6 @@ import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft, KeyVals } from './ui.jsx';
 import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
-import { TenantHome } from './tenant.jsx';
 import { DocumentBlock, DocSlot, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
@@ -26,14 +25,6 @@ export function Tenancy() {
   const t = S.tenancies.find(x => x.id === ui.tid);
   if (!t) { setTimeout(() => go('portfolio')); return null; }
   if (t.status === 'draft') { setTimeout(() => setUI({ view: 'setup' })); return null; }
-  const togglePreview = () => { setUI({ preview: !ui.preview }); scrollTo(0, 0); };
-  if (ui.preview) {
-    const pv = { ...t, contactPaused: !!t.pause, audit: (t.audit || []).filter(a => a.vis === 'shared') };
-    return <>
-      <Banner tone="info">Tenant preview: this is roughly what {t.tenant.name} sees. Internal notes, why contact is paused and legal drafts are hidden. <Btn kind="link" onClick={togglePreview}>Back to landlord view</Btn></Banner>
-      <TenantHome t={pv} preview />
-    </>;
-  }
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
   const prop = (S.properties || []).find(p => p.id === t.propertyId);
   const iv = t.inviteStatus || { state: 'none' };
@@ -49,7 +40,6 @@ export function Tenancy() {
           <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month, due day {t.dueDay} · ref {t.ref} · {t.status} · tenant {invLabel}</p>
         </div>
         <Row className="tight">
-          <Btn icon="Eye" iconPosition="left" onClick={togglePreview}>Tenant preview</Btn>
           <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
           {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="LogOut" iconPosition="left" onClick={() => endTenancyDialog(ctx, t)}>End tenancy</Btn>}
