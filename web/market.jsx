@@ -60,7 +60,7 @@ export function Marketplace() {
   return (
     <>
       <div className="top">
-        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Tenants on RentWatch see your live adverts and can ask a question or request a viewing.</Note></div>
+        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where tenants can ask a question or request a viewing.</Note></div>
         <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create}>New listing</Btn>
       </div>
       <Figs items={[
@@ -152,7 +152,7 @@ function Editor({ l }) {
   const status = to => act(async () => {
     if (dirty && editable) { const e = await save(); if (e) throw new Error(e); }
     await api('POST', `/api/listings/${l.id}/status`, { status: to });
-  }, { live: 'Advert is live. Tenants can now see it.', let: 'Marked as let. Open enquiries were closed and told.', withdrawn: 'Advert withdrawn. Open enquiries were closed and told.', draft: 'Moved back to draft.' }[to]);
+  }, { live: 'Advert is live on the RentWatch website and in the tenant app.', let: 'Marked as let. Open enquiries were closed and told.', withdrawn: 'Advert withdrawn. Open enquiries were closed and told.', draft: 'Moved back to draft.' }[to]);
 
   return (
     <>

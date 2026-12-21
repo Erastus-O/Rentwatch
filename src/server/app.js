@@ -142,6 +142,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     };
   });
   route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
+  // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
+  route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
 
   // Accounts
   route('POST', '/api/auth/signup', async ({ body }) => {

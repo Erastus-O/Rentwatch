@@ -240,3 +240,18 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .hero-photo::before { opacity: .35; z-index: 1; }
 .hero-photo .glow { opacity: .55; bottom: -62%; }
 .hero-photo .hero-in h1, .hero-photo .hero-in > p { text-shadow: 0 2px 24px rgba(20, 0, 15, .35); }
+
+/* homes to rent */
+.homes { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
+.home { border: 1px solid var(--nok-color-border-default); border-radius: 20px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.home img, .home-noimg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #fdf0f5; }
+.home-noimg { display: grid; place-items: center; color: var(--nok-color-text-tertiary); }
+.home-body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.home-body h3 { font-size: 19px; }
+.home-meta, .home-foot { color: var(--nok-color-text-secondary); font-size: 13px; }
+.home-rent b { font-size: 20px; font-weight: 600; }
+.home-rent span { color: var(--nok-color-text-secondary); font-size: 14px; }
+.home-desc { color: var(--nok-color-text-secondary); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home-foot { margin-top: auto; padding-top: 6px; }
+.home .btn, .home a { align-self: flex-start; margin-top: 8px; }
+.homes-note { text-align: center; color: var(--nok-color-text-secondary); margin-top: 28px; }

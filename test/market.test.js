@@ -170,3 +170,18 @@ test('paid inventory bookings: the server sets the price, refunds before the day
   const seen = (await t.get('/api/state')).data.tenancy.inventories.find(i => i.id === r3.data.result.id);
   assert.ok(seen && seen.order === undefined, 'the tenant sees the visit but not what the landlord paid');
 });
+
+test('the public website lists live adverts only, without anything private, and needs no sign-in', async () => {
+  const env = await start();
+  try {
+    const r = await fetch(env.base + '/api/public/homes', { headers: { 'X-RentWatch': '1' } });
+    assert.equal(r.status, 200);
+    const { homes } = await r.json();
+    const all = env.app.deps.db.all('SELECT id, status FROM listings');
+    assert.deepEqual(homes.map(h => h.id).sort(), all.filter(l => l.status === 'live').map(l => l.id).sort(), 'every landlord\'s live adverts, and only those');
+    assert.ok(all.some(l => l.status !== 'live'), 'the demo has adverts that are not live');
+    assert.ok(homes.length > 0 && homes.every(h => h.rent > 0 && h.title));
+    const raw = JSON.stringify(homes);
+    assert.ok(!/tenancyId|enquiries|"email"|"phone"/.test(raw), 'nothing private');
+  } finally { env.close(); }
+});

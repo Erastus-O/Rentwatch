@@ -20,7 +20,7 @@ const HERO_IMG = 'images/hero.jpg';
 
 const PRICE_GBP = '£' + PRICE / 100;
 
-const NAV = [['#features', 'Features'], ['#how', 'How it works'], ['#pricing', 'Pricing'], ['#tenants', 'For tenants']];
+const NAV = [['#features', 'Features'], ['#how', 'How it works'], ['#homes', 'Homes to rent'], ['#pricing', 'Pricing'], ['#tenants', 'For tenants']];
 
 /* ---------- small pieces ---------- */
 /* A link styled with the design system's Button classes, so navigation stays a real <a>. */
@@ -308,6 +308,41 @@ function Features() {
   );
 }
 
+/* ---------- homes to rent ---------- */
+// Live adverts from landlords on RentWatch. The site asks the app's public list; the self-contained preview build
+// carries a snapshot instead (window.__RW_HOMES__). Enquiring needs a free tenant account.
+const gbp = p => '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
+const TYPES = { flat: 'Flat', house: 'House', room: 'Room', studio: 'Studio', maisonette: 'Maisonette', bungalow: 'Bungalow' };
+function Homes() {
+  const [homes, setHomes] = useState(typeof window !== 'undefined' && window.__RW_HOMES__ ? window.__RW_HOMES__ : null);
+  useEffect(() => {
+    if (homes) return;
+    fetch('/api/public/homes', { headers: { 'X-RentWatch': '1' } }).then(r => (r.ok ? r.json() : { homes: [] })).then(d => setHomes(d.homes || [])).catch(() => setHomes([]));
+  }, []);
+  if (!homes || !homes.length) return null;
+  return (
+    <section className="wrap section" id="homes" aria-labelledby="homes-title">
+      <SectionHead id="homes-title" title="Homes to rent" sub="Advertised by landlords on RentWatch. Every advert is checked against the rules for letting in England before it goes live." />
+      <div className="homes">
+        {homes.map(h => (
+          <article key={h.id} className="home">
+            {h.cover ? <img src={h.cover} alt={h.title} loading="lazy" /> : <div className="home-noimg" aria-hidden="true"><Icon name="Home" size="lg" /></div>}
+            <div className="home-body">
+              <p className="home-meta">{[TYPES[h.type] || h.type, h.bedrooms != null ? `${h.bedrooms} bed${h.bedrooms === 1 ? '' : 's'}` : '', h.area].filter(Boolean).join(' · ')}</p>
+              <h3>{h.title}</h3>
+              <p className="home-rent"><b>{gbp(h.rent)}</b> a month{h.deposit ? <span> · deposit {gbp(h.deposit)}</span> : null}</p>
+              {h.description && <p className="home-desc">{h.description}</p>}
+              <p className="home-foot">{h.available ? `Available ${new Date(h.available + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Available now'}{h.epc ? ` · EPC ${h.epc}` : ''}{h.landlord ? ` · ${h.landlord}` : ''}</p>
+              <Cta kind="secondary" size="sm" href={appLink('signup')}>Enquire in RentWatch</Cta>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p className="homes-note">To ask a question or book a viewing, create a free tenant account. Your enquiry goes straight to the landlord.</p>
+    </section>
+  );
+}
+
 /* ---------- pricing ---------- */
 function Pricing() {
   const plans = [
@@ -432,6 +467,7 @@ export default function Site() {
         <Why />
         <Sides />
         <Features />
+        <Homes />
         <Pricing />
         <Principle />
         <Closing />

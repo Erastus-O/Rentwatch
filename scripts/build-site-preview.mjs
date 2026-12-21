@@ -3,6 +3,13 @@
 // (set RW_APP_URL to point them elsewhere). Not part of the production app.
 import * as esbuild from 'esbuild';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createApp } from '../src/server/app.js';
+
+// The preview has no server, so it carries a snapshot of the demo's live adverts for its Homes to rent section.
+const demoApp = createApp({ dispatchDelayMs: 60e3 });
+await demoApp.seed();
+const homes = demoApp.deps.market.publicHomes();
+demoApp.close();
 
 const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
 const r = await esbuild.build({
@@ -26,6 +33,7 @@ const html = `<!DOCTYPE html>
 </head>
 <body id="top">
 <div id="root"></div>
+<script>window.__RW_HOMES__ = ${JSON.stringify(homes).replace(/</g, '\\u003c')};</script>
 <script>${js}</script>
 </body>
 </html>

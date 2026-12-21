@@ -168,6 +168,16 @@ export function makeMarket(db, { outbox } = {}) {
       return l;
     });
   }
+  // The public website's list: live adverts only, with what a visitor needs to decide whether to enquire and the cover
+  // photo. Never the landlord's tenancy link, enquiries, drafts or anything private; enquiring needs a tenant account.
+  function publicHomes() {
+    return db.all(`SELECT * FROM listings WHERE status = 'live' ORDER BY published_at DESC`).map(r => {
+      const l = rowToListing(r, { withOrg: true });
+      const cover = db.get('SELECT data FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at LIMIT 1', r.id)?.data || null;
+      const pick = ['title', 'type', 'area', 'district', 'bedrooms', 'bathrooms', 'rent', 'deposit', 'available', 'furnished', 'bills', 'epc', 'councilTax', 'features', 'landlord', 'published'];
+      return { id: r.id, ...Object.fromEntries(pick.map(k => [k, l[k]])), description: String(l.description || '').slice(0, 280), photos: l.photos.length, cover };
+    });
+  }
   const enquiriesOf = user => db.all('SELECT * FROM enquiries WHERE user_id = ? ORDER BY created_at DESC', user.id).map(rowToEnquiry);
 
   function enquire(user, listingId, body) {
@@ -198,5 +208,5 @@ export function makeMarket(db, { outbox } = {}) {
     return { ok: true };
   }
 
-  return { create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
+  return { publicHomes, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
 }
