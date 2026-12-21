@@ -6,6 +6,7 @@ import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
 import { DocumentBlock, downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
+import { TenantDeposit } from './deposit.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
 const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post']];
@@ -152,6 +153,7 @@ export function TenantHome({ t, preview = false }) {
           <Btn size="md" icon="HelpCircle" iconPosition="left" onClick={help} disabled={preview}>Ask for help</Btn>
         </Row>
       )}
+      <TenantDeposit t={t} preview={preview} />
       {ended && t.ret && <Panel title="Final statement"><Draft label="Final statement" text={finalStatement(t)} toast={toast} /></Panel>}
       <Panel title="Statement">
         <DataTable label="Statement" cols={[{ label: 'Date' }, { label: 'Item', grow: 1.6 }, { label: 'Amount', num: true }, { label: 'Balance', num: true }]}

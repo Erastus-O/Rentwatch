@@ -552,6 +552,24 @@ export function earliestEnd(t, route, noticeDate) {
   if (route === 'landlord') { const a = addMonths(noticeDate, END_RULES.landlordMonths), b = addMonths(t.start, END_RULES.protectedMonths); return a > b ? a : b; }
   return null;
 }
+/* ---------------- deposit return ----------------
+   The deposit sits in a government-approved protection scheme, so it is paid back through the scheme. At the end
+   of the tenancy the landlord proposes how much goes back, with any deductions. Deductions for damage, cleaning or
+   missing items rest on the check-out inventory compared with the check-in one (fair wear and tear can't be
+   charged), so they need a completed check-out report. Unpaid rent can be deducted up to what's owed. The tenant
+   agrees or disputes. Once agreed, it must be repaid within 10 days; a dispute goes to the scheme's free dispute
+   service. Check current GOV.UK guidance: these rules are set by law and can change. */
+export const DEDUCTIONS = { rent: 'Unpaid rent', damage: 'Damage beyond fair wear and tear', cleaning: 'Cleaning', missing: 'Missing items', other: 'Other' };
+export const INVENTORY_DEDUCTIONS = ['damage', 'cleaning', 'missing'];
+export const DEPOSIT_REPAY_DAYS = 10;
+export const DEPOSIT_STATUS = { proposed: ['Waiting for the tenant', 't-info'], agreed: ['Agreed: repay now', 't-warn'], disputed: ['Disputed', 't-red'], repaid: ['Repaid', 't-ok'] };
+export const depositCanStart = t => t.deposit > 0 && (t.status === 'returned' || !!(t.ending && t.ending.status === 'scheduled'));
+export function depositSummary(t) {
+  const r = t.depositReturn;
+  if (!r) return null;
+  const kept = r.items.reduce((a, i) => a + i.amount, 0);
+  return { ...r, kept, toTenant: t.deposit - kept, deadline: r.agreedAt ? addDays(r.agreedAt, DEPOSIT_REPAY_DAYS) : null };
+}
 export const endingNow = t => (t.ending && t.ending.status === 'scheduled' ? t.ending : null);
 export function finalStatement(t) {
   const r = t.ret;
@@ -561,7 +579,7 @@ Possession date: ${fD(r.d)} · keys: ${r.keys} · inventory: ${r.inventory}
 Belongings: ${r.belongings} · meter readings: ${r.meters}
 Rent charged: ${gbp(charges(t).reduce((a, e) => a + e.p, 0))} · received: ${gbp(received(t))}
 Outstanding balance: ${gbp(bal(t))} (remains separately reviewable)
-Deposit: ${gbp(t.deposit)}, handled through the scheme's process: ${r.deposit}
+Deposit: ${gbp(t.deposit)}, returned through the scheme: ${(() => { const d = depositSummary(t); return !d ? (r.deposit || 'return not proposed yet') : d.status === 'repaid' ? `${gbp(d.repaid.toTenant)} repaid ${fD(d.repaid.d)} (ref ${d.repaid.ref})` : `${gbp(d.toTenant)} proposed back, ${DEPOSIT_STATUS[d.status][0].toLowerCase()}`; })()}
 Forwarding preference: ${r.forwarding}
 Future charges stopped. Tenant access limited to this statement. Records retained under the retention schedule.`;
 }

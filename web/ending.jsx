@@ -36,14 +36,13 @@ function completeDialog(ctx, t) {
   const e = t.ending;
   ctx.openDialog({
     title: 'Record the keys back', ok: 'End the tenancy',
-    intro: <Note>This ends the tenancy: rent stops, the final statement is issued and {t.tenant.name} is told. Their access is then limited to the final statement.</Note>,
+    intro: <Note>This ends the tenancy: rent stops, the final statement is issued and {t.tenant.name} is told. Then agree the deposit return, on the Details tab.</Note>,
     fields: [
       { name: 'date', label: 'Date the keys came back', type: 'date', value: e.end <= T0() ? e.end : T0(), required: true },
       { name: 'early', label: `${t.tenant.name} chose to leave before ${fD(e.end)}`, type: 'checkbox', when: v => e.route === 'landlord' && v.date < e.end },
       { name: 'keys', label: 'Keys returned', value: '', required: true, help: 'For example "4 keys, 2 fobs".' },
       { name: 'meters', label: 'Meter readings', value: '' },
       { name: 'inventory', label: 'Check-out inventory', value: currentInventory(t, 'checkout')?.status === 'completed' ? 'completed' : '' },
-      { name: 'deposit', label: 'Deposit', value: '', help: 'For example "returned in full" or "deductions proposed through the scheme".' },
       { name: 'forwarding', label: "Tenant's forwarding address", value: '' },
     ],
     submit: v => ctx.run(() => api('POST', tPath(t, '/ending/complete'), v), 'Tenancy ended. The final statement has been issued.'),
@@ -67,7 +66,7 @@ export function EndingBanner({ ctx, t }) {
   return (
     <Banner tone={due ? 'wait' : 'info'} title={due ? `Tenancy end date reached: ${fD(e.end)}` : `Tenancy ends ${fD(e.end)}`}>
       {how}. No rent falls due on or after the end date. {bal(t) > 0 ? `${gbp(bal(t))} is owed now.` : ''}
-      {!co || co.status === 'cancelled' ? ' The check-out inventory is not booked yet.' : co.status === 'booked' ? ` Check-out inventory booked for ${fD(co.date)}.` : ' Check-out inventory done.'}
+      {!co || co.status === 'cancelled' ? ' The check-out inventory is not booked yet.' : co.status === 'booked' ? ` Check-out inventory booked for ${fD(co.date)}.` : ' Check-out inventory done.'}{t.deposit > 0 ? ' The deposit return rests on it: propose it under Deposit return below.' : ''}
       <Row>
         {(!co || co.status === 'cancelled') && <Btn size="sm" onClick={() => ctx.go('inventories', { invBook: true, invPre: { type: 'checkout', tid: t.id } })}>Book check-out inventory</Btn>}
         <Btn size="sm" kind={due ? 'primary' : 'secondary'} onClick={() => completeDialog(ctx, t)}>Record keys back</Btn>

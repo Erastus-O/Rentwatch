@@ -16,6 +16,7 @@ import { DocumentBlock, DocSlot, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 import { endTenancyDialog, EndingBanner } from './ending.jsx';
+import { DepositPanel } from './deposit.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
@@ -85,6 +86,7 @@ function TenancyDetails({ t }) {
   const bad = evBad(t);
   return (
     <>
+      <DepositPanel t={t} />
       <div className="grid2 details-grid">
         <Panel title="Home">
           <KeyVals label="Home" items={[

@@ -7,7 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, triggerMessage,
+  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, DEDUCTIONS, INVENTORY_DEDUCTIONS, DEPOSIT_REPAY_DAYS, depositCanStart, depositSummary, triggerMessage,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -598,6 +598,72 @@ export function completeEnding(t, body, ctx) {
   ctx.outbox.cancelQueued(t, 'Tenancy ended');
   ctx.audit(`Tenancy ended. Keys back ${fD(d)}. Future charges stopped. Final statement issued.`, 'shared');
   tellTenantEnd(t, ctx, 'Your tenancy has ended', `Your landlord has recorded the keys back on ${fD(d)}. Your final statement is in RentWatch. ${bal(t) > 0 ? `${gbp(bal(t))} is still owed.` : bal(t) < 0 ? `You are ${gbp(-bal(t))} in credit, which your landlord will return.` : 'Nothing is owed.'} Your deposit is returned through your deposit protection scheme.`);
+}
+
+/* ---------------- deposit return ---------------- */
+function tellTenantDeposit(t, ctx, title, body) {
+  (t.notices = t.notices || []).push({ id: uid(), kind: 'deposit', title, body, t: now(), read: false });
+  if (t.tenant.email && !contactRestricted(t)) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: 'email', recipient: t.tenant.email, subject: title, body, dedupe: `dep:${t.id}:${now()}:${title}` });
+}
+const depLines = (t, r) => r.items.length ? r.items.map(i => `${DEDUCTIONS[i.kind]}: ${gbp(i.amount)} (${i.text})`).join('; ') : 'no deductions';
+// The landlord proposes the return. Deductions for damage, cleaning or missing items need the completed check-out
+// inventory (and the check-in one to compare); unpaid rent can be kept up to what's owed.
+export function proposeDepositReturn(t, body, ctx) {
+  if (!depositCanStart(t)) throw bad(t.deposit > 0 ? 'Record the end date of the tenancy first.' : 'There is no deposit on this tenancy.');
+  const cur = t.depositReturn;
+  if (cur && ['agreed', 'repaid'].includes(cur.status)) throw conflict(cur.status === 'repaid' ? 'The deposit has already been repaid.' : 'The tenant has agreed this return. Repay it, or ask them first if something has changed.');
+  const raw = Array.isArray(body.items) ? body.items : [];
+  if (raw.length > 12) throw bad('Up to 12 deductions.');
+  const items = raw.map(x => ({ kind: oneOf(x.kind, Object.keys(DEDUCTIONS), 'Choose the type of each deduction.'), text: need(x.text, 'Say what each deduction is for.', 300), amount: money(x.amount, 'Enter an amount for each deduction.') }));
+  const co = currentInventory(t, 'checkout'), ci = currentInventory(t, 'checkin');
+  if (items.some(i => INVENTORY_DEDUCTIONS.includes(i.kind)) && (!co || co.status !== 'completed' || !ci || ci.status !== 'completed'))
+    throw conflict('Deductions for damage, cleaning or missing items must rest on the check-out inventory compared with the check-in one. Complete the check-out inventory first.');
+  const rent = items.filter(i => i.kind === 'rent').reduce((a, i) => a + i.amount, 0);
+  if (rent > Math.max(0, bal(t))) throw bad(`Only ${gbp(Math.max(0, bal(t)))} of rent is owed, so no more than that can be kept for unpaid rent.`);
+  const kept = items.reduce((a, i) => a + i.amount, 0);
+  if (kept > t.deposit) throw bad(`The deductions come to ${gbp(kept)}, more than the ${gbp(t.deposit)} deposit.`);
+  const v = (cur?.v || 0) + 1;
+  t.depositReturn = { v, items, status: 'proposed', proposedAt: T0(), by: ctx.actor, checkout: co?.status === 'completed' ? { ref: co.reportRef || '', completed: co.completed, differences: co.differences || '' } : null, history: [...(cur?.history || []), ...(cur ? [{ v: cur.v, items: cur.items, status: cur.status, reason: cur.disputeReason || '' }] : [])] };
+  const toTenant = t.deposit - kept;
+  ctx.audit(`Deposit return proposed (version ${v}): ${gbp(toTenant)} back to the tenant, ${gbp(kept)} kept: ${depLines(t, t.depositReturn)}.`, 'shared');
+  tellTenantDeposit(t, ctx, `Your deposit: ${gbp(toTenant)} back to you`, `Your landlord proposes returning ${gbp(toTenant)} of your ${gbp(t.deposit)} deposit${kept ? `, keeping ${gbp(kept)}: ${depLines(t, t.depositReturn)}` : ' in full'}.${co?.status === 'completed' ? ' The deductions are based on the check-out inventory, which you can see in RentWatch.' : ''} Please agree or dispute it in RentWatch. If you dispute it, your deposit protection scheme's free dispute service can decide.`);
+  return { toTenant, kept };
+}
+export function tenantRespondDeposit(t, body, ctx) {
+  const r = t.depositReturn;
+  if (!r || r.status !== 'proposed' || r.v !== Number(body.version)) throw conflict('This proposal has changed. Please look at the current one.');
+  const s = depositSummary(t);
+  if (body.answer === 'agree') {
+    Object.assign(r, { status: 'agreed', agreedAt: T0() });
+    ctx.audit(`${t.tenant.name} agreed the deposit return: ${gbp(s.toTenant)} back.`, 'shared');
+    notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${t.tenant.name} agreed the deposit return`, body: `Repay ${gbp(s.toTenant)} through the deposit scheme by ${fD(addDays(T0(), DEPOSIT_REPAY_DAYS))} (within ${DEPOSIT_REPAY_DAYS} days), then record it in RentWatch.`, dedupe: `depok:${t.id}:${r.v}` });
+    return { status: 'agreed' };
+  }
+  if (body.answer !== 'dispute') throw bad('Agree or dispute the proposal.');
+  Object.assign(r, { status: 'disputed', disputedAt: T0(), disputeReason: need(body.reason, 'Say what you disagree with.', 1000) });
+  ctx.audit(`${t.tenant.name} disputed the deposit return: “${r.disputeReason}”`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: `${t.tenant.name} disputed the deposit return`, body: `They wrote: “${r.disputeReason}” You can propose a revised return, or the deposit scheme's free dispute service can decide. Repay any amount that isn't in dispute.`, dedupe: `depno:${t.id}:${r.v}` });
+  return { status: 'disputed' };
+}
+// The repayment is made through the scheme. Any amount kept for unpaid rent goes onto the rent account.
+export function recordDepositRepaid(t, body, ctx) {
+  const r = t.depositReturn;
+  if (!r || !['agreed', 'disputed'].includes(r.status)) throw bad('Agree the return with the tenant first, or record the scheme\'s decision.');
+  const s = depositSummary(t);
+  const viaScheme = r.status === 'disputed';
+  const toTenant = viaScheme ? money(body.toTenant, 'Enter what the scheme decided goes back to the tenant.', { min: 0 }) : s.toTenant;
+  if (toTenant > t.deposit) throw bad('That is more than the deposit.');
+  const rentKept = viaScheme ? Math.min(money(body.rentKept, 'Enter how much of what you keep is for unpaid rent.', { min: 0, optional: true }) || 0, t.deposit - toTenant, Math.max(0, bal(t))) : r.items.filter(i => i.kind === 'rent').reduce((a, i) => a + i.amount, 0);
+  const d = date(body.date, 'Enter the date it was repaid.');
+  if (d > T0()) throw bad('The date cannot be in the future.');
+  r.repaid = { d, ref: need(body.ref, 'Enter the scheme\'s reference for the repayment.', 80), toTenant, kept: t.deposit - toTenant, rentKept, decidedBy: viaScheme ? 'scheme' : 'agreement' };
+  r.status = 'repaid';
+  if (rentKept > 0) {
+    const e = ctx.repo.addEntry(t, { type: 'receipt', p: -rentKept, d, ref: r.repaid.ref, src: 'Deposit kept for unpaid rent', sourceEvent: 'deposit:' + t.id + ':' + r.v }, ctx.actor);
+    if (e) { t.rev++; ctx.receipts?.issue(t, { amount: rentKept, method: 'From your deposit', paidOn: d, entryId: e.id, toward: 'unpaid rent' }, { outbox: ctx.outbox, notice: n => noticeTenant(t, ctx, n.kind, n, n.key, { force: true }) }); }
+  }
+  ctx.audit(`Deposit repaid through the scheme on ${fD(d)} (ref ${r.repaid.ref}): ${gbp(toTenant)} to the tenant, ${gbp(t.deposit - toTenant)} kept${rentKept ? `, of which ${gbp(rentKept)} for unpaid rent` : ''}.${viaScheme ? ' Decided by the scheme.' : ''}`, 'shared');
+  tellTenantDeposit(t, ctx, `Your deposit has been repaid: ${gbp(toTenant)}`, `${gbp(toTenant)} of your deposit was repaid through your deposit protection scheme on ${fD(d)} (reference ${r.repaid.ref}).${rentKept ? ` ${gbp(rentKept)} was put towards unpaid rent, and your statement shows it.` : ''}`);
 }
 
 /* ---------------- tenant actions ---------------- */
