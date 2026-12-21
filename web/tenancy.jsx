@@ -57,7 +57,6 @@ export function Tenancy() {
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
         [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],
-        [journey(t).stage ? JOURNEY[journey(t).index][1] : 'Up to date', 'Recovery'],
         [legalStage(t), 'Possession'],
       ]} />
       <div className="tabs">
