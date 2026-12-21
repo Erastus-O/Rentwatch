@@ -5,7 +5,7 @@ import { gbp, fD, fT, T0, TRIGGER_MESSAGES, triggerMessage, contactRestricted, P
 import { Chip } from '@nokgridcore/ui/chip';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Gate } from './ui.jsx';
+import { Btn, Row, Note, Gate, Panel } from './ui.jsx';
 
 export const pauseDialog = (ctx, t) => ctx.openDialog({
   title: t.pause ? 'Update paused contact' : 'Pause contact with the tenant', ok: t.pause ? 'Save' : 'Pause contact',
@@ -39,9 +39,8 @@ export function TriggerMessage({ t }) {
   const history = (t.rec.triggers || []).slice().reverse().slice(0, 5);
   const send = () => act(() => api('POST', tPath(t, '/messages/trigger'), { kind }), `${label} sent to ${t.tenant.email}`);
   return (
-    <section className="panel journey trigger" aria-labelledby="trigger-h">
-      <h2 id="trigger-h">Trigger message</h2>
-      <p className="intro">Choose a message, check the default text, then send it to {t.tenant.name}'s email. It also appears in their RentWatch notifications.</p>
+    <Panel collapsible title="Trigger message" intro={`Choose a message, check the default text, then send it to ${t.tenant.name}'s email. It also appears in their RentWatch notifications.`}>
+      <div className="trigger">
       {t.pause && <Gate tone="block" title={`Contact paused: ${pauseLabel(t.pause.reason)}`}>Nothing goes to the tenant and no possession step can be taken.{t.pause.note ? ` ${t.pause.note}` : ''}<Row><Btn size="md" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Row></Gate>}
       <div className="chips" role="radiogroup" aria-label="Type of message">
         {avail.map(([k, l, x]) => <Chip key={k} label={l} appearance={k === kind ? 'selected' : 'outline'} role="radio" aria-checked={k === kind} onClick={() => setUI({ tmsg: k })} />)}
@@ -56,6 +55,7 @@ export function TriggerMessage({ t }) {
       </Row>
       {history.length > 0 && <><h3>Sent from here</h3>
         <ul className="msg-sent">{history.map((x, i) => <li key={i}><time>{fT(x.t)}</time> <b>{x.title}</b> <span className="note-i">to {x.to} by {x.by}</span></li>)}</ul></>}
-    </section>
+      </div>
+    </Panel>
   );
 }
