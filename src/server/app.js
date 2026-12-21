@@ -86,7 +86,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     uc: { has: ucAccess(t) !== 'none', shared: ucAccess(t) === 'shared', requests: ucAccess(t) === 'shared' ? (t.uc.requests || []).map(r => ({ id: r.id, type: r.type, submitted: r.submitted, ref: r.ref, decision: r.decision, decided: r.decided, expected: r.expected, further: r.further })) : [] },
     contactPaused: !!t.pause, pause: null, pauses: [], queries: [], rec: { state: t.rec.state, msgs: [] },
-    ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
+    ret: t.ret, ending: t.ending ? { route: t.ending.route, notice: t.ending.notice, end: t.ending.end, status: t.ending.status, ground: t.ending.ground } : null, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
     notices: (t.notices || []).slice(-30), receipts: receipts.forTenancy(t.id),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
@@ -311,6 +311,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/plans/:v/withdraw', ({ user, params, body }) => tcmd(C.withdrawPlan, ['owner', 'tenant'])({ user, params, body: { ...body, version: params.v } }));
   route('POST', '/api/tenancies/:id/plans/review', tcmd(C.reviewPlan));
   route('PUT', '/api/tenancies/:id/tenant/uc', tcmd(C.tenantSetUC, ['tenant']));
+  route('POST', '/api/tenancies/:id/ending', tcmd(C.endTenancy));
+  route('POST', '/api/tenancies/:id/ending/cancel', tcmd(C.cancelEnding));
+  route('POST', '/api/tenancies/:id/ending/complete', tcmd(C.completeEnding));
+  route('POST', '/api/tenancies/:id/tenant/notice', tcmd(C.tenantGiveNotice, ['tenant']));
   route('POST', '/api/tenancies/:id/uc/demo-dwp-payment', ({ user, params, body }) => ({ ok: true, ...payments.demoDwp(user, params.id, body.kind) }));
   route('POST', '/api/tenancies/:id/messages/trigger', tcmd(C.sendTriggerMessage));
   route('POST', '/api/tenancies/:id/uc/requests', tcmd(C.addUCRequest));

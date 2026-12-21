@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { useEffect } from 'react';
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
@@ -96,6 +96,14 @@ export function TenantHome({ t, preview = false }) {
     ],
     submit: v => run(() => api('PUT', tPath(t, '/tenant/uc'), { has: v.has === '1', shared: v.has === '1' && !!v.shared }), 'Saved'),
   });
+  // The tenant can end their tenancy by giving at least two months' notice.
+  const ending = t.ending && t.ending.status === 'scheduled' ? t.ending : null;
+  const giveNotice = () => openDialog({
+    title: 'Give notice to end your tenancy', ok: 'Give notice',
+    intro: <Note>You need to give at least {END_RULES.tenantMonths} months' notice. Rent is due until your tenancy ends. Your landlord is told straight away and will arrange the check-out inventory.</Note>,
+    fields: [{ name: 'end', label: 'The date you want your tenancy to end', type: 'date', required: true, value: addMonths(T0(), END_RULES.tenantMonths), attrs: { min: addMonths(T0(), END_RULES.tenantMonths) } }],
+    submit: v => run(() => api('POST', tPath(t, '/tenant/notice'), v), 'Notice given. Your landlord has been told.'),
+  });
   const contact = () => openDialog({
     title: 'Contact preferences',
     fields: [
@@ -180,6 +188,10 @@ export function TenantHome({ t, preview = false }) {
         {uc.shared && (uc.requests || []).length > 0 && <DataTable label="Universal Credit requests" cols={[{ label: 'Submitted', grow: 0.9 }, { label: 'Request', grow: 1.6 }, { label: 'DWP reference', grow: 1 }, { label: 'Decision', grow: 1.4 }]}
           rows={uc.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : -1)).map(r => ({ key: r.id, cells: [fD(r.submitted), UC_TYPE_LABEL[r.type], r.ref || '—', <span className="an-stack"><span>{UC_DECISION_LABEL[r.decision]}{r.decision === 'approved' && r.expected ? `: ${gbp(r.expected)} a month` : ''}</span>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>] }))} />}
         <Row><Btn onClick={ucSetup} disabled={preview}>{!uc.has ? 'I get Universal Credit' : uc.shared ? 'Change or take away access' : 'Give my landlord access'}</Btn></Row>
+      </Panel>}
+      {!ended && <Panel title="Your tenancy">
+        {ending ? <Gate tone="info" title={`Your tenancy ends on ${fD(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fD(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter 0808 800 4444."} Rent is due until then.</Gate>
+          : <><p>You can end your tenancy by giving your landlord at least {END_RULES.tenantMonths} months' notice.</p><Row><Btn onClick={giveNotice} disabled={preview}>Give notice</Btn></Row></>}
       </Panel>}
       {!ended && <Panel title="How we contact you">
         <p>Channel: <b>{t.tenant.channel}</b> · format: <b>{t.tenant.format}</b></p>

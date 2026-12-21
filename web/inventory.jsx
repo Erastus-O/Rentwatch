@@ -139,10 +139,10 @@ function FilterPanel({ f, set, props, onClose }) {
 
 /* ---------- booking: its own step-by-step flow ---------- */
 const STEPS = ['Type', 'Details', 'Payment', 'Booked'];
-function BookFlow({ homes, done }) {
+function BookFlow({ homes, done, pre }) {
   const ctx = useApp();
   const { toast, refresh } = ctx;
-  const [b, setB] = useState({ step: 0, type: '', tid: '', date: '', time: '10:00', who: 'panel', invite: true, notes: '', clerkName: '', clerkCompany: '', method: 'card', outcome: 'succeeded' });
+  const [b, setB] = useState({ step: pre?.type && pre?.tid ? 1 : 0, type: pre?.type || '', tid: pre?.tid || '', date: '', time: '10:00', who: 'panel', invite: true, notes: '', clerkName: '', clerkCompany: '', method: 'card', outcome: 'succeeded' });
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [result, setResult] = useState(null);
   const up = p => { setErr(''); setB(o => ({ ...o, ...p })); };
   const t = homes.find(x => x.id === b.tid);
@@ -278,7 +278,7 @@ export function Inventories() {
   const ctx = useApp();
   const { S, go, ui, setUI } = ctx;
   const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
-  if (ui.invBook) return <BookFlow homes={homes} done={() => { setUI({ invBook: false }); scrollTo(0, 0); }} />;
+  if (ui.invBook) return <BookFlow homes={homes} pre={ui.invPre} done={() => { setUI({ invBook: false, invPre: null }); scrollTo(0, 0); }} />;
   const open = ui.invOpen && homes.flatMap(t => (t.inventories || []).map(i => ({ t, i }))).find(x => x.i.id === ui.invOpen);
   if (open) return <InventoryDetail ctx={ctx} t={open.t} i={open.i} back={() => { setUI({ invOpen: null }); scrollTo(0, 0); }} />;
   return <InventoryList ctx={ctx} homes={homes} />;

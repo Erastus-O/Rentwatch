@@ -7,7 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, triggerMessage,
+  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, triggerMessage,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -540,6 +540,64 @@ export function legalEvent(t, body, ctx) {
     }
     default: throw bad('Unknown event.');
   }
+}
+
+/* ---------------- ending a tenancy ---------------- */
+// Records how and when a tenancy will end; stops rent from the end date; tells the tenant at each step.
+function tellTenantEnd(t, ctx, title, body) {
+  (t.notices = t.notices || []).push({ id: uid(), kind: 'ending', title, body, t: now(), read: false });
+  if (t.tenant.email && !contactRestricted(t)) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: 'email', recipient: t.tenant.email, subject: title, body, dedupe: `end:${t.id}:${now()}:${title}` });
+}
+function scheduleEnding(t, body, ctx, by) {
+  requireActive(t);
+  if (endingNow(t)) throw conflict(`The tenancy is already due to end on ${fD(t.ending.end)}. Cancel that first to change it.`);
+  const route = by === 'tenant' ? 'tenant' : oneOf(body.route, Object.keys(END_ROUTES), 'Choose how the tenancy is ending.');
+  const notice = route === 'agreed' ? null : date(body.notice, route === 'tenant' ? 'Enter the date the notice was given.' : 'Enter the date the Form 3A notice was served.');
+  if (notice && notice > T0()) throw bad('The notice date cannot be in the future.');
+  const end = date(body.end, 'Enter the end date.');
+  if (end <= T0() && route !== 'agreed') throw bad('The end date must be in the future.');
+  const min = earliestEnd(t, route, notice);
+  if (min && end < min) throw bad(route === 'tenant'
+    ? `A tenant must give at least ${END_RULES.tenantMonths} months' notice, so the earliest end date is ${fD(min)}.`
+    : `With this ground the earliest date is ${fD(min)}: at least ${END_RULES.landlordMonths} months after the Form 3A notice, and not in the first ${END_RULES.protectedMonths} months of the tenancy.`);
+  const e = { route, notice, end, by: ctx.actor, t: now(), status: 'scheduled' };
+  if (route === 'landlord') Object.assign(e, { ground: oneOf(body.ground, Object.keys(END_GROUNDS), 'Choose the ground.'), method: need(body.method, 'Say how the notice was served.', 120), ev: need(body.evidence, 'Add the proof of service.', 200) });
+  if (route === 'agreed') e.ev = need(body.evidence, 'Add the written agreement (for example a signed surrender).', 200);
+  if (route === 'tenant') e.ev = str(body.evidence, 200);
+  t.ending = e;
+  const how = route === 'tenant' ? `${t.tenant.name} gave notice on ${fD(notice)}` : route === 'agreed' ? 'Agreed with the tenant' : `${END_GROUNDS[e.ground]}; Form 3A served ${fD(notice)}`;
+  ctx.audit(`Tenancy due to end on ${fD(end)}. ${how}. No rent falls due on or after that date.`, 'shared');
+  tellTenantEnd(t, ctx, `Your tenancy ends on ${fD(end)}`, route === 'tenant'
+    ? `Your landlord has recorded your notice. Your tenancy ends on ${fD(end)}. Rent is due until then. Your landlord will arrange the check-out inventory, and you'll get a final statement once the keys are back.`
+    : route === 'agreed'
+      ? `You and your landlord agreed that your tenancy ends on ${fD(end)}. Rent is due until then. Your landlord will arrange the check-out inventory, and you'll get a final statement once the keys are back.`
+      : `Your landlord has served a notice that they need your home back (${END_GROUNDS[e.ground].toLowerCase()}), and has asked for it back on ${fD(end)}. You don't have to leave before then, and only a court can make you leave. Get free, independent advice: Shelter 0808 800 4444, Citizens Advice 0800 144 8848.`);
+  return { end };
+}
+export const endTenancy = (t, body, ctx) => scheduleEnding(t, body, ctx, 'owner');
+export const tenantGiveNotice = (t, body, ctx) => scheduleEnding(t, { ...body, notice: body.notice || T0() }, ctx, 'tenant');
+export function cancelEnding(t, body, ctx) {
+  const e = endingNow(t);
+  if (!e) throw bad('The tenancy is not due to end.');
+  const why = need(body.reason, 'Say why the ending is cancelled (for example, the tenant withdrew their notice and you agreed).', 300);
+  Object.assign(e, { status: 'cancelled', cancelled: now(), cancelReason: why });
+  ctx.audit(`Ending on ${fD(e.end)} cancelled: ${why}`, 'shared');
+  tellTenantEnd(t, ctx, 'Your tenancy is no longer ending', `Your landlord has cancelled the end date of ${fD(e.end)}: ${why} Your tenancy carries on as before.`);
+}
+// The keys are back: the tenancy is returned, rent stops, the final statement is issued and the tenant is told.
+export function completeEnding(t, body, ctx) {
+  requireActive(t);
+  const e = endingNow(t);
+  if (!e) throw bad('Record how the tenancy is ending first.');
+  const d = date(body.date, 'Enter the date the keys came back.');
+  if (d > T0()) throw bad('The date cannot be in the future.');
+  if (e.route === 'landlord' && d < e.end && !(body.early === true || body.early === '1')) throw bad(`The tenant doesn't have to leave before ${fD(e.end)}. Tick that they chose to leave early to record it.`);
+  t.ret = { d, keys: need(body.keys, 'Record the keys returned.', 200), inventory: str(body.inventory, 200) || 'see check-out report', belongings: str(body.belongings, 200) || 'none left', meters: str(body.meters, 200) || 'not recorded', deposit: str(body.deposit, 200), forwarding: str(body.forwarding, 200) };
+  Object.assign(e, { status: 'completed', completed: now() });
+  t.status = 'returned';
+  ctx.outbox.cancelQueued(t, 'Tenancy ended');
+  ctx.audit(`Tenancy ended. Keys back ${fD(d)}. Future charges stopped. Final statement issued.`, 'shared');
+  tellTenantEnd(t, ctx, 'Your tenancy has ended', `Your landlord has recorded the keys back on ${fD(d)}. Your final statement is in RentWatch. ${bal(t) > 0 ? `${gbp(bal(t))} is still owed.` : bal(t) < 0 ? `You are ${gbp(-bal(t))} in credit, which your landlord will return.` : 'Nothing is owed.'} Your deposit is returned through your deposit protection scheme.`);
 }
 
 /* ---------------- tenant actions ---------------- */

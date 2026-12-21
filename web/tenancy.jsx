@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   curPlan, schedule, planProgress, planTable, PLAN_ROW, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, ucAccess, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, ucAccess, endingNow, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -15,6 +15,7 @@ import { TenantHome } from './tenant.jsx';
 import { DocumentBlock, DocSlot, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
+import { endTenancyDialog, EndingBanner } from './ending.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
 
@@ -50,9 +51,11 @@ export function Tenancy() {
           <Btn icon="Eye" iconPosition="left" onClick={togglePreview}>Tenant preview</Btn>
           <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
+          {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="LogOut" iconPosition="left" onClick={() => endTenancyDialog(ctx, t)}>End tenancy</Btn>}
         </Row>
       </div>
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
+      <EndingBanner ctx={ctx} t={t} />
       <InsuranceBanner t={t} />
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
@@ -264,7 +267,7 @@ function Account({ t }) {
       <DataTable label="Rent account"
         cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }]}
         rows={[
-          ...(live ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', 'Not yet due', ''] }] : []),
+          ...(live && !(endingNow(t) && nextDue(t) >= t.ending.end) ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', 'Not yet due', ''] }] : []),
           ...rows.map(e => ({
             key: e.id, cls: e.reversed ? 'rev' : '',
             cells: [

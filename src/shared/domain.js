@@ -123,6 +123,7 @@ export function duePeriods(t, upto = T0()) {
   for (let n = 0; n < 600; n++) {
     const d = dueDate(t, y, m);
     if (d > upto) break;
+    if (t.ending && t.ending.status === 'scheduled' && d >= t.ending.end) break; // no rent falls due on or after the end date
     if (d >= t.firstDue) out.push({ period: `${y}-${pad(m + 1)}`, d });
     m++; if (m > 11) { m = 0; y++; }
   }
@@ -534,6 +535,24 @@ Officer: ${E.officer || '-'} · appointment ${fD(E.appt)}
 Return date: ${fD(E.confirmed?.d)} · officer evidence ${E.confirmed?.ev || '-'}
 Closing statement: balance ${gbp(bal(t))}`;
 }
+/* ---------------- ending a tenancy ----------------
+   Three ordinary routes (possession for arrears runs on the Possession tab):
+   - tenant: the tenant gives notice; under the Renters' Rights Act at least two months.
+   - agreed: landlord and tenant agree a date in writing (a surrender); any date, with the agreement as evidence.
+   - landlord: the landlord needs the home back on a ground the law allows (selling, or moving in themselves or a
+     family member). That needs a Section 8 notice on Form 3A with at least four months' notice, and possession
+     can't be taken in the first 12 months of the tenancy. If the tenant doesn't leave, only a court can end it.
+   Check current GOV.UK guidance: these periods are set by law and can change. */
+export const END_ROUTES = { tenant: 'The tenant gave notice', agreed: 'Agreed with the tenant', landlord: 'You need the home back' };
+export const END_GROUNDS = { sale: 'Selling the home (ground 1A)', moving: 'Moving in yourself or a family member (ground 1)' };
+export const END_RULES = { tenantMonths: 2, landlordMonths: 4, protectedMonths: 12 };
+// The earliest end date allowed for a route, from the date notice was given or served.
+export function earliestEnd(t, route, noticeDate) {
+  if (route === 'tenant') return addMonths(noticeDate, END_RULES.tenantMonths);
+  if (route === 'landlord') { const a = addMonths(noticeDate, END_RULES.landlordMonths), b = addMonths(t.start, END_RULES.protectedMonths); return a > b ? a : b; }
+  return null;
+}
+export const endingNow = t => (t.ending && t.ending.status === 'scheduled' ? t.ending : null);
 export function finalStatement(t) {
   const r = t.ret;
   return `FINAL STATEMENT
