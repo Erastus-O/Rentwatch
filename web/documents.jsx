@@ -170,3 +170,31 @@ export function DocumentsTable({ t, canEdit = false }) {
       })} />
   );
 }
+
+// One document slot, shown inside the item it belongs to (an evidence item or an inventory report): the current
+// file with View and Replace, or Upload; whether the tenant has been told; and how many earlier versions there are.
+export function DocSlot({ t, kind, canEdit = false }) {
+  const ctx = useApp();
+  const docs = (t.documents || []).filter(d => d.kind === kind);
+  const cur = docs.find(d => d.status === 'current'), old = docs.filter(d => d.status === 'superseded').length;
+  if (!cur) return (
+    <div className="docslot docslot-empty">
+      <span className="doc-ic" aria-hidden="true"><Icon name="FileText" size="md" /></span>
+      <span className="doc-meta"><b>No document yet</b><small>PDF, JPEG, PNG or WebP, up to 5 MB.{!PRIVATE.includes(kind) ? ' The tenant is told when you add it.' : ''}</small></span>
+      {canEdit && <UploadButton t={t} kind={kind} label="Upload" />}
+    </div>
+  );
+  return (
+    <div className="docslot">
+      <span className="doc-ic" aria-hidden="true"><Icon name={cur.mime === 'application/pdf' ? 'FileText' : 'Image'} size="md" /></span>
+      <span className="doc-meta"><b>{cur.name}</b>
+        <small>{typeLabel(cur.mime)} · {kb(cur.size)} · added {fT(cur.t)}{cur.by ? ` by ${cur.by}` : ''}{old ? ` · ${old} earlier version${old > 1 ? 's' : ''}` : ''}</small>
+        <small>{PRIVATE.includes(kind) ? 'Only you can see it.' : cur.notified ? `Tenant told ${fT(cur.notified)}.` : 'The tenant can open it.'}</small>
+      </span>
+      <Row className="tight">
+        <Btn kind="secondary" size="sm" onClick={() => viewDocument(ctx, t, cur).catch(e => ctx.toast(e.message))} aria-label={`View ${DOC_KINDS[kind].toLowerCase()}`}>View</Btn>
+        {canEdit && <UploadButton t={t} kind={kind} label="Replace" />}
+      </Row>
+    </div>
+  );
+}

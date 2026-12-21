@@ -555,3 +555,10 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .tbl [role=row]:not(.tbl-hrow) { align-items: baseline !important; }
 .tbl [role=cell] { align-items: baseline !important; }
 .tbl [role=cell] .row { margin-top: 0; align-items: baseline; }
+/* A document inside the item it belongs to */
+.docslot { display: flex; align-items: center; gap: var(--nok-space-3); flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--nok-color-border-default); border-radius: 14px; background: #fff; margin: var(--nok-space-2) 0; }
+.docslot .doc-meta { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+.docslot .doc-meta small { color: var(--nok-color-text-secondary); }
+.docslot .row { margin: 0; }
+.docslot-empty { border-style: dashed; background: transparent; }
+.doc-h4 { margin: var(--nok-space-4) 0 0; font-size: 14px; color: var(--nok-color-text-secondary); font-weight: 500; }

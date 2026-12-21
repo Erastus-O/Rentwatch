@@ -12,7 +12,7 @@ import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details
 import { inviteDialog, evidenceDialog } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { TenantHome } from './tenant.jsx';
-import { DocumentBlock, DocumentsTable, downloadReceipt } from './documents.jsx';
+import { DocumentBlock, DocSlot, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 
@@ -455,19 +455,23 @@ function EvidenceTab({ t }) {
   const editable = ['draft', 'active'].includes(t.status);
   return (
     <>
-    <Panel title="Documents" intro="Every document on this tenancy. The tenant can open all of them except your insurance papers, and is told each time one is added or replaced: in RentWatch, and by email unless contact is paused. Replacing a document keeps the earlier version for you.">
-      <DocumentsTable t={t} canEdit={editable} />
+    <Panel title="Inventory reports" intro="The tenant can open the current report, and is told each time one is added or replaced. Replacing a report keeps the earlier version for you.">
+      <h3 className="doc-h">Check-in report</h3>
+      <DocSlot t={t} kind="checkin" canEdit={editable} />
+      <h3 className="doc-h">Check-out report</h3>
+      <DocSlot t={t} kind="checkout" canEdit={editable} />
     </Panel>
-    <Panel title="Evidence" intro="The details of each item. Changing the reference or dates tells the tenant too. Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
+    <Panel title="Evidence" intro="Each item with its document. The tenant can open every document and is told each time one is added or replaced, or its reference or dates change: in RentWatch, and by email unless contact is paused. Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
       {EVID.map(([k, l, kind, why]) => {
         const e = t.evidence[k] || {}, st = evStatus(t, k);
         return (
-          <Details key={k} summary={<><b>{l}</b> <Tag c={evTag[st][1]}>{evTag[st][0]}</Tag> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag></>}>
+          <Details key={k} summary={<><b>{l}</b> <Tag c={evTag[st][1]}>{evTag[st][0]}</Tag> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag>{(t.documents || []).some(d => d.kind === k && d.status === 'current') && <> <Tag c="t-info">Document</Tag></>}</>}>
             <Note>{why}</Note>
             <p>{e.applies === false ? 'Not applicable: ' + e.basis : <>Reference: <b>{e.ref || 'none'}</b> · given {fD(e.delivered)} · review {fD(e.review)} · checked by {e.verifier || 'nobody'} · responsible: {e.owner || 'owner'}</>}</p>
             {e.review && e.applies !== false && <Note>Reminders: {[30, 7, 1].map(n => fD(addDays(e.review, -n))).join(', ')}.</Note>}
             {e.history?.length > 0 && <Note>Superseded proof kept: {e.history.map(x => x.ref + ' (review ' + fD(x.review) + ')').join('; ')}</Note>}
-            <Row><Btn icon="Pencil" iconPosition="left" onClick={() => evidenceDialog(ctx, t, k)}>Update</Btn></Row>
+            {e.applies !== false && <><h4 className="doc-h4">Document</h4><DocSlot t={t} kind={k} canEdit={editable} /></>}
+            <Row><Btn icon="Pencil" iconPosition="left" onClick={() => evidenceDialog(ctx, t, k)}>Update details</Btn></Row>
           </Details>
         );
       })}
