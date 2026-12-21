@@ -9,6 +9,8 @@ export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', dep
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Insurance policy schedule', insurer: 'Insurer notification evidence' };
 // Tenants see their inventory reports and the tenancy's evidence, never the landlord's insurance papers.
 export const TENANT_KINDS = ['checkin', 'midterm', 'checkout', ...Object.keys(EVID_DOC_KINDS)];
+// Each repair can have its own report or photos (repair-<id>), kept for the landlord.
+export const docLabel = kind => DOC_KINDS[kind] || (/^repair-[A-Za-z0-9_-]{6,24}$/.test(kind) ? 'Repair report' : null);
 export const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const TYPES = [
   ['application/pdf', b => b.subarray(0, 5).toString('latin1') === '%PDF-'],
@@ -30,7 +32,7 @@ export function makeDocuments(db, repo, { outbox } = {}) {
 
   function upload(user, tid, body) {
     const kind = String(body.kind || '');
-    if (!DOC_KINDS[kind]) throw bad('Choose which document this is.');
+    if (!docLabel(kind)) throw bad('Choose which document this is.');
     const raw = String(body.data || '').replace(/^data:[^,]*,/, '');
     if (!raw || !/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw bad('The file could not be read. Try again.');
     const buf = Buffer.from(raw, 'base64');
@@ -47,7 +49,7 @@ export function makeDocuments(db, repo, { outbox } = {}) {
       else db.run(`UPDATE documents SET status = 'superseded' WHERE tenancy_id = ? AND kind = ? AND status = 'current'`, tid, kind);
       db.run(`INSERT INTO documents (id, org_id, tenancy_id, kind, name, mime, size, data, status, uploaded_by, created_at) VALUES (?,?,?,?,?,?,?,?, 'current', ?, ?)`,
         id, t.orgId, tid, kind, name, mime, buf.length, buf.toString('base64'), user.name, now());
-      const forTenant = TENANT_KINDS.includes(kind), label = DOC_KINDS[kind];
+      const forTenant = TENANT_KINDS.includes(kind), label = docLabel(kind);
       repo.audit({ orgId: t.orgId, tid, actor: user.name, text: `${label} ${replaced ? 'replaced' : 'uploaded'}: ${name}.${forTenant && t.status === 'active' ? ' The tenant has been told and can open it in RentWatch.' : ''}`, vis: forTenant ? 'shared' : 'internal', rev: t.rev });
       // Every new or replaced document the tenant can see is announced to them: always in their RentWatch
       // notifications, and by email unless contact is paused or restricted.
@@ -78,7 +80,7 @@ export function makeDocuments(db, repo, { outbox } = {}) {
       if (!r) throw notFound();
       if (t.status !== 'draft') throw conflict('Once the tenancy is active, upload a replacement instead. The earlier version is kept.');
       db.run('DELETE FROM documents WHERE id = ?', docId);
-      repo.audit({ orgId: t.orgId, tid, actor: user.name, text: `${DOC_KINDS[r.kind]} removed during setup: ${r.name}.`, rev: t.rev });
+      repo.audit({ orgId: t.orgId, tid, actor: user.name, text: `${docLabel(r.kind)} removed during setup: ${r.name}.`, rev: t.rev });
     });
     return { ok: true };
   }

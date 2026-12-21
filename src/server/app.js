@@ -20,7 +20,7 @@ import { makeAlerts } from './alerts.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
 import { checkPartner } from '../shared/partners.js';
-import { now, T0, normPC, LIMIT, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
+import { now, T0, normPC, LIMIT, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -68,6 +68,13 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
     subscription: (ev, obj) => billing.stripeEvent(ev, obj),
+    repair: (ev, obj) => {
+      const md = obj.metadata || {};
+      if (!md.tenancy || !md.repair) return { ignored: true };
+      const outcome = ev.type === 'checkout.session.expired' ? 'expired' : obj.payment_status === 'paid' ? 'paid' : null;
+      if (!outcome) return { status: 'processing' };
+      return repo.mutate(md.tenancy, t => C.paidRepair(t, { repId: md.repair, part: md.part, intent: obj.payment_intent, session: obj.id, outcome }, { outbox, audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev }) }));
+    },
     inventory: (ev, obj) => {
       const md = obj.metadata || {};
       if (!md.tenancy || !md.inventory) return { ignored: true };
@@ -108,6 +115,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
     notices: (t.notices || []).slice(-30), receipts: receipts.forTenancy(t.id),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
+    // Repairs: what, when and who, and what was done. Never the costs, quotes or the landlord's private notes.
+    repairs: (t.repairs || []).filter(r => r.status !== 'cancelled' && !(r.order?.status === 'awaiting_payment' && r.status === 'booked')).map(r => ({
+      id: r.id, cat: r.cat, urgency: r.urgency, problem: r.problem, status: r.status, visit: repairVisit(r), access: r.access,
+      trade: { name: r.trade.name, company: r.trade.company }, attendance: r.attendance, completed: r.completed || null,
+      work: r.status === 'completed' ? r.visits.at(-1)?.work : null, booked: r.booked })),
   });
 
   /* ---------- access ---------- */
@@ -455,6 +467,30 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/inventories/:iid/complete', ({ user, params, body }) => tcmd(C.completeInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/tenant/inventories/:iid/attendance', ({ user, params, body }) => tcmd(C.tenantInventoryAttendance, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/tenant/inventories/:iid/response', ({ user, params, body }) => tcmd(C.tenantInventoryResponse, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
+
+  // Repairs: booked with a RentWatch tradesperson and paid for here (call-out fee, then any approved quote).
+  const repairCheckout = async (args, r, part) => {
+    if (!r.result?.pay) return r;
+    const t = repo.load(args.params.id), rep = t.repairs.find(x => x.id === (r.result.id || args.params.rid));
+    const cs = await stripe.platformCheckout({ kind: 'repair', ref: r.result.ref, amount: r.result.amount, description: `Repair at ${t.address} (${r.result.ref})`, email: args.user.email,
+      metadata: { tenancy: t.id, repair: rep.id, part }, back: 'inventories' });
+    return { ok: true, result: { ...r.result, checkout: { url: cs.url } } };
+  };
+  route('POST', '/api/tenancies/:id/repairs', async args => {
+    if (!stripe.enabled && !demo) throw new HttpError(503, "Paying for repairs in RentWatch isn't switched on in this build yet.");
+    return repairCheckout(args, tcmd((t, b, ctx) => C.orderRepair(t, b, { ...ctx, stripeLive: stripe.enabled }))(args), 'callout');
+  });
+  route('POST', '/api/tenancies/:id/repairs/:rid/visit', ({ user, params, body }) => tcmd(C.recordRepairVisit)({ user, params, body: { ...body, repId: params.rid } }));
+  route('POST', '/api/tenancies/:id/repairs/:rid/quote', async args => {
+    const a2 = { ...args, body: { ...args.body, repId: args.params.rid } };
+    return repairCheckout(args, tcmd((t, b, ctx) => C.decideRepairQuote(t, b, { ...ctx, stripeLive: stripe.enabled }))(a2), 'quote');
+  });
+  route('POST', '/api/tenancies/:id/repairs/:rid/cancel', async ({ user, params, body }) => {
+    const r = tcmd(C.cancelRepair)({ user, params, body: { ...body, repId: params.rid } });
+    if (r.result?.refund && stripe.enabled) await stripe.refund(r.result.refund.intent, r.result.refund.amount, { key: r.result.refund.key });
+    return r;
+  });
+  route('POST', '/api/tenancies/:id/tenant/repairs/:rid/attendance', ({ user, params, body }) => tcmd(C.tenantRepairAttendance, ['tenant'])({ user, params, body: { ...body, repId: params.rid } }));
 
   // Marketplace
   route('POST', '/api/listings', ({ user, body }) => ({ ok: true, ...market.create(user, body) }));

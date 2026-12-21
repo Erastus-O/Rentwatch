@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { useEffect } from 'react';
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
@@ -181,6 +181,9 @@ export function TenantHome({ t, preview = false }) {
       {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
         <TenantInventory t={t} preview={preview} />
       </Panel>}
+      {(t.repairs || []).length > 0 && <Panel title="Repairs" intro="Repair visits your landlord has booked for your home. The tradesperson is from RentWatch's panel.">
+        <TenantRepairs t={t} preview={preview} />
+      </Panel>}
       <div id="tplan" />
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
@@ -206,6 +209,41 @@ export function TenantHome({ t, preview = false }) {
       </Panel>
     </>
   );
+}
+
+// Repair visits, as the tenant sees them: what, when and who, and what was done. Never the costs.
+const REP_TENANT = { booked: ['Visit booked', 't-info'], approved: ['Another visit booked', 't-info'], quoted: ['More work being arranged', 't-warn'], completed: ['Fixed', 't-ok'], closed: ['Being arranged by your landlord', 't-mute'] };
+function TenantRepairs({ t, preview }) {
+  const { run, openDialog } = useApp();
+  const path = r => `/api/tenancies/${t.id}/tenant/repairs/${r.id}/attendance`;
+  const when = v => `${fD(v.date)}, ${windowLabel(v.window).toLowerCase()}`;
+  const changeTime = r => openDialog({
+    title: 'Ask for another time', ok: 'Send',
+    intro: <p>{repairLabel(r.cat)} on {when(r.visit)}.</p>,
+    fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
+    submit: v => run(() => api('POST', path(r), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
+  });
+  return (t.repairs || []).slice().reverse().map(r => {
+    const open = ['booked', 'approved'].includes(r.status), answered = r.attendance && r.attendance.visit === r.visit.date;
+    return (
+      <div key={r.id} className="tinv">
+        <h3>{repairLabel(r.cat)} <Tag c={REP_TENANT[r.status][1]}>{REP_TENANT[r.status][0]}</Tag></h3>
+        <p className="note">{r.problem}</p>
+        {open ? (
+          <>
+            <p><b>{when(r.visit)}</b>: {r.trade.name}, {r.trade.company}.</p>
+            {r.access === 'keys' ? <Note>They will collect keys, so you don't need to be in.</Note> : null}
+            {answered && r.attendance.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed access">Thanks. If anything changes, tell your landlord.</Gate>
+              : answered && r.attendance.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{r.attendance.note}” If your landlord agrees, they will book a new time.</Gate>
+              : !preview && <Row>{r.access === 'tenant' && <Btn kind="primary" onClick={() => run(() => api('POST', path(r), { answer: 'confirmed' }), "Thanks. You're confirmed.")}>I can let them in</Btn>}<Btn kind="secondary" onClick={() => changeTime(r)}>Ask for another time</Btn></Row>}
+          </>
+        ) : r.status === 'completed' ? (
+          <KeyVals label="What was done" items={[['Fixed', fD(r.completed)], ['Work done', r.work]]} />
+        ) : r.status === 'quoted' ? <Note>The tradesperson found more work is needed. Your landlord is arranging it and you'll be told when the next visit is.</Note>
+          : <Note>Your landlord is arranging the rest of this repair and will be in touch.</Note>}
+      </div>
+    );
+  });
 }
 
 // Inventory appointments and reports, as the tenant sees them.

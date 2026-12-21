@@ -8,6 +8,9 @@ import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
+import { RepairList, RepairFlow, RepairDetail } from './repairs.jsx';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
 
 const short = a => (a || 'New tenancy').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const ATT = { confirmed: ['Tenant confirmed', 't-ok'], change: ['Tenant asked to move it', 't-warn'] };
@@ -270,14 +273,36 @@ function BookFlow({ homes, done, pre }) {
   );
 }
 
+// Inventories and repairs: both are carried out through RentWatch's panel, so they share this section.
+const SECTIONS = [['inventories', 'Inventories'], ['repairs', 'Repairs']];
 export function Inventories() {
   const ctx = useApp();
   const { S, go, ui, setUI } = ctx;
   const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
   if (ui.invBook) return <BookFlow homes={homes} pre={ui.invPre} done={() => { setUI({ invBook: false, invPre: null }); scrollTo(0, 0); }} />;
+  if (ui.repBook) return <RepairFlow homes={homes} done={() => { setUI({ repBook: false, invSec: 'repairs' }); scrollTo(0, 0); }} />;
   const open = ui.invOpen && homes.flatMap(t => (t.inventories || []).map(i => ({ t, i }))).find(x => x.i.id === ui.invOpen);
   if (open) return <InventoryDetail ctx={ctx} t={open.t} i={open.i} back={() => { setUI({ invOpen: null }); scrollTo(0, 0); }} />;
-  return <InventoryList ctx={ctx} homes={homes} />;
+  const rep = ui.repOpen && homes.flatMap(t => (t.repairs || []).map(r => ({ t, r }))).find(x => x.r.id === ui.repOpen);
+  if (rep) return <RepairDetail ctx={ctx} t={rep.t} r={rep.r} back={() => { setUI({ repOpen: null }); scrollTo(0, 0); }} />;
+  const sec = ui.invSec === 'repairs' ? 1 : 0;
+  return (
+    <>
+      <div className="top">
+        <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel. You approve any extra cost before it is done, and the tenant is told about every visit.' : 'Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.'}</Note></div>
+        {sec ? <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!homes.some(h => h.status === 'active')}>Book a repair</Btn>
+          : <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!homes.length}>Book an inventory</Btn>}
+      </div>
+      <div className="tabs">
+        <TabGroup activeIndex={sec} onActiveIndexChange={n => setUI({ invSec: SECTIONS[n][0] })} role="tablist" aria-label="Inventories and repairs">
+          {SECTIONS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === sec} />)}
+        </TabGroup>
+      </div>
+      <div role="tabpanel" aria-label={SECTIONS[sec][1]}>
+        {sec ? <RepairList ctx={ctx} homes={homes} onOpen={r => { setUI({ repOpen: r.id }); scrollTo(0, 0); }} /> : <InventoryList ctx={ctx} homes={homes} />}
+      </div>
+    </>
+  );
 }
 
 function InventoryList({ ctx, homes }) {
@@ -322,10 +347,6 @@ function InventoryList({ ctx, homes }) {
 
   return (
     <>
-      <div className="top">
-        <div><h1>Inventories</h1><Note>Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!homes.length}>Book an inventory</Btn>
-      </div>
       <Figs items={[
         [upcoming.length, 'Upcoming bookings'],
         [waiting, 'Reports awaiting the tenant', waiting > 0],

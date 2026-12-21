@@ -6,6 +6,7 @@ import {
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
+  REPAIR_CATS, REPAIR_URGENCY, REPAIR_PRICES, REPAIR_WINDOWS, REPAIR_ACCESS, repairLabel, windowLabel, repairVisit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
   NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, DEDUCTIONS, INVENTORY_DEDUCTIONS, DEPOSIT_REPAY_DAYS, depositCanStart, depositSummary, triggerMessage,
 } from '../shared/domain.js';
@@ -892,6 +893,147 @@ export function tenantInventoryResponse(t, body, ctx) {
   i.tenantResponse = { answer, text, t: now() };
   ctx.audit(answer === 'agreed' ? `Tenant agreed with the ${invLabel(i.type).toLowerCase()} report.` : `Tenant commented on the ${invLabel(i.type).toLowerCase()} report: ${text}`, 'shared');
   notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Inventory report: ${t.tenant.name} ${answer === 'agreed' ? 'agreed' : 'added comments'}`, body: 'Open RentWatch to see the response.', dedupe: `invresp:${i.id}` });
+}
+
+/* ---------------- repairs ----------------
+   Booked with a tradesperson from RentWatch's panel and paid for in RentWatch: a fixed call-out fee first, then
+   any quote for further work once the landlord approves it. The tenant is told about every visit, can confirm
+   access or ask for another time, and is told when the repair is done. The tenant never sees the costs. */
+const PANEL_TRADES = {
+  heating: { name: 'Priya Lal', company: 'Northern Heating (fictional)', note: 'Gas Safe registered engineer' },
+  electrical: { name: 'Tom Ashworth', company: 'Ashworth Electrical (fictional)', note: 'Registered electrician' },
+  default: { name: 'Sam Whitaker', company: 'Whitaker Property Repairs (fictional)', note: 'Insured tradesperson' },
+};
+const findRep = (t, id) => { const r = (t.repairs || []).find(x => x.id === id); if (!r) throw bad('That repair was not found.'); return r; };
+const visitText = v => `${fD(v.date)}, ${windowLabel(v.window).toLowerCase()}`;
+// Urgent visits can be today or tomorrow; anything else needs the tenant's 24 hours' notice.
+function visitDate(v, urgency) {
+  const d = date(v, 'Choose a date for the visit.');
+  if (urgency === 'urgent') { if (d < T0() || d > addDays(T0(), 1)) throw bad('An urgent visit is today or tomorrow.'); }
+  else if (d <= T0()) throw bad("Give the tenant at least 24 hours' notice: choose tomorrow or later.");
+  else if (d > addDays(T0(), 30)) throw bad('Choose a date within the next 30 days.');
+  return d;
+}
+function tellTenantRepair(t, ctx, subject, body, key) {
+  (t.notices = t.notices || []).push({ id: uid(), kind: 'repair', title: subject, body, t: now(), read: false });
+  if (!contactRestricted(t)) tellTenant(t, ctx, subject, body, key);
+}
+function payFor(ctx, amount, method, ref) {
+  return ctx.stripeLive ? { amount, method, status: 'awaiting_payment', ref, by: ctx.actor, provider: 'stripe' }
+    : { amount, method, status: 'paid', ref, paidAt: now(), by: ctx.actor, simulated: true };
+}
+
+export function orderRepair(t, body, ctx) {
+  if (!['active'].includes(t.status)) throw bad('A repair can be booked while the tenancy is active.');
+  const cat = oneOf(body.cat, REPAIR_CATS.map(x => x[0]), 'Choose what needs fixing.');
+  const urgency = oneOf(body.urgency, REPAIR_URGENCY.map(x => x[0]), 'Choose how urgent it is.');
+  const problem = need(body.problem, 'Describe the problem.', 1500);
+  if (problem.length < 15) throw bad('Describe the problem in a sentence or two, so the tradesperson brings the right parts.');
+  const d = visitDate(body.date, urgency);
+  const window = oneOf(body.window, REPAIR_WINDOWS.map(x => x[0]), 'Choose a time of day.');
+  const access = oneOf(body.access, REPAIR_ACCESS.map(x => x[0]), 'Choose how the tradesperson gets in.');
+  const method = oneOf(body.method, INV_PAY.map(x => x[0]), 'Choose how to pay.');
+  const trade = PANEL_TRADES[cat] || PANEL_TRADES.default;
+  const id = uid(), ref = 'REP-' + id.slice(0, 8).toUpperCase(), amount = REPAIR_PRICES[urgency];
+  const r = { id, ref, cat, urgency, problem, date: d, window, access, accessNote: str(body.accessNote, 300), notes: str(body.notes, 800),
+    status: 'booked', trade, booked: now(), by: ctx.actor, attendance: null, order: payFor(ctx, amount, method, ref), quote: null, visits: [] };
+  (t.repairs = t.repairs || []).push(r);
+  ctx.audit(`Repair booked: ${repairLabel(cat).toLowerCase()} (${urgency}), ${visitText(r)}, with ${trade.name} of ${trade.company}. ${r.order.status === 'paid' ? `Call-out fee ${gbp(amount)} paid` : `Waiting for payment of the ${gbp(amount)} call-out fee`} (reference ${ref}).`, 'shared');
+  if (r.order.status === 'paid') announceRepair(t, r, ctx);
+  return { id, amount, ref, trade: trade.name, pay: r.order.status === 'awaiting_payment' };
+}
+function announceRepair(t, r, ctx, again = false) {
+  const v = repairVisit(r);
+  tellTenantRepair(t, ctx, again ? 'Repair: another visit booked' : 'Repair visit booked',
+    `${r.trade.name} (${r.trade.company}) will visit on ${visitText(v)} about: ${repairLabel(r.cat).toLowerCase()}.${r.access === 'tenant' ? ' Please confirm you can let them in, or ask for another time, in RentWatch.' : ' They will collect keys, so you do not need to be in, but you can ask for another time in RentWatch.'}`,
+    `rep:${r.id}:${v.date}`);
+}
+// Stripe confirmed (or gave up on) a repair payment: the call-out fee, or an approved quote.
+export function paidRepair(t, { repId, part, intent, session, outcome }, ctx) {
+  const r = (t.repairs || []).find(x => x.id === repId);
+  const o = part === 'quote' ? r?.quote?.order : r?.order;
+  if (!o || o.status !== 'awaiting_payment') return { ignored: true };
+  if (outcome === 'paid') {
+    Object.assign(o, { status: 'paid', paidAt: now(), intent, session });
+    ctx.audit(`Paid ${gbp(o.amount)} for the repair ${part === 'quote' ? 'quote' : 'call-out'} through Stripe (reference ${o.ref}).`);
+    announceRepair(t, r, ctx, part === 'quote');
+    return { status: 'paid' };
+  }
+  o.status = 'unpaid';
+  if (part === 'quote') { r.status = 'quoted'; r.quote.status = 'pending'; r.quote.visit = null; }
+  else { r.status = 'cancelled'; r.cancelled = { t: now(), reason: 'Not paid' }; }
+  ctx.audit(`The repair ${part === 'quote' ? 'quote payment' : 'booking'} was released because it wasn't paid for.`);
+  return { status: 'released' };
+}
+
+// After a visit the landlord records what the tradesperson reported: fixed, or a quote for further work.
+export function recordRepairVisit(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (!['booked', 'approved'].includes(r.status)) throw conflict('There is no visit booked for this repair.');
+  if ((r.status === 'booked' ? r.order : r.quote.order)?.status === 'awaiting_payment') throw conflict('This visit is not paid for yet.');
+  const d = date(body.visited, 'Enter the date of the visit.');
+  if (d > T0()) throw bad('The visit date cannot be in the future.');
+  const outcome = oneOf(body.outcome, r.status === 'approved' ? ['fixed'] : ['fixed', 'quote'], 'Choose what happened.');
+  const work = need(body.work, outcome === 'fixed' ? 'Say what was done.' : 'Say what further work is needed.', 2000);
+  if (work.length < 10) throw bad('Describe the work in a sentence or two.');
+  r.visits.push({ date: d, outcome, work, reportRef: str(body.reportRef, 160), t: now(), by: ctx.actor });
+  if (outcome === 'fixed') {
+    r.status = 'completed'; r.completed = d;
+    ctx.audit(`Repair fixed on ${fD(d)}: ${work}`, 'shared');
+    tellTenantRepair(t, ctx, 'Repair completed', `The repair (${repairLabel(r.cat).toLowerCase()}) was completed on ${fD(d)}: ${work} Tell your landlord in RentWatch if the problem comes back.`, `rep:${r.id}:done`);
+    return;
+  }
+  const amount = money(body.amount, 'Enter the quote for the further work, in pounds.');
+  if (amount > 1000000) throw bad('Quotes over £10,000 are arranged with RentWatch directly.');
+  r.status = 'quoted'; r.quote = { amount, work, t: now(), status: 'pending', ref: r.ref + '-Q' };
+  ctx.audit(`Repair visit on ${fD(d)}: further work needed (${work}). Quote ${gbp(amount)} waiting for the landlord's decision.`);
+}
+
+export function decideRepairQuote(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (r.status !== 'quoted') throw conflict('There is no quote waiting for a decision.');
+  const decision = oneOf(body.decision, ['approve', 'decline'], 'Choose whether to approve the quote.');
+  if (decision === 'decline') {
+    r.status = 'closed'; r.quote.status = 'declined'; r.quote.reason = str(body.reason, 300); r.closed = now();
+    ctx.audit(`Repair quote of ${gbp(r.quote.amount)} declined${r.quote.reason ? ': ' + r.quote.reason : ''}.`);
+    tellTenantRepair(t, ctx, 'Repair update', `Your landlord is arranging the rest of the repair (${repairLabel(r.cat).toLowerCase()}) another way and will be in touch.`, `rep:${r.id}:closed`);
+    return;
+  }
+  const visit = { date: visitDate(body.date, r.urgency), window: oneOf(body.window, REPAIR_WINDOWS.map(x => x[0]), 'Choose a time of day.') };
+  const method = oneOf(body.method, INV_PAY.map(x => x[0]), 'Choose how to pay.');
+  Object.assign(r.quote, { status: 'approved', visit, approvedAt: now(), order: payFor(ctx, r.quote.amount, method, r.quote.ref) });
+  r.status = 'approved';
+  ctx.audit(`Repair quote of ${gbp(r.quote.amount)} approved; further work booked for ${visitText(visit)}.`);
+  if (r.quote.order.status === 'paid') announceRepair(t, r, ctx, true);
+  return { amount: r.quote.amount, ref: r.quote.ref, pay: r.quote.order.status === 'awaiting_payment' };
+}
+
+// Cancel a booked visit. Paid and cancelled before the day: refunded in full; on the day, the fee is kept.
+export function cancelRepair(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (!['booked', 'approved'].includes(r.status)) throw conflict('Only a booked repair visit can be cancelled.');
+  const o = r.status === 'approved' ? r.quote.order : r.order, v = repairVisit(r);
+  const reason = str(body.reason, 300);
+  if (r.status === 'approved') { r.status = 'closed'; r.quote.status = 'cancelled'; r.closed = now(); }
+  else { r.status = 'cancelled'; r.cancelled = { t: now(), reason }; }
+  ctx.audit(`Repair visit on ${visitText(v)} cancelled${reason ? ': ' + reason : ''}.`, 'shared');
+  tellTenantRepair(t, ctx, 'Repair visit cancelled', `The repair visit on ${visitText(v)} has been cancelled. Your landlord will be in touch.`, `rep:${r.id}:cancel:${v.date}`);
+  if (o?.status === 'paid') {
+    const refund = v.date > T0();
+    o.status = refund ? 'refunded' : 'kept'; o.closedAt = now();
+    ctx.audit(refund ? `${gbp(o.amount)} refunded for the cancelled repair visit.` : `The ${gbp(o.amount)} fee is kept because the visit was cancelled on the day.`);
+    if (refund && o.intent) return { refund: { amount: o.amount, intent: o.intent, key: 'rep-refund:' + r.id + ':' + v.date } };
+  } else if (o?.status === 'awaiting_payment') o.status = 'unpaid';
+}
+
+export function tenantRepairAttendance(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (!['booked', 'approved'].includes(r.status)) throw conflict('This visit is no longer booked.');
+  const answer = oneOf(body.answer, ['confirmed', 'change'], 'Choose whether the time suits you.');
+  const note = answer === 'change' ? need(body.note, 'Say which days or times would suit you.', 300) : '';
+  r.attendance = { answer, note, t: now(), visit: repairVisit(r).date };
+  ctx.audit(answer === 'confirmed' ? `Tenant confirmed access for the repair visit on ${visitText(repairVisit(r))}.` : `Tenant asked to move the repair visit: ${note}`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Repair: ${t.tenant.name} ${answer === 'confirmed' ? 'confirmed access' : 'asked to move the visit'}`, body: 'Open RentWatch to see the details.', dedupe: `repatt:${r.id}:${r.attendance.t}` });
 }
 
 /* ---------------- rent insurance: policies and claims ----------------

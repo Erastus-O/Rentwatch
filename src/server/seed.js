@@ -2,7 +2,7 @@
 import { uid, sha256 } from './repo.js';
 import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
-import { now, T0, addDays, addMonths, EVID, fT, fD, INV_PRICES } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, EVID, fT, fD, INV_PRICES, REPAIR_PRICES } from '../shared/domain.js';
 import { DEMO_PHOTOS } from './seed-photos.js';
 import { simplePdf as demoPdf } from './pdf.js';
 import { issueReceipt, towards } from './receipts.js';
@@ -29,6 +29,13 @@ export async function seed({ db, repo, billing }) {
       : { applies: true, basis: '', owner: 'Sam Patel', ref: refs[i], delivered: addMonths(t0, -26), review: rv(i), verifier: 'Ravi Shah (lettings consultant)', history: [] }]));
     // Every inventory is carried out by a RentWatch clerk and paid for through RentWatch.
     const order = (type, ref, at) => ({ amount: INV_PRICES[type], method: 'card', status: 'paid', ref, paidAt: at, by: 'Sam Patel', simulated: true });
+    // Repairs booked through the RentWatch panel: one fixed, one waiting on a quote, one urgent visit coming up.
+    const TRADE = { name: 'Sam Whitaker', company: 'Whitaker Property Repairs (fictional)', note: 'Insured tradesperson' };
+    const repair = (o) => {
+      const id = uid(), ref = 'REP-' + id.slice(0, 8).toUpperCase(), at = ts - (o.ago || 0) * 864e5;
+      return { id, ref, urgency: 'standard', window: 'am', access: 'tenant', accessNote: '', notes: '', trade: TRADE, booked: at, by: 'Sam Patel', attendance: null, quote: null, visits: [],
+        order: { amount: REPAIR_PRICES[o.urgency || 'standard'], method: 'card', status: 'paid', ref, paidAt: at, by: 'Sam Patel', simulated: true }, ...o };
+    };
     const checkin = (d, ref, resp) => ({ id: uid(), type: 'checkin', status: 'completed', date: d, time: '10:00', conductor: 'clerk', order: order('checkin', ref, Date.parse(addDays(d, -7) + 'T09:00:00Z')),
       clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: '', booked: Date.parse(addDays(d, -7) + 'T09:00:00Z'), by: 'Sam Patel',
       attendance: { answer: 'confirmed', note: '', t: Date.parse(addDays(d, -5) + 'T09:00:00Z') }, history: [], completed: d, reportRef: ref + ' (PDF, 42 photos)',
@@ -58,7 +65,10 @@ export async function seed({ db, repo, billing }) {
     const s1 = addMonths(m1, -27);
     const T1 = make({ address: '12 Hawthorn Grove, Leeds', postcode: 'LS6 2QT', tenant: { name: 'Jordan Ellis', email: DEMO.tenant.email, phone: '07700 900123', channel: 'email' },
       start: s1, firstDue: s1, dueDay: 1, rent: 95000, ref: 'HG12-ELLIS', deposit: 109600, lastRecon: ts - 3 * 36e5, evidence: full(i => addDays(t0, -20 - i * 9)), tenantUser: tenantId,
-      inventories: [checkin(s1, 'INV-HG12-0921', null)] });
+      inventories: [checkin(s1, 'INV-HG12-0921', null)],
+      repairs: [repair({ cat: 'plumbing', problem: 'The kitchen tap drips constantly and the cupboard underneath is damp.', date: addDays(t0, -9), ago: 12, status: 'completed', completed: addDays(t0, -9),
+        attendance: { answer: 'confirmed', note: '', t: ts - 11 * 864e5, visit: addDays(t0, -9) },
+        visits: [{ date: addDays(t0, -9), outcome: 'fixed', work: 'Replaced the tap cartridge and dried out the cupboard. No damage to the unit.', reportRef: 'WPR-4471', t: ts - 9 * 864e5, by: 'Sam Patel' }] })] });
     finish(T1, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.slice(0, -3).forEach(c => pay(t, c));
@@ -140,7 +150,10 @@ export async function seed({ db, repo, billing }) {
     const T3 = make({ address: '5 Chapel Street, Leeds', postcode: 'LS6 3JR', tenant: { name: 'Alex Kowalski', email: 'alex.k@example.com', phone: '07700 900789', channel: 'email' },
       start: s3, firstDue: s3, dueDay: Number(s3.slice(8)), shortMonth: 'last', rent: 82500, ref: 'CS5-KOWAL', deposit: 95100, lastRecon: ts - 2 * 36e5,
       evidence: full(i => addDays(t0, i === 2 ? 18 : 200 + i * 40)),
-      inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')] });
+      inventories: [checkin(s3, 'INV-CS5-1107', 'agreed')],
+      repairs: [repair({ cat: 'damp', problem: 'Black mould is coming back on the bathroom ceiling and around the window, even after cleaning.', date: addDays(t0, -2), ago: 6, status: 'quoted',
+        visits: [{ date: addDays(t0, -2), outcome: 'quote', work: 'The extractor fan has failed and the window seal is broken. Needs a new humidity-controlled fan and the seal replacing, then a mould wash.', reportRef: 'WPR-4502', t: ts - 2 * 864e5, by: 'Sam Patel' }],
+        quote: { amount: 26500, work: 'Fit a new humidity-controlled extractor fan, replace the window seal and treat the mould.', t: ts - 2 * 864e5, status: 'pending', ref: 'REP-CS5-Q' } })] });
     finish(T3, t => {
       const chs = t.entries.filter(e => e.type === 'charge');
       chs.forEach((c, i) => (i >= chs.length - 2 ? payOnline(t, c.p, c.d, 'card') : pay(t, c, 0))); t.rec.state = 'none';
@@ -153,7 +166,9 @@ export async function seed({ db, repo, billing }) {
     const s5 = addMonths(t0, -11);
     const T5 = make({ address: 'Flat 2, 88 Kirkstall Road, Leeds', postcode: 'LS3 1HS', tenant: { name: 'Leah Brooks', email: 'leah.b@example.com', phone: '07700 900321', channel: 'email' },
       start: s5, firstDue: s5, dueDay: Number(s5.slice(8)), shortMonth: 'last', rent: 99000, ref: 'KR88-BROOKS', deposit: 114200, lastRecon: ts - 5 * 36e5,
-      evidence: full(i => addDays(t0, 150 + i * 60)), inventories: [checkin(s5, 'INV-KR88-0207', 'agreed')] });
+      evidence: full(i => addDays(t0, 150 + i * 60)), inventories: [checkin(s5, 'INV-KR88-0207', 'agreed')],
+      repairs: [repair({ cat: 'heating', urgency: 'urgent', problem: 'No hot water since this morning; the boiler shows an F28 error.', date: addDays(t0, 1), window: 'am', ago: 0, status: 'booked',
+        trade: { name: 'Priya Lal', company: 'Northern Heating (fictional)', note: 'Gas Safe registered engineer' } })] });
     finish(T5, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.forEach((c, i) => {

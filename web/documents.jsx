@@ -10,6 +10,7 @@ import { Btn, Row, Note } from './ui.jsx';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
+export const docName = kind => DOC_KINDS[kind] || (String(kind).startsWith('repair-') ? 'Repair report' : 'Document');
 const PRIVATE = ['policy', 'insurer'];
 export const MAX_DOC = 5 * 1024 * 1024;
 const MAX = MAX_DOC;
@@ -62,13 +63,13 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
     setBusy(true);
     try {
       const data = await readFile(file);
-      await run(() => api('POST', tPath(t, '/documents'), { kind, name: file.name, data }), `${DOC_KINDS[kind]} uploaded`);
+      await run(() => api('POST', tPath(t, '/documents'), { kind, name: file.name, data }), `${docName(kind)} uploaded`);
     } catch (e) { toast(e.message); }
     setBusy(false);
   };
   const picker = label => (
     <label className={'file-btn' + (busy ? ' busy' : '')}>
-      <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${DOC_KINDS[kind].toLowerCase()}`} />
+      <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${docName(kind).toLowerCase()}`} />
       <span>{busy ? 'Uploading…' : label}</span>
     </label>
   );
@@ -82,7 +83,7 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
         </FileRow>
       ) : canEdit ? (
         <div className="docempty">
-          {picker(`Upload ${DOC_KINDS[kind].toLowerCase()}`)}
+          {picker(`Upload ${docName(kind).toLowerCase()}`)}
           <Note>PDF, JPEG, PNG or WebP, up to 5 MB.</Note>
         </div>
       ) : <Note>Not uploaded yet.</Note>}
@@ -107,13 +108,13 @@ export function UploadButton({ t, kind, label, size = 'sm' }) {
     try {
       const data = await readFile(file);
       await run(() => api('POST', tPath(t, '/documents'), { kind, name: file.name, data }),
-        PRIVATE.includes(kind) || t.status !== 'active' ? `${DOC_KINDS[kind]} uploaded` : `${DOC_KINDS[kind]} uploaded. The tenant has been told.`);
+        PRIVATE.includes(kind) || t.status !== 'active' ? `${docName(kind)} uploaded` : `${docName(kind)} uploaded. The tenant has been told.`);
     } catch (e) { toast(e.message); }
     setBusy(false);
   };
   return (
     <label className={'file-btn file-btn-' + size + (busy ? ' busy' : '')}>
-      <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${DOC_KINDS[kind].toLowerCase()}`} />
+      <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${docName(kind).toLowerCase()}`} />
       <span>{busy ? 'Uploading…' : label}</span>
     </label>
   );
@@ -129,9 +130,9 @@ export async function viewDocument(ctx, t, d, { landlord = true } = {}) {
   const old = landlord ? (t.documents || []).filter(x => x.kind === d.kind && x.status === 'superseded') : [];
   const shared = !PRIVATE.includes(d.kind);
   openDialog({
-    title: DOC_KINDS[d.kind], k: 'doc' + d.id, ok: 'Done', cancel: false, submit: () => {},
+    title: DOC_KINDS[d.kind] || 'Repair report', k: 'doc' + d.id, ok: 'Done', cancel: false, submit: () => {},
     intro: <>
-      {preview && <img className="doc-preview" src={preview} alt={`${DOC_KINDS[d.kind]}: ${d.name}`} />}
+      {preview && <img className="doc-preview" src={preview} alt={`${DOC_KINDS[d.kind] || 'Repair report'}: ${d.name}`} />}
       <KeyVals label="Document details" items={[
         ['File', d.name], ['Type', `${typeLabel(d.mime)} · ${kb(d.size)}`], ['Added', `${fT(d.t)}${d.by ? ` by ${d.by}` : ''}`],
         ...(landlord ? [['Tenant', !shared ? 'Not shared: only you can see it' : d.notified ? `Told ${fT(d.notified)}, and can open it` : 'Can open it']] : []),
@@ -193,7 +194,7 @@ export function DocSlot({ t, kind, canEdit = false }) {
         <small>{PRIVATE.includes(kind) ? 'Only you can see it.' : cur.notified ? `Tenant told ${fT(cur.notified)}.` : 'The tenant can open it.'}</small>
       </span>
       <Row className="tight">
-        <Btn kind="secondary" size="sm" onClick={() => viewDocument(ctx, t, cur).catch(e => ctx.toast(e.message))} aria-label={`View ${DOC_KINDS[kind].toLowerCase()}`}>View</Btn>
+        <Btn kind="secondary" size="sm" onClick={() => viewDocument(ctx, t, cur).catch(e => ctx.toast(e.message))} aria-label={`View ${docName(kind).toLowerCase()}`}>View</Btn>
         {canEdit && <UploadButton t={t} kind={kind} label="Replace" />}
       </Row>
     </div>

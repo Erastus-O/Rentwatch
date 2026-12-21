@@ -821,6 +821,22 @@ export function inventoryNotes(t) {
   return r;
 }
 
+/* ---------------- repairs ----------------
+   Repairs are booked through RentWatch's panel of tradespeople, like inventories. The landlord pays a fixed
+   call-out fee that covers the visit and the first hour. If more work is needed, the tradesperson quotes and
+   the landlord approves (and pays) or declines before anything more is done. Fictional prices, VAT included. */
+export const REPAIR_CATS = [['plumbing', 'Plumbing and leaks'], ['heating', 'Heating and hot water'], ['electrical', 'Electrics'], ['damp', 'Damp and mould'],
+  ['appliance', 'Appliances'], ['doors', 'Doors, windows and locks'], ['outside', 'Roof, gutters and outside'], ['other', 'Something else']];
+export const REPAIR_URGENCY = [['urgent', 'Urgent: within 24 hours'], ['standard', 'Standard: within 5 working days']];
+export const REPAIR_PRICES = { standard: 8500, urgent: 14500 };
+export const REPAIR_WINDOWS = [['am', 'Morning, 8am to 12pm'], ['pm', 'Afternoon, 12pm to 5pm']];
+export const REPAIR_ACCESS = [['tenant', 'The tenant lets them in'], ['keys', 'They collect keys from me or my agent']];
+export const REPAIR_STATUS = { booked: ['Booked', 't-info'], quoted: ['Quote to approve', 't-warn'], approved: ['Further work booked', 't-info'], completed: ['Fixed', 't-ok'], closed: ['Closed', 't-mute'], cancelled: ['Cancelled', 't-mute'] };
+export const repairLabel = k => (REPAIR_CATS.find(x => x[0] === k) || [k, k])[1];
+export const windowLabel = k => (REPAIR_WINDOWS.find(x => x[0] === k) || [k, k])[1];
+// The visit that is booked now: the first one, or the further work once a quote is approved.
+export const repairVisit = r => (r.status === 'approved' && r.quote?.visit ? r.quote.visit : { date: r.date, window: r.window });
+
 /* ---------------- properties ----------------
    A property is a building or house; a tenancy is one home inside it (a flat, a room, or the whole house). */
 export const PROPERTY_KINDS = [['house', 'House (let as one home)'], ['flats', 'Building of flats'], ['conversion', 'House converted into flats'], ['hmo', 'House in multiple occupation']];
