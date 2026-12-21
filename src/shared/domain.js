@@ -837,7 +837,7 @@ export const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 /* ---------------- rent payments in RentWatch ----------------
    Tenants pay through a regulated payment provider; the money goes straight to the landlord's account.
    Fees are the landlord's: the Tenant Fees Act 2019 bans charging tenants for making a payment. */
-export const PAY_METHODS = [['bank', 'Pay by bank'], ['card', 'Debit card']];
+export const PAY_METHODS = [['bank', 'Pay by bank'], ['card', 'Debit card'], ['bacs', 'Direct Debit (Bacs)']];
 export const payLabel = k => (PAY_METHODS.find(x => x[0] === k) || [k, k])[1];
 export const PAY_STATUS = { pending: ['Processing', 't-info'], succeeded: ['Paid', 't-ok'], failed: ['Failed', 't-red'], cancelled: ['Cancelled', 't-mute'], disputed: ['Disputed with your bank', 't-red'], reversed: ['Returned by your bank', 't-mute'] };
 export const MIN_PAYMENT = 100; // £1
@@ -853,9 +853,11 @@ export function suggestedPayment(t) {
 // The landlord's wallet: rent paid in RentWatch is held by the regulated payment provider for the landlord until
 // they withdraw it. Each payment clears first (pending), then is available. Provider fees are the landlord's.
 // Fictional fees for the demo: pay by bank 20p; card 1.5% plus 20p.
-export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 20 } };
-export const CLEAR_DAYS = { bank: 1, card: 3 };
-export const payFee = (method, amount) => { const f = PAY_FEES[method] || PAY_FEES.card; return Math.round(amount * f.pct / 100) + f.fixed; };
+// Estimated provider fees, used until Stripe reports the actual fee for each payment (and in the demo). Check
+// Stripe's current UK pricing: these rates can change.
+export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 20 }, bacs: { pct: 1, fixed: 20, cap: 200 } };
+export const CLEAR_DAYS = { bank: 1, card: 3, bacs: 4 };
+export const payFee = (method, amount) => { const f = PAY_FEES[method] || PAY_FEES.card; const fee = Math.round(amount * f.pct / 100) + f.fixed; return f.cap ? Math.min(f.cap, fee) : fee; };
 export const MIN_WITHDRAWAL = 100; // £1
 export const DISPUTE_FEE = 1500; // charged by the card scheme when a dispute is lost (fictional, £15)
 // Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.

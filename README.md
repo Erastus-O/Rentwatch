@@ -38,6 +38,10 @@ npm test
 | `DEMO_MODE` | `true` | Seeds data, shows demo codes and links, and enables the simulated billing and reset endpoints. Set it to `false` for anything but a demo |
 | `WEBHOOK_SECRET` | dev value | HMAC secret for billing webhooks. Required when `DEMO_MODE=false` |
 | `PAYMENTS_WEBHOOK_SECRET` | dev value | HMAC secret for rent payment events from the payment provider. Required when `DEMO_MODE=false` |
+| `STRIPE_SECRET_KEY` | none | Stripe secret key (`sk_test_…` or `sk_live_…`). When set, Stripe processes every payment; without it the simulated provider is used |
+| `STRIPE_WEBHOOK_SECRET` | none | Signing secret (`whsec_…`) of the Stripe webhook endpoint `POST /api/stripe/webhook`. Subscribe it to Connect and account events (see Payments with Stripe) |
+| `STRIPE_PRICE_ID` | none | The Stripe Price for the RentWatch subscription |
+| `PUBLIC_URL` | none | The public address of this server, used for Stripe Checkout and onboarding return links, e.g. `https://rentwatch.example` |
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
 
@@ -122,9 +126,21 @@ How the spec's rules are enforced:
 - **Deposit return.** Once a tenancy is ending, the landlord proposes how much of the deposit goes back, listing any deductions. Deductions for damage, cleaning or missing items need the completed check-out inventory (compared with the check-in one; fair wear and tear can't be charged); unpaid rent can be kept up to what's owed; the total can't exceed the deposit. The tenant sees the deductions and the check-out report and agrees or disputes. A dispute can be answered with a revised proposal or go to the deposit scheme's free dispute service. Once agreed, the landlord has 10 days to repay through the scheme and records it with the scheme's reference; money kept for unpaid rent goes onto the rent account with a receipt. The tenant is told at each step.
 - **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
 
+## Payments with Stripe
+
+Stripe processes every payment (`src/server/stripe.js`) once `STRIPE_SECRET_KEY` is set.
+
+- **Rent** uses Stripe Connect. Each landlord connects an Express account from Settings, Rent payments; identity checks and bank details happen on Stripe's pages, and RentWatch learns the result from `account.updated`. Tenants pay through Stripe Checkout as a direct charge on the landlord's account, so the money and Stripe's fees are the landlord's and RentWatch never holds rent. Tenants are never charged a fee.
+- **The landlord's payment configuration** is saved to their Stripe account: the payment methods tenants are offered (card with Apple Pay and Google Pay, pay by bank, Bacs Direct Debit) as a Payment Method Configuration; the payout schedule (every working day, weekly on a chosen day, monthly on a chosen date, or only when they withdraw); and the text on the tenant's bank statement.
+- **Events.** `POST /api/stripe/webhook` checks the `Stripe-Signature` header and applies each event once: `checkout.session.completed` and `checkout.session.async_payment_succeeded`/`_failed` (pay by bank and Direct Debit confirm later), `checkout.session.expired`, `payment_intent.payment_failed`, `charge.dispute.created`/`closed`, `payout.paid`/`failed`, `account.updated`, `invoice.paid`, `invoice.payment_failed` and `customer.subscription.deleted`. Nothing changes on the browser's return from Checkout alone. Receipts carry Stripe's actual fee, read from the payment's balance transaction.
+- **Withdrawals** are Stripe payouts when the landlord chose to withdraw themselves; automatic payouts are recorded from `payout.paid`.
+- **Inventory bookings** are paid to RentWatch's own Stripe account through Checkout; the booking is held until paid, released if Checkout expires, and refunded through Stripe if cancelled before the day.
+- **The subscription** is a Stripe subscription started through Checkout (`STRIPE_PRICE_ID`); `invoice.paid` and the others drive access as before.
+- `test/stripe.test.js` runs the whole flow against a stand-in for Stripe's API. Before going live, try it in Stripe test mode with `sk_test_` keys and the Stripe CLI forwarding events to the webhook.
+
 ## What is simulated
 
-There is no real email or SMS, no bank feed, no payment provider, no DWP integration and no court submission. The outbox marks messages as delivered, and in demo mode verification links, reset links, invite codes and MFA codes appear on screen. Billing events are generated locally and then go through the same signature and deduplication path as a real webhook. Rent payments in demo mode use a simulated checkout and a simulated payout account; a real payment provider must be connected (landlord onboarding on the provider's page, then signed events to `/api/payments/webhook`) before tenants can pay outside the demo, and the server refuses online payments until then. Everything legal is a working note, never an official document.
+There is no real email or SMS, no bank feed, no payment provider, no DWP integration and no court submission. The outbox marks messages as delivered, and in demo mode verification links, reset links, invite codes and MFA codes appear on screen. Billing events are generated locally and then go through the same signature and deduplication path as a real webhook. Without `STRIPE_SECRET_KEY`, payments use a simulated checkout and a simulated Stripe account (the in-browser demo always does); outside demo mode the server then refuses online payments. With it, Stripe processes them (see Payments with Stripe). Everything legal is a working note, never an official document.
 
 ## Before a live release
 
@@ -135,7 +151,7 @@ The spec's release gates still apply and are not covered by this code:
 - vendor checks, access testing, backup restoration and an incident exercise
 - encrypted document storage with upload scanning and short-lived download links
 - a real authenticator-app MFA (TOTP) and real email and SMS delivery
-- a hosted checkout and its webhooks
+- Stripe in live mode: try the whole flow with test keys and the Stripe CLI first, register the webhook endpoint for Connect and account events, and check Stripe's current UK fees and which payment methods (pay by bank, Bacs Direct Debit) are enabled for the platform
 - named operational owners for paused contact and court deadlines
 
 Rate limiting is in memory and is lost on restart. The reviewer's case access is recorded but is not yet a separate time-limited login.

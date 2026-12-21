@@ -14,6 +14,8 @@ const app = createApp({
   paymentsSecret: env.PAYMENTS_WEBHOOK_SECRET || 'dev-payments-secret',
   secureCookies: env.SECURE_COOKIES === 'true',
   dispatchDelayMs: Number(env.DISPATCH_DELAY_MS ?? 30000),
+  // Stripe processes payments when these are set; see src/server/stripe.js.
+  stripe: env.STRIPE_SECRET_KEY ? { secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, priceId: env.STRIPE_PRICE_ID, publicUrl: env.PUBLIC_URL || '' } : null,
   log: (level, e) => console.error(new Date().toISOString(), level, e?.stack || e),
 });
 

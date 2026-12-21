@@ -63,7 +63,7 @@ export function Payments() {
     <>
       <div className="top">
         <div><h1>Payments</h1><Note>Rent your tenants pay in RentWatch, and the money you move to your bank account.</Note></div>
-        <Btn kind="primary" size="md" icon="Banknote" iconPosition="left" onClick={withdraw} disabled={!w.payout || w.available < 100}>Withdraw</Btn>
+        <Btn kind="primary" size="md" icon="Banknote" iconPosition="left" onClick={withdraw} disabled={!w.payout || w.available < 100 || (w.stripe && w.schedule?.interval !== 'manual')}>Withdraw</Btn>
       </div>
       <Figs items={[
         [gbp(w.available), 'Available to withdraw'],
@@ -74,7 +74,8 @@ export function Payments() {
       ]} />
       {w.owed > 0 && <Gate tone="block" title={`You owe ${gbp(w.owed)} back`}>Disputed money had already been withdrawn. It will be taken from your next payments before anything is available to withdraw.</Gate>}
       {w.payout
-        ? <Note className="note wallet-to">Withdrawals go to <b>{w.payout.holder} ••••{w.payout.last4}</b>. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>
+        ? w.stripe && w.schedule?.interval !== 'manual' ? <Note className="note wallet-to">Stripe pays out to <b>{w.payout.holder} ••••{w.payout.last4}</b> automatically ({w.schedule.interval === 'daily' ? 'every working day' : w.schedule.interval === 'weekly' ? 'once a week' : 'once a month'}). <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>
+        : <Note className="note wallet-to">Withdrawals go to <b>{w.payout.holder} ••••{w.payout.last4}</b>. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>
         : <Gate tone="wait" title="No bank account connected">Connect one in Settings, Rent payments, to let tenants pay in RentWatch and to withdraw. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Open Settings</Btn></Gate>}
 
       <div className="tabs">

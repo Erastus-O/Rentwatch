@@ -183,6 +183,7 @@ function BookFlow({ homes, done, pre }) {
         // Demo only: the payment provider's page is simulated, including a declined payment.
         if (b.outcome === 'failed') throw new Error('The payment was declined (simulated). Nothing was taken and nothing was booked. Try another way to pay.');
         r = (await api('POST', `/api/tenancies/${t.id}/inventories/order`, { ...common, method: b.method })).result;
+        if (r.checkout?.url) { location.href = r.checkout.url; return; } // Live: pay on Stripe's Checkout page
       } else {
         r = (await api('POST', `/api/tenancies/${t.id}/inventories`, { ...common, conductor: b.who, clerkName: b.clerkName, clerkCompany: b.clerkCompany })).result;
       }

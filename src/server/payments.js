@@ -10,7 +10,10 @@ import { towards } from './receipts.js';
 
 const STALE_MS = 30 * 60e3; // an unfinished checkout older than this is treated as abandoned
 
-export function makePayments(db, repo, { demo, secret, outbox, settings, receipts }) {
+export function makePayments(db, repo, { demo, secret, outbox, settings, receipts, stripe }) {
+  const live = !!stripe?.enabled;
+  let hooks = {}; // set by the app: inventory and subscription events from Stripe
+  const setHooks = h => { hooks = { ...hooks, ...h }; };
   // A disputed card payment shows as such to both sides: open, it's 'disputed'; lost, 'reversed'.
   const disputeOf = id => db.get('SELECT status FROM payment_disputes WHERE payment_id = ?', id)?.status;
   const row = r => { const d = r.status === 'succeeded' && disputeOf(r.id); return { id: r.id, tenancyId: r.tenancy_id, amount: r.amount, method: r.method, status: d === 'open' ? 'disputed' : d === 'lost' ? 'reversed' : r.status, failure: r.failure || '', t: r.created_at, updated: r.updated_at }; };
@@ -26,16 +29,30 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     const amount = pence(body.amount);
     if (!Number.isFinite(amount) || amount < MIN_PAYMENT) throw bad(`Enter an amount of at least ${gbp(MIN_PAYMENT)}.`);
     if (amount > maxPayment(t)) throw bad(`The most you can pay at once is ${gbp(maxPayment(t))}: what you owe plus one month's rent.`);
-    if (!demo) throw new HttpError(503, "Online payments aren't switched on in this build yet.");
-    return db.tx(() => {
+    if (!live && !demo) throw new HttpError(503, "Online payments aren't switched on in this build yet.");
+    const start = () => db.tx(() => {
       const open = db.get(`SELECT * FROM payments WHERE tenancy_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`, tid);
       if (open && now() - open.created_at < STALE_MS) throw conflict('A payment is already in progress. Finish or cancel it first.');
       if (open) db.run(`UPDATE payments SET status = 'cancelled', failure = 'Checkout abandoned', updated_at = ? WHERE id = ?`, now(), open.id);
       const id = 'pay_' + uid();
       db.run(`INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, created_at, updated_at) VALUES (?,?,?,?,?,?, 'pending', ?, ?, ?)`,
-        id, t.orgId, tid, user.id, amount, body.method, 'demo', now(), now());
+        id, t.orgId, tid, user.id, amount, body.method, live ? 'stripe' : 'demo', now(), now());
       return { id, amount, method: body.method, status: 'pending', checkout: { simulated: true } };
     });
+    if (!live) return start();
+    // Stripe: a Checkout session on the landlord's own Stripe account, offering the method the tenant chose.
+    return (async () => {
+      const acct = settings.get(t.orgId).payments.stripe;
+      const p = start();
+      try {
+        const cs = await stripe.rentCheckout({ account: acct.account, pmcId: acct.pmc, paymentId: p.id, tenancyId: tid, amount, description: `Rent for ${t.address}`, email: user.email, reference: t.ref, method: body.method });
+        db.run('UPDATE payments SET provider_ref = ?, checkout_url = ?, updated_at = ? WHERE id = ?', cs.id, cs.url, now(), p.id);
+        return { ...p, checkout: { url: cs.url } };
+      } catch (e) {
+        db.run(`UPDATE payments SET status = 'failed', failure = ?, updated_at = ? WHERE id = ?`, 'Checkout could not start', now(), p.id);
+        throw e;
+      }
+    })();
   }
 
   function cancel(user, id) {
@@ -119,7 +136,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
   function dispute(id, status, reason = '') {
     const p = db.get('SELECT * FROM payments WHERE id = ?', id);
     if (!p) throw notFound();
-    if (p.status !== 'succeeded' || p.method !== 'card') throw conflict('Only a completed card payment can be disputed.');
+    if (p.status !== 'succeeded' || p.method === 'bank') throw conflict('Only a completed card or Direct Debit payment can be disputed.');
     const d = db.get('SELECT * FROM payment_disputes WHERE payment_id = ?', id);
     const say = (t, text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
     if (status === 'opened') {
@@ -158,6 +175,65 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     db.run('UPDATE payment_disputes SET status = ?, fee = ?, closed_at = ? WHERE id = ?', won ? 'won' : 'lost', won ? 0 : DISPUTE_FEE, now(), d.id);
     notifyOwner(db, outbox, p.org_id, 'paymentFailed', { tid: p.tenancy_id, subject: won ? `Dispute won: ${gbp(p.amount)} returned` : `Dispute lost: ${gbp(p.amount)} is owed as rent`, body: won ? 'The payment is back in your wallet and on the rent account.' : `The payment stays off the rent account and a ${gbp(DISPUTE_FEE)} dispute fee was charged. Use Trigger message on the tenancy's Recovery tab to follow it up.`, dedupe: `dispute:${id}:${status}` });
     return { status: won ? 'won' : 'lost' };
+  }
+
+  /* ---------- Stripe events ---------- */
+  // Each event is applied once (Stripe may send it more than once), and only after its signature is checked.
+  const byRef = (obj, md = obj?.metadata || {}) => (md.payment && db.get('SELECT * FROM payments WHERE id = ?', md.payment))
+    || (obj?.payment_intent && db.get('SELECT * FROM payments WHERE provider_intent = ?', obj.payment_intent))
+    || (obj?.id && db.get('SELECT * FROM payments WHERE provider_ref = ? OR provider_intent = ?', obj.id, obj.id));
+  async function succeed(p, account, intent) {
+    if (intent) db.run('UPDATE payments SET provider_intent = ? WHERE id = ?', intent, p.id);
+    let fee = null;
+    try { if (intent) fee = await stripe.feeFor(account, intent); } catch { /* the estimate stands until Stripe's figure is known */ }
+    if (Number.isInteger(fee)) db.run('UPDATE payments SET fee = ? WHERE id = ?', fee, p.id);
+    return settle(p.id, 'succeeded');
+  }
+  async function stripeEvent(ev) {
+    if (!ev?.id || !ev.type) throw bad('Invalid event.');
+    if (db.get('SELECT id FROM payment_events WHERE id = ?', ev.id)) return { duplicate: true };
+    const obj = ev.data?.object || {}, md = obj.metadata || {};
+    let out = { ignored: true };
+    switch (ev.type) {
+      case 'account.updated': out = settings.stripeAccountUpdated(obj); break;
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded':
+        if (md.kind === 'rent') {
+          const p = byRef(obj);
+          if (!p) break;
+          if (obj.payment_intent) db.run('UPDATE payments SET provider_intent = ? WHERE id = ?', obj.payment_intent, p.id);
+          // Pay by bank and Direct Debit can complete Checkout before the money arrives: wait for async_payment_succeeded.
+          out = obj.payment_status === 'paid' ? await succeed(p, ev.account, obj.payment_intent) : { status: 'processing' };
+        } else if (md.kind && hooks[md.kind]) out = (await hooks[md.kind](ev, obj)) || { ok: true };
+        break;
+      case 'checkout.session.async_payment_failed':
+      case 'payment_intent.payment_failed': {
+        const p = byRef(obj);
+        if (p && p.status === 'pending') out = settle(p.id, 'failed', { failure: obj.last_payment_error?.message || "The bank didn't confirm the payment." });
+        break;
+      }
+      case 'checkout.session.expired': {
+        const p = md.kind === 'rent' && byRef(obj);
+        if (p && p.status === 'pending') { db.run(`UPDATE payments SET status = 'cancelled', failure = 'Checkout expired', updated_at = ? WHERE id = ?`, now(), p.id); out = { status: 'cancelled' }; }
+        else if (md.kind && hooks[md.kind]) out = (await hooks[md.kind](ev, obj)) || { ok: true };
+        break;
+      }
+      case 'charge.dispute.created':
+      case 'charge.dispute.closed': {
+        const p = byRef({ payment_intent: obj.payment_intent });
+        if (!p) break;
+        if (ev.type === 'charge.dispute.created') out = dispute(p.id, 'opened', obj.reason ? `Reason given: ${String(obj.reason).replace(/_/g, ' ')}` : '');
+        else if (['won', 'lost'].includes(obj.status)) out = dispute(p.id, obj.status);
+        break;
+      }
+      case 'payout.paid':
+      case 'payout.failed': out = hooks.payout ? hooks.payout(ev, obj) : out; break;
+      case 'invoice.paid': case 'invoice.payment_failed': case 'customer.subscription.deleted':
+        if (hooks.subscription) out = (await hooks.subscription(ev, obj)) || { ok: true };
+        break;
+    }
+    db.run('INSERT OR IGNORE INTO payment_events (id, payment_id, received_at, outcome) VALUES (?,?,?,?)', ev.id, md.payment || obj.id || null, now(), out?.status || ev.type);
+    return out;
   }
 
   // Demo only: the landlord can simulate the tenant's bank disputing a card payment, and the bank's decision.
@@ -231,5 +307,5 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     return n;
   }
 
-  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, demoDwp, sendReminders };
+  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, demoDwp, sendReminders, stripeEvent, setHooks, live };
 }

@@ -50,6 +50,8 @@ export function TenantHome({ t, preview = false }) {
       submit: async v => {
         try {
           const r = await api('POST', tPath(t, '/payments'), v, { 'Idempotency-Key': newKey() });
+          // Live: Stripe's own Checkout page. Demo: a stand-in for it.
+          if (r.payment.checkout?.url) { location.href = r.payment.checkout.url; return; }
           setTimeout(() => checkout(r.payment), 0);
         } catch (e) { return e.message; }
       },

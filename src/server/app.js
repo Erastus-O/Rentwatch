@@ -9,6 +9,7 @@ import { makeOutbox } from './outbox.js';
 import { makeMarket } from './market.js';
 import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
+import { makeStripe } from './stripe.js';
 import { makePayments } from './payments.js';
 import { makeWallet } from './wallet.js';
 import { makeReceipts } from './receipts.js';
@@ -30,7 +31,7 @@ const STATIC = {
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
 };
-const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook'];
+const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook'];
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -43,21 +44,35 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {} } = {}) {
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
   const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });
-  const billing = makeBilling(db, { secret: webhookSecret });
+  // Stripe processes every payment once configured; without a secret key the simulated provider stands in.
+  const stripe = makeStripe(stripeOpts || {});
+  const billing = makeBilling(db, { secret: webhookSecret, stripe });
   const market = makeMarket(db, { outbox });
   const properties = makeProperties(db, repo);
-  const settings = makeSettings(db, { demo });
+  const settings = makeSettings(db, { demo, stripe });
   const receipts = makeReceipts(db);
-  const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts });
-  const wallet = makeWallet(db, repo, { demo, settings, outbox });
+  const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts, stripe });
+  const wallet = makeWallet(db, repo, { demo, settings, outbox, stripe });
   const documents = makeDocuments(db, repo, { outbox });
   const insurance = makeInsurance(db, repo, { outbox });
-  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet, receipts };
+  const deps = { db, repo, auth, outbox, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe };
+  // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
+  payments.setHooks({
+    payout: (ev, po) => wallet.payoutEvent(ev, po),
+    subscription: (ev, obj) => billing.stripeEvent(ev, obj),
+    inventory: (ev, obj) => {
+      const md = obj.metadata || {};
+      if (!md.tenancy || !md.inventory) return { ignored: true };
+      const outcome = ev.type === 'checkout.session.expired' ? 'expired' : obj.payment_status === 'paid' ? 'paid' : null;
+      if (!outcome) return { status: 'processing' };
+      return repo.mutate(md.tenancy, t => C.paidInventory(t, { invId: md.inventory, intent: obj.payment_intent, session: obj.id, outcome }, { audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev }) }));
+    },
+  });
   properties.migrate();
   repo.hooks.onShortfall = (t, amount) => {
     notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. The tenant has been sent a neutral notice with ways to pay, say they've paid or dispute it. Open RentWatch to follow it up.`, dedupe: `shortfall:${t.id}:${T0()}` });
@@ -119,7 +134,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const route = (method, path, handler, opts = {}) => {
     const keys = [];
     const re = new RegExp('^' + path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-    routes.push({ method, re, keys, handler, auth: opts.auth !== false, idempotent: !!opts.idempotent, bodyLimit: opts.bodyLimit });
+    routes.push({ method, re, keys, handler, auth: opts.auth !== false, idempotent: !!opts.idempotent, async: !!opts.async, bodyLimit: opts.bodyLimit });
   };
 
   // Session
@@ -133,7 +148,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
-      serverNow: now(), demo, user: publicUser(user),
+      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: LIMIT },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
@@ -347,11 +362,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('PUT', '/api/properties/:id', ({ user, params, body }) => properties.update(user, params.id, body));
 
   // Rent payments
-  route('POST', '/api/tenancies/:id/payments', ({ user, params, body }) => ({ ok: true, payment: payments.create(user, params.id, body) }), { idempotent: true });
+  route('POST', '/api/tenancies/:id/payments', async ({ user, params, body }) => ({ ok: true, payment: await payments.create(user, params.id, body) }), { idempotent: true, async: true });
   // The landlord's wallet: rent paid in RentWatch, and withdrawals to their bank account.
   route('GET', '/api/wallet', ({ user }) => wallet.get(user));
   route('GET', '/api/receipts/:id', ({ user, params }) => receipts.pdf(user, params.id));
-  route('POST', '/api/wallet/withdrawals', ({ user, body, idem }) => ({ ok: true, withdrawal: wallet.withdraw(user, body, idem) }), { idempotent: true });
+  route('POST', '/api/wallet/withdrawals', async ({ user, body, idem }) => ({ ok: true, withdrawal: await wallet.withdraw(user, body, idem) }), { idempotent: true, async: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
   route('POST', '/api/payments/:id/demo-dispute', ({ user, params, body }) => ({ ok: true, ...payments.demoDispute(user, params.id, ['opened', 'won', 'lost'].includes(body.status) ? body.status : 'opened') }));
   route('POST', '/api/payments/:id/demo-complete', ({ user, params, body }) => ({ ok: true, ...payments.demoComplete(user, params.id, body.outcome) }));
@@ -360,7 +375,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Landlord settings
   route('PUT', '/api/settings/profile', ({ user, body }) => { ownerOnly(user); settings.updateProfile(user, body); return { ok: true }; });
   route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); return { ok: true }; });
-  route('PUT', '/api/settings/payments', ({ user, body }) => { ownerOnly(user); settings.updatePayments(user, body); return { ok: true }; });
+  route('PUT', '/api/settings/payments', async ({ user, body }) => { ownerOnly(user); await settings.updatePayments(user, body); return { ok: true }; });
+  // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
+  route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });
+  // Every Stripe event (the landlords' Connect accounts and RentWatch's own account) arrives here, signed.
+  route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
   route('POST', '/api/settings/payments/disconnect', ({ user }) => { ownerOnly(user); settings.disconnectPayout(user); return { ok: true }; });
   route('PUT', '/api/settings/notifications', ({ user, body }) => { ownerOnly(user); settings.updateNotifications(user, body); return { ok: true }; });
@@ -399,12 +418,22 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
 
   // Inventories
   route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));
-  route('POST', '/api/tenancies/:id/inventories/order', args => {
-    if (!demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
-    return tcmd(C.orderInventory)(args);
+  route('POST', '/api/tenancies/:id/inventories/order', async args => {
+    if (!stripe.enabled && !demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
+    const r = tcmd((t, b, ctx) => C.orderInventory(t, b, { ...ctx, stripeLive: stripe.enabled }))(args);
+    if (!r.result?.pay) return r;
+    // Stripe: the landlord pays RentWatch for the clerk's visit through Checkout; the booking is held until then.
+    const { id, amount, ref } = r.result, t = repo.load(args.params.id);
+    const cs = await stripe.platformCheckout({ kind: 'inventory', ref, amount, description: `Inventory at ${t.address} (${ref})`, email: args.user.email, metadata: { tenancy: t.id, inventory: id }, back: 'inventories' });
+    return { ok: true, result: { ...r.result, checkout: { url: cs.url } } };
   });
   // No route to move a booking: once set, the date stays. Cancel and book again instead.
-  route('POST', '/api/tenancies/:id/inventories/:iid/cancel', ({ user, params, body }) => tcmd(C.cancelInventory)({ user, params, body: { ...body, invId: params.iid } }));
+  route('POST', '/api/tenancies/:id/inventories/:iid/cancel', async ({ user, params, body }) => {
+    const r = tcmd(C.cancelInventory)({ user, params, body: { ...body, invId: params.iid } });
+    // A booking paid through Stripe and cancelled before the day is refunded through Stripe.
+    if (r.result?.refund && stripe.enabled) await stripe.refund(r.result.refund.intent, r.result.refund.amount, { key: r.result.refund.key });
+    return r;
+  });
   route('POST', '/api/tenancies/:id/inventories/:iid/complete', ({ user, params, body }) => tcmd(C.completeInventory)({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/tenant/inventories/:iid/attendance', ({ user, params, body }) => tcmd(C.tenantInventoryAttendance, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
   route('POST', '/api/tenancies/:id/tenant/inventories/:iid/response', ({ user, params, body }) => tcmd(C.tenantInventoryResponse, ['tenant'])({ user, params, body: { ...body, invId: params.iid } }));
@@ -423,9 +452,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));
 
   // Billing
-  route('POST', '/api/billing/checkout', ({ user }) => { ownerOnly(user); return { ok: true, ...billing.checkout(user.org_id) }; });
-  route('POST', '/api/billing/cancel', ({ user }) => { ownerOnly(user); billing.cancel(user.org_id); return { ok: true }; });
-  route('POST', '/api/billing/reactivate', ({ user }) => { ownerOnly(user); billing.reactivate(user.org_id); return { ok: true }; });
+  route('POST', '/api/billing/checkout', async ({ user }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email)) }; });
+  route('POST', '/api/billing/cancel', async ({ user }) => { ownerOnly(user); await billing.cancel(user.org_id); return { ok: true }; });
+  route('POST', '/api/billing/reactivate', async ({ user }) => { ownerOnly(user); await billing.reactivate(user.org_id); return { ok: true }; });
   route('POST', '/api/billing/webhook', ({ rawBody, req }) => ({ ok: true, ...billing.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });
 
   // Demo-only helpers
@@ -475,7 +504,21 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
         const key = String(req.headers['idempotency-key'] || '').slice(0, 100);
         if (!key) throw bad('An Idempotency-Key header is required.');
         args.idem = key;
-        out = await db.tx(() => {
+        const seen = () => {
+          const prev = db.get('SELECT * FROM idempotency WHERE user_id = ? AND key = ?', user.id, key);
+          if (!prev) return null;
+          if (prev.route !== req.method + ' ' + url.pathname) throw new HttpError(422, 'This idempotency key was used for a different request.');
+          return { __replay: true, status: prev.status, body: JSON.parse(prev.body) };
+        };
+        // A handler that waits on the payment provider can't run inside one database transaction: it records its
+        // result afterwards, and the provider's own idempotency key stops a repeated request charging twice.
+        if (r.async) out = seen() || await (async () => {
+          const result = await r.handler(args);
+          try { db.run('INSERT INTO idempotency (user_id, key, route, status, body, created_at) VALUES (?,?,?,?,?,?)', user.id, key, req.method + ' ' + url.pathname, 200, JSON.stringify(result), now()); }
+          catch (e) { if (!/UNIQUE/.test(e.message)) throw e; return seen(); }
+          return result;
+        })();
+        else out = await db.tx(() => {
           const prev = db.get('SELECT * FROM idempotency WHERE user_id = ? AND key = ?', user.id, key);
           if (prev) {
             if (prev.route !== req.method + ' ' + url.pathname) throw new HttpError(422, 'This idempotency key was used for a different request.');

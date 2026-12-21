@@ -10,12 +10,14 @@ import { notifyOwner } from './settings.js';
 const nextWorkingDay = d => { let x = addDays(d, 1); while ([0, 6].includes(new Date(x + 'T12:00:00Z').getUTCDay())) x = addDays(x, 1); return x; };
 const dateOf = ms => new Date(ms).toISOString().slice(0, 10);
 
-export function makeWallet(db, repo, { demo, settings, outbox }) {
+export function makeWallet(db, repo, { demo, settings, outbox, stripe }) {
+  const live = !!stripe?.enabled;
   const ownerOnly = user => { if (user.role !== 'owner') throw notFound(); };
 
   // One payment as the wallet sees it: fee, what the landlord receives, and whether it is clearing, available or disputed.
   function describe(p, today = T0()) {
-    const fee = p.status === 'succeeded' ? payFee(p.method, p.amount) : 0;
+    // Stripe's actual fee once it's known; until then (and in the demo) the published rate.
+    const fee = p.status === 'succeeded' ? (Number.isInteger(p.fee) ? p.fee : payFee(p.method, p.amount)) : 0;
     const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
     // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.
     const d = db.get('SELECT status, fee, reason, opened_at, closed_at FROM payment_disputes WHERE payment_id = ?', p.id);
@@ -49,30 +51,57 @@ export function makeWallet(db, repo, { demo, settings, outbox }) {
       receivedThisMonth: sum(payments.filter(p => p.state !== 'failed' && p.paidOn.startsWith(month)), p => p.amount),
       feesThisMonth: sum(payments.filter(p => p.state !== 'failed' && p.paidOn.startsWith(month)), p => p.fee),
       withdrawn: out, payout: payout ? { holder: payout.holder, last4: payout.last4 } : null,
+      schedule: settings.get(orgId).payments.payoutSchedule, stripe: live,
       payments, withdrawals, nextArrival: nextWorkingDay(today),
     };
   }
 
   function get(user) { ownerOnly(user); return summary(user.org_id); }
 
-  // Moves available money to the landlord's connected bank account. One request per Idempotency-Key.
-  function withdraw(user, body, idem) {
+  // Moves available money to the landlord's connected bank account. One request per Idempotency-Key. With Stripe this
+  // is a payout from the landlord's Stripe balance, possible when they chose to be paid out only when they withdraw.
+  async function withdraw(user, body, idem) {
     ownerOnly(user);
-    return db.tx(() => {
-      if (idem) { const seen = db.get('SELECT id, amount FROM withdrawals WHERE idem = ?', idem); if (seen) return { id: seen.id, amount: seen.amount, duplicate: true }; }
-      const s = summary(user.org_id);
-      if (!s.payout) throw bad('Connect a bank account in Settings, Rent payments, before withdrawing.');
-      if (!demo) throw new HttpError(503, "Withdrawals go through the payment provider, which isn't switched on in this build yet.");
-      const amount = pence(body.amount);
-      if (!Number.isFinite(amount) || amount < MIN_WITHDRAWAL) throw bad(`Withdraw at least ${gbp(MIN_WITHDRAWAL)}.`);
-      if (amount > s.available) throw conflict(s.available ? `You can withdraw up to ${gbp(s.available)} now. Money still clearing isn't available yet.` : 'Nothing is available to withdraw yet.');
-      const id = 'wd_' + uid(), arrives = nextWorkingDay(T0()), bank = `${s.payout.holder} ••••${s.payout.last4}`;
-      db.run('INSERT INTO withdrawals (id, org_id, amount, status, bank, arrives, idem, by_name, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        id, user.org_id, amount, 'sent', bank, arrives, idem || null, user.name, now());
-      notifyOwner(db, outbox, user.org_id, 'paymentReceived', { subject: `Withdrawal of ${gbp(amount)} on its way`, body: `${gbp(amount)} is on its way to ${bank} and should arrive by ${fD(arrives)}.`, dedupe: 'wd:' + id });
-      return { id, amount, arrives, bank };
-    });
+    const seen = idem && db.get('SELECT id, amount FROM withdrawals WHERE idem = ?', idem);
+    if (seen) return { id: seen.id, amount: seen.amount, duplicate: true };
+    const s = summary(user.org_id);
+    if (!s.payout) throw bad('Connect a bank account in Settings, Rent payments, before withdrawing.');
+    if (!live && !demo) throw new HttpError(503, "Withdrawals go through the payment provider, which isn't switched on in this build yet.");
+    const amount = pence(body.amount);
+    if (!Number.isFinite(amount) || amount < MIN_WITHDRAWAL) throw bad(`Withdraw at least ${gbp(MIN_WITHDRAWAL)}.`);
+    if (amount > s.available) throw conflict(s.available ? `You can withdraw up to ${gbp(s.available)} now. Money still clearing isn't available yet.` : 'Nothing is available to withdraw yet.');
+    const id = 'wd_' + uid(), bank = `${s.payout.holder} ••••${s.payout.last4}`;
+    let arrives = nextWorkingDay(T0()), ref = null;
+    if (live) {
+      if (s.schedule.interval !== 'manual') throw conflict('Stripe pays you out automatically. To withdraw yourself, choose "Only when I withdraw" for payouts in Settings, Rent payments.');
+      const acct = settings.get(user.org_id).payments.stripe?.account;
+      const po = await stripe.payout(acct, amount, 'withdraw:' + (idem || id));
+      ref = po.id;
+      if (po.arrival_date) arrives = dateOf(po.arrival_date * 1000);
+    }
+    db.run('INSERT INTO withdrawals (id, org_id, amount, status, bank, arrives, idem, by_name, created_at, provider_ref) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      id, user.org_id, amount, 'sent', bank, arrives, idem || null, user.name, now(), ref);
+    notifyOwner(db, outbox, user.org_id, 'paymentReceived', { subject: `Withdrawal of ${gbp(amount)} on its way`, body: `${gbp(amount)} is on its way to ${bank} and should arrive by ${fD(arrives)}.`, dedupe: 'wd:' + id });
+    return { id, amount, arrives, bank };
   }
 
-  return { get, withdraw, summary, forTenancy };
+  // Stripe's payout events: a withdrawal arrived or failed, or Stripe paid out on the landlord's automatic schedule.
+  function payoutEvent(ev, po) {
+    const row = db.all('SELECT org_id, doc FROM org_settings').find(r => JSON.parse(r.doc).payments?.stripe?.account === ev.account);
+    if (!row) return { ignored: true };
+    const w = db.get('SELECT * FROM withdrawals WHERE provider_ref = ?', po.id);
+    if (ev.type === 'payout.failed') {
+      if (w) db.run(`UPDATE withdrawals SET status = 'failed' WHERE id = ?`, w.id);
+      notifyOwner(db, outbox, row.org_id, 'paymentFailed', { subject: 'A payout to your bank failed', body: `Stripe couldn't pay ${gbp(po.amount)} to your bank${po.failure_message ? `: ${po.failure_message}` : ''}. The money is back in your balance. Check your bank details in Stripe.`, dedupe: 'pofail:' + po.id });
+      return { status: 'failed' };
+    }
+    if (!w) {
+      const p = settings.get(row.org_id).payments.payout || {};
+      db.run('INSERT INTO withdrawals (id, org_id, amount, status, bank, arrives, idem, by_name, created_at, provider_ref) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'wd_' + uid(), row.org_id, po.amount, 'sent', `${p.holder || 'Your bank'} ••••${p.last4 || ''}`, dateOf((po.arrival_date || Math.floor(now() / 1000)) * 1000), null, 'Stripe (automatic payout)', now(), po.id);
+    }
+    return { status: 'paid' };
+  }
+
+  return { get, withdraw, summary, forTenancy, payoutEvent };
 }

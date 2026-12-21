@@ -9,9 +9,9 @@ export const setClock = ms => { clock = ms; };
 export const advance = ms => { clock += ms; };
 setNow(() => clock);
 
-export async function start() {
+export async function start(opts = {}) {
   clock = NOON;
-  const app = createApp({ dispatchDelayMs: 60e3 });
+  const app = createApp({ dispatchDelayMs: 60e3, ...opts });
   await app.seed();
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;

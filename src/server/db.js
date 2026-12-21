@@ -127,10 +127,11 @@ CREATE TABLE IF NOT EXISTS payments (
   tenancy_id TEXT NOT NULL REFERENCES tenancies(id),
   user_id TEXT REFERENCES users(id),
   amount INTEGER NOT NULL CHECK (amount > 0),
-  method TEXT NOT NULL CHECK (method IN ('bank','card')),
+  method TEXT NOT NULL CHECK (method IN ('bank','card','bacs')),
   status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled')),
   provider TEXT NOT NULL, provider_ref TEXT, failure TEXT, entry_id TEXT,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  provider_intent TEXT, fee INTEGER, checkout_url TEXT
 );
 CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
 -- A numbered receipt for every payment the tenant makes (in RentWatch or by the DWP).
@@ -148,7 +149,7 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   amount INTEGER NOT NULL CHECK (amount > 0),
   status TEXT NOT NULL CHECK (status IN ('sent','failed')),
   bank TEXT NOT NULL, arrives TEXT NOT NULL, idem TEXT UNIQUE, by_name TEXT,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL, provider_ref TEXT
 );
 CREATE INDEX IF NOT EXISTS withdrawals_org ON withdrawals(org_id, created_at);
 -- A card payment the tenant's bank has disputed (a chargeback). The money is taken back while it is decided.
@@ -218,6 +219,26 @@ export function openDb(file = ':memory:') {
 
 // Small in-place migrations for databases created by earlier builds.
 function migrate(db) {
+  // Payments gained Bacs Direct Debit and Stripe's references and actual fee; withdrawals a Stripe payout reference.
+  const pay = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'`).get();
+  if (pay && !String(pay.sql).includes("'bacs'")) {
+    db.exec(`BEGIN;
+      DROP INDEX IF EXISTS payments_tenancy;
+      ALTER TABLE payments RENAME TO payments_old;
+      CREATE TABLE payments (
+        id TEXT PRIMARY KEY, org_id TEXT NOT NULL, tenancy_id TEXT NOT NULL REFERENCES tenancies(id), user_id TEXT REFERENCES users(id),
+        amount INTEGER NOT NULL CHECK (amount > 0), method TEXT NOT NULL CHECK (method IN ('bank','card','bacs')),
+        status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled')),
+        provider TEXT NOT NULL, provider_ref TEXT, failure TEXT, entry_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        provider_intent TEXT, fee INTEGER, checkout_url TEXT);
+      INSERT INTO payments (id, org_id, tenancy_id, user_id, amount, method, status, provider, provider_ref, failure, entry_id, created_at, updated_at)
+        SELECT id, org_id, tenancy_id, user_id, amount, method, status, provider, provider_ref, failure, entry_id, created_at, updated_at FROM payments_old;
+      DROP TABLE payments_old;
+      CREATE INDEX payments_tenancy ON payments(tenancy_id, created_at);
+      COMMIT;`);
+  }
+  const wd = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'withdrawals'`).get();
+  if (wd && !String(wd.sql).includes('provider_ref')) db.exec('ALTER TABLE withdrawals ADD COLUMN provider_ref TEXT');
   // Documents gained more kinds (now checked in code, not by a CHECK) and a record of when the tenant was told.
   // SQLite can't alter a CHECK, so rebuild the table.
   const d = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'`).get();

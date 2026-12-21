@@ -815,9 +815,29 @@ export function orderInventory(t, body, ctx) {
   const amount = INV_PRICES[type];
   const { id } = bookInventory(t, { ...body, type, conductor: 'clerk', clerkName: PANEL_CLERK.name, clerkCompany: PANEL_CLERK.company }, ctx);
   const inv = findInv(t, id);
-  inv.order = { amount, method, status: 'paid', ref: 'INV-' + id.slice(0, 8).toUpperCase(), paidAt: now(), by: ctx.actor, simulated: true };
-  ctx.audit(`Paid ${gbp(amount)} for the ${invLabel(type).toLowerCase()} (${INV_PAY.find(m => m[0] === method)[1].toLowerCase()}, reference ${inv.order.ref}).`);
-  return { id, amount, ref: inv.order.ref, clerk: PANEL_CLERK.name };
+  const ref = 'INV-' + id.slice(0, 8).toUpperCase();
+  // With Stripe the booking waits for payment through Stripe Checkout; Stripe's event marks it paid (paidInventory).
+  if (ctx.stripeLive) {
+    inv.order = { amount, method, status: 'awaiting_payment', ref, by: ctx.actor, provider: 'stripe' };
+    ctx.audit(`Booked the ${invLabel(type).toLowerCase()}; waiting for payment of ${gbp(amount)} (reference ${ref}).`);
+    return { id, amount, ref, clerk: PANEL_CLERK.name, pay: true };
+  }
+  inv.order = { amount, method, status: 'paid', ref, paidAt: now(), by: ctx.actor, simulated: true };
+  ctx.audit(`Paid ${gbp(amount)} for the ${invLabel(type).toLowerCase()} (${INV_PAY.find(m => m[0] === method)[1].toLowerCase()}, reference ${ref}).`);
+  return { id, amount, ref, clerk: PANEL_CLERK.name };
+}
+// Stripe confirmed (or gave up on) the payment for a booking.
+export function paidInventory(t, { invId, intent, session, outcome }, ctx) {
+  const inv = (t.inventories || []).find(i => i.id === invId);
+  if (!inv?.order || inv.order.status !== 'awaiting_payment') return { ignored: true };
+  if (outcome === 'paid') {
+    Object.assign(inv.order, { status: 'paid', paidAt: now(), intent, session });
+    ctx.audit(`Paid ${gbp(inv.order.amount)} for the ${invLabel(inv.type).toLowerCase()} through Stripe (reference ${inv.order.ref}).`);
+    return { status: 'paid' };
+  }
+  inv.order.status = 'unpaid'; inv.status = 'cancelled'; inv.cancelled = { t: now(), reason: 'Not paid' };
+  ctx.audit(`The ${invLabel(inv.type).toLowerCase()} booking was released because it wasn't paid for.`);
+  return { status: 'released' };
 }
 
 export function cancelInventory(t, body, ctx) {
@@ -830,7 +850,8 @@ export function cancelInventory(t, body, ctx) {
     const refund = i.date > T0();
     i.order.status = refund ? 'refunded' : 'kept'; i.order.closedAt = now();
     ctx.audit(refund ? `${gbp(i.order.amount)} refunded for the cancelled ${invLabel(i.type).toLowerCase()}.` : `The ${gbp(i.order.amount)} fee is kept because the booking was cancelled on the day.`);
-  }
+    if (refund && i.order.intent) return { refund: { amount: i.order.amount, intent: i.order.intent, key: 'inv-refund:' + i.id } };
+  } else if (i.order?.status === 'awaiting_payment') { i.order.status = 'unpaid'; }
 }
 
 export function completeInventory(t, body, ctx) {
