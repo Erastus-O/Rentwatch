@@ -203,6 +203,27 @@ export function makeMarket(db, { outbox } = {}) {
     return { id };
   }
 
+  // From the public website, without an account: the landlord sees it with their other enquiries and replies by email.
+  function enquireGuest(listingId, body) {
+    const l = db.get(`SELECT * FROM listings WHERE id = ? AND status = 'live'`, listingId);
+    if (!l) throw bad('This advert is no longer live.');
+    const kind = body.kind === 'viewing' ? 'viewing' : 'enquiry';
+    const name = str(body.name, 120), email = str(body.email, 200).toLowerCase(), phone = str(body.phone, 30), message = str(body.message, 1500);
+    if (!name) throw bad('Enter your name.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email, so the landlord can reply.');
+    if (message.length < 10) throw bad('Write a short message to the landlord.');
+    const preferred = kind === 'viewing' ? str(body.preferred, 200) : '';
+    if (kind === 'viewing' && !preferred) throw bad('Say when you could view the home.');
+    if (!body.consent) throw bad('Agree to your details being passed to the landlord.');
+    // A repeat from the same email gets the same answer, without a second enquiry.
+    if (db.get(`SELECT id FROM enquiries WHERE listing_id = ? AND email = ? AND user_id IS NULL AND status != 'closed'`, listingId, email)) return { ok: true };
+    const id = uid();
+    db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, created_at) VALUES (?,?,?,NULL,?,?,?,?,?,?, 'new', ?)`,
+      id, listingId, l.org_id, kind, name, email, phone, message, preferred, now());
+    notifyOwner(db, outbox, l.org_id, 'enquiry', { subject: 'New enquiry about ' + JSON.parse(l.doc).title, body: 'Open RentWatch to read and reply.', dedupe: 'enquiry:' + id });
+    return { ok: true };
+  }
+
   function reply(user, id, body) {
     const e = db.get('SELECT * FROM enquiries WHERE id = ?', id);
     if (!e || user.role !== 'owner' || e.org_id !== user.org_id) throw notFound();
@@ -214,5 +235,5 @@ export function makeMarket(db, { outbox } = {}) {
     return { ok: true };
   }
 
-  return { publicHomes, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
+  return { publicHomes, enquireGuest, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
 }

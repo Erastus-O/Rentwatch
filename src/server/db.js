@@ -201,6 +201,15 @@ CREATE TABLE IF NOT EXISTS enquiries (
   reply TEXT, replied_at INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS enquiries_once ON enquiries(listing_id, user_id) WHERE user_id IS NOT NULL AND status != 'closed';
+-- Inventory companies asking to join RentWatch's clerk panel, from the public website.
+CREATE TABLE IF NOT EXISTS partner_applications (
+  id TEXT PRIMARY KEY,
+  company TEXT NOT NULL, contact TEXT NOT NULL, email TEXT NOT NULL, phone TEXT,
+  doc TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('new','reviewing','approved','declined')),
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS partner_once ON partner_applications(email) WHERE status IN ('new','reviewing');
 CREATE TABLE IF NOT EXISTS idempotency (
   user_id TEXT NOT NULL, key TEXT NOT NULL, route TEXT NOT NULL,
   status INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -289,6 +298,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

@@ -18,6 +18,7 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
+import { checkPartner } from '../shared/partners.js';
 import { now, T0, normPC, LIMIT, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -159,6 +160,17 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
+  route('POST', '/api/public/homes/:id/enquiries', ({ params, body }) => market.enquireGuest(params.id, body), { auth: false, bodyLimit: 8 * 1024 });
+  // Inventory companies applying to join the clerk panel, from the website. One open application per email; a repeat
+  // gets the same answer, so whether an email has applied is not revealed.
+  route('POST', '/api/public/partners', ({ body }) => {
+    const r = checkPartner(body);
+    if (r.error) throw bad(r.error);
+    const { company, contact, email, phone, ...doc } = r.value;
+    if (!db.get(`SELECT id FROM partner_applications WHERE email = ? AND status IN ('new','reviewing')`, email))
+      db.run(`INSERT INTO partner_applications (id, company, contact, email, phone, doc, status, created_at) VALUES (?,?,?,?,?,?, 'new', ?)`, uid(), company, contact, email, phone, JSON.stringify(doc), now());
+    return { ok: true };
+  }, { auth: false, bodyLimit: 8 * 1024 });
 
   // Accounts
   route('POST', '/api/auth/signup', async ({ body }) => {

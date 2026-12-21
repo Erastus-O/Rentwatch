@@ -57,6 +57,12 @@ npm test
 
 `npm run build:site-preview` writes `dist/site/index.html`, the website as one self-contained page. Its sign-up and demo buttons open the clickable demo; set `RW_APP_URL` to point them elsewhere.
 
+The website has three products in its top navigation:
+
+- **For landlords** (the home page): managing properties, rent payments (card, pay by bank and Direct Debit, with only the payment provider's fee), how it works and pricing.
+- **For inventory companies** (`#partners`): why and how to join RentWatch's inventory clerk panel, what's asked of clerks, and an application form (`POST /api/public/partners`, one open application per email).
+- **Rent a space** (`#rent`): every live advert, searched by location (a town, a postcode district or a neighbourhood named in adverts) and radius, bedrooms, rent a month, property type, and more filters (bathrooms, furnishing, move-in date, parking, outdoor space, Wi-Fi or bills included, step-free access), sorted by newest, rent, availability or distance. The search is kept in the address so it can be shared; searches and homes can be saved in the browser. Enquiries and viewing requests go to the landlord without an account (`POST /api/public/homes/:id/enquiries`). Distances use the centre of each home's postcode district, from `src/shared/geo-england.json`, derived from the ONS Postcode Directory and OS Open Names (Open Government Licence v3.0; contains OS data © Crown copyright and database right 2026; contains Royal Mail data © Royal Mail copyright and database right 2026; source: Office for National Statistics).
+
 ## Design system
 
 The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcore/ui) (React 19) for buttons, fields, selects, checkboxes, alerts, badges, KPI figures, cards, tabs, chips, tables, modals, progress and toasts. Its stylesheet supplies the tokens; `web/app.css` only lays out pages and styles plain content, using those tokens. Two small fixes for the library live at the end of `app.css`: visually hidden labels are kept at 1px (the library's `w-full` otherwise widens the page), and read-only drafts are shown as readable text instead of a disabled field.
@@ -82,7 +88,7 @@ web/               React client built on the NokGridCore design system (@nokgrid
   access.jsx owner.jsx tenancy.jsx possession.jsx tenant.jsx   screens
   app.css          page layout using the design-system tokens
   theme.css        RentWatch theme: overrides the design system's tokens (pink accent, Inter, radii)
-  site/            public website (Site.jsx, site.css), same design system and theme
+  site/            public website: Site.jsx (landlords), Partners.jsx, RentSpace.jsx, site.css; same design system and theme
 scripts/build.mjs  esbuild bundle of the app and the website into public/build (not committed)
 public/site.html   website shell, served at /
 public/index.html  app shell, served at /app

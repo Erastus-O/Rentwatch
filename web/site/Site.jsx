@@ -7,76 +7,59 @@ import { Kpi } from '@nokgridcore/ui/kpi';
 import { Tab } from '@nokgridcore/ui/tab';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Icon } from '@nokgridcore/ui/icon';
-import { ADVICE, LIMIT, PRICE, TRIAL_DAYS, amenityList } from '../../src/shared/domain.js';
-
-/* Where the app lives. The self-contained preview build points these at the clickable demo. */
-const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/app';
-const EXTERNAL_APP = /^https?:/.test(APP);
-const appLink = hash => (EXTERNAL_APP ? APP : APP + (hash ? '#' + hash : ''));
-const ext = href => (/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
-
-/* Hero photo: a London rooftop terrace at dusk. A relative path, so it works at / and in the preview. */
-const HERO_IMG = 'images/hero.jpg';
+import { ADVICE, LIMIT, PRICE, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
+import { appLink, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
+import RentSpace from './RentSpace.jsx';
+import Partners from './Partners.jsx';
 
 const PRICE_GBP = '£' + PRICE / 100;
 
-const NAV = [['#features', 'Features'], ['#how', 'How it works'], ['#homes', 'Homes to rent'], ['#pricing', 'Pricing'], ['#tenants', 'For tenants']];
+/* ---------- product navigation ---------- */
+// Three products: the landlord app (this page), the clerk panel for inventory companies, and homes to rent.
+// The site is one page; the address says which part is showing (#partners, #rent?…, otherwise the landlord pages).
+const LANDLORD_MENU = [
+  ['#features', 'Managing properties', 'One rent account per tenancy, evidence and reminders', 'Building'],
+  ['#payments', 'Rent payments', 'Card, pay by bank and Direct Debit, with receipts', 'Wallet'],
+  ['#how', 'How it works', 'What landlords and tenants each see', 'Route'],
+  ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
+];
+export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : hash === '#partners' ? 'partners' : 'landlords');
 
-/* ---------- small pieces ---------- */
-/* A link styled with the design system's Button classes, so navigation stays a real <a>. */
-const BTN_BASE = 'inline-flex items-center justify-center font-body font-medium leading-none rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nok-color-border-focus)]';
-const BTN_VARIANT = {
-  primary: 'bg-action-primary-default text-action-primary-text hover:bg-action-primary-hover active:bg-action-primary-pressed',
-  secondary: 'bg-action-secondary-default text-action-secondary-text hover:bg-action-secondary-hover active:bg-action-secondary-pressed',
-  tertiary: 'bg-action-tertiary-background border border-action-tertiary-border text-action-tertiary-text hover:bg-action-tertiary-hover hover:border-border-strong active:bg-action-tertiary-pressed',
-};
-const BTN_SIZE = {
-  sm: 'h-control-sm py-component-sm px-component-md gap-component-sm text-sm',
-  md: 'h-control-md py-component-md px-component-lg gap-component-md text-base',
-  lg: 'h-control-lg py-component-lg px-component-xl gap-component-lg text-base',
-};
-function Cta({ kind = 'primary', size = 'md', href, icon, children, className = '', ...p }) {
-  return (
-    <a href={href} className={[BTN_BASE, BTN_VARIANT[kind], BTN_SIZE[size], 'cta', className].join(' ')} {...ext(href)} {...p}>
-      {children}{icon && <Icon name={icon} size={size} aria-hidden="true" />}
-    </a>
-  );
-}
-const Pill = ({ children, tone = '' }) => <span className={'pill ' + tone}>{children}</span>;
-const SectionHead = ({ pill, title, sub, id }) => (
-  <header className="s-head">
-    {pill && <Pill>{pill}</Pill>}
-    <h2 id={id}>{title}</h2>
-    {sub && <p>{sub}</p>}
-  </header>
-);
-const Mark = ({ size = 32 }) => (
-  <span className="mark" style={{ width: size, height: size }} aria-hidden="true"><Icon name="Home" size="sm" color="white" /></span>
-);
-const Tick = ({ children, off }) => (
-  <li className={off ? 'off' : ''}><Icon name={off ? 'X' : 'Check'} size="sm" aria-hidden="true" /><span>{children}</span></li>
-);
-
-/* ---------- top navigation ---------- */
-function TopNav() {
-  const [menu, setMenu] = useState(false);
+function TopNav({ page }) {
+  const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
   useEffect(() => {
-    const close = e => e.key === 'Escape' && setMenu(false);
-    addEventListener('keydown', close);
-    return () => removeEventListener('keydown', close);
+    const key = e => { if (e.key === 'Escape') { setMenu(false); setSub(false); } };
+    const click = e => { if (!e.target.closest?.('.pn-item')) setSub(false); };
+    addEventListener('keydown', key); addEventListener('click', click);
+    return () => { removeEventListener('keydown', key); removeEventListener('click', click); };
   }, []);
+  const close = () => { setMenu(false); setSub(false); };
+  const cur = k => (page === k ? { 'aria-current': 'page', className: 'pn-link on' } : { className: 'pn-link' });
   return (
     <nav className="topnav" aria-label="Main">
       <div className="wrap topnav-in">
-        <a className="brand" href="#top"><Mark /><span>RentWatch</span></a>
+        <a className="brand" href="#top" onClick={close}><Mark /><span>RentWatch</span></a>
         <ul className={'links' + (menu ? ' open' : '')} id="site-menu">
-          {NAV.map(([h, l]) => <li key={h}><a href={h} onClick={() => setMenu(false)}>{l}</a></li>)}
+          <li className="pn-item">
+            <button type="button" {...cur('landlords')} aria-expanded={sub} aria-controls="pn-landlords" onClick={() => setSub(v => !v)}>
+              For landlords<Icon name="ChevronDown" size="xs" aria-hidden="true" />
+            </button>
+            <div className={'pn-menu' + (sub ? ' open' : '')} id="pn-landlords">
+              {LANDLORD_MENU.map(([h, l, d, ic]) => (
+                <a key={h} href={h} onClick={close}><span className="pn-ic"><Icon name={ic} size="sm" aria-hidden="true" /></span><span><b>{l}</b><small>{d}</small></span></a>
+              ))}
+            </div>
+          </li>
+          <li><a href="#partners" {...cur('partners')} onClick={close}>For inventory companies</a></li>
+          <li><a href="#rent" {...cur('rent')} onClick={close}>Rent a space</a></li>
           <li className="links-cta"><Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta></li>
           <li className="links-cta"><Cta size="sm" href={appLink('signup')}>Start free trial</Cta></li>
         </ul>
         <div className="topnav-ctas">
           <Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta>
-          <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>
+          {page === 'rent' ? <Cta size="sm" href={appLink('signup')}>Advertise a home</Cta>
+            : page === 'partners' ? <Cta size="sm" href="#apply">Apply to join</Cta>
+            : <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>}
         </div>
         <Button className="menu-btn" variant="tertiary" size="sm" icon={menu ? 'X' : 'Menu'} iconPosition="only"
           aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="site-menu" onClick={() => setMenu(m => !m)} />
@@ -308,38 +291,27 @@ function Features() {
   );
 }
 
-/* ---------- homes to rent ---------- */
-// Live adverts from landlords on RentWatch. The site asks the app's public list; the self-contained preview build
-// carries a snapshot instead (window.__RW_HOMES__). Enquiring needs a free tenant account.
-const gbp = p => '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
-const TYPES = { flat: 'Flat', house: 'House', room: 'Room', studio: 'Studio', maisonette: 'Maisonette', bungalow: 'Bungalow' };
-function Homes() {
-  const [homes, setHomes] = useState(typeof window !== 'undefined' && window.__RW_HOMES__ ? window.__RW_HOMES__ : null);
-  useEffect(() => {
-    if (homes) return;
-    fetch('/api/public/homes', { headers: { 'X-RentWatch': '1' } }).then(r => (r.ok ? r.json() : { homes: [] })).then(d => setHomes(d.homes || [])).catch(() => setHomes([]));
-  }, []);
-  if (!homes || !homes.length) return null;
+/* ---------- rent payments ---------- */
+function Payments() {
+  const fee = f => (f.pct ? `${f.pct}% + ${f.fixed}p` : `${f.fixed}p`) + (f.cap ? `, at most ${gbp(f.cap)}` : '');
+  const ways = [
+    ['Banknote', 'Pay by bank', `Straight from the tenant's banking app. ${fee(PAY_FEES.bank)} a payment; clears in ${CLEAR_DAYS.bank} working day.`],
+    ['CreditCard', 'Card', `Debit or credit card. ${fee(PAY_FEES.card)} a payment; clears in ${CLEAR_DAYS.card} working days.`],
+    ['Repeat', 'Direct Debit', `The tenant sets it up once and rent is collected on the due day. ${fee(PAY_FEES.bacs)}; clears in ${CLEAR_DAYS.bacs} working days.`],
+  ];
+  const steps = ['The tenant pays in their RentWatch account, or by Direct Debit', 'The payment lands on the rent account and both of you see it', 'The tenant gets a receipt straight away', 'A shortfall is flagged the next day, with a message ready to send', 'Money is paid out to your bank on the schedule you choose'];
   return (
-    <section className="wrap section" id="homes" aria-labelledby="homes-title">
-      <SectionHead id="homes-title" title="Homes to rent" sub="Advertised by landlords on RentWatch. Every advert is checked against the rules for letting in England before it goes live." />
-      <div className="homes">
-        {homes.map(h => (
-          <article key={h.id} className="home">
-            {h.cover ? <img src={h.cover} alt={h.title} loading="lazy" /> : <div className="home-noimg" aria-hidden="true"><Icon name="Home" size="lg" /></div>}
-            <div className="home-body">
-              <p className="home-meta">{[TYPES[h.type] || h.type, h.bedrooms != null ? `${h.bedrooms} bed${h.bedrooms === 1 ? '' : 's'}` : '', h.area].filter(Boolean).join(' · ')}</p>
-              <h3>{h.title}</h3>
-              <p className="home-rent"><b>{gbp(h.rent)}</b> a month{h.deposit ? <span> · deposit {gbp(h.deposit)}</span> : null}</p>
-              {amenityList(h).length > 0 && <ul className="home-amen" aria-label="What the home offers">{amenityList(h).slice(0, 6).map(([ic, text, k]) => <li key={k}><Icon name={ic} size="xs" aria-hidden="true" />{text}</li>)}</ul>}
-              {h.description && <p className="home-desc">{h.description}</p>}
-              <p className="home-foot">{h.available ? `Available ${new Date(h.available + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Available now'}{h.epc ? ` · EPC ${h.epc}` : ''}{h.landlord ? ` · ${h.landlord}` : ''}</p>
-              <Cta kind="secondary" size="sm" href={appLink('signup')}>Enquire in RentWatch</Cta>
-            </div>
-          </article>
-        ))}
+    <section className="wrap section" id="payments" aria-labelledby="pay-title">
+      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. You choose which ways to accept, and only the provider's processing fee is taken. RentWatch adds nothing." />
+      <div className="pay-grid">
+        <div className="pay-ways">
+          {ways.map(([ic, t, d]) => (
+            <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>
+          ))}
+        </div>
+        <ol className="pay-steps">{steps.map((x, n) => <li key={x}><span>{n + 1}</span>{x}</li>)}</ol>
       </div>
-      <p className="homes-note">To ask a question or book a viewing, create a free tenant account. Your enquiry goes straight to the landlord.</p>
+      <p className="homes-note">Universal Credit paid to you by the DWP arrives in the bank account connected to RentWatch and is added to the rent account automatically. Fees are the payment provider's and may change.</p>
     </section>
   );
 }
@@ -428,7 +400,8 @@ function Closing() {
 /* ---------- footer ---------- */
 function Footer() {
   const cols = [
-    ['Product', [['#features', 'Features'], ['#how', 'How it works'], ['#pricing', 'Pricing'], [appLink(), 'Live demo']]],
+    ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [appLink(), 'Live demo']]],
+    ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space']]],
     ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Sign in'], [appLink('invite'), 'I have a tenant invite']]],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
   ];
@@ -456,22 +429,46 @@ function Footer() {
   );
 }
 
+function Landlords() {
+  return (
+    <>
+      <Hero />
+      <TwoViews />
+      <Grounded />
+      <Why />
+      <Sides />
+      <Features />
+      <Payments />
+      <Pricing />
+      <Principle />
+      <Closing />
+    </>
+  );
+}
+
 export default function Site() {
+  const [hash, setHash] = useState(typeof location !== 'undefined' ? location.hash : '');
+  const page = pageOf(hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
+  // Moving between products starts at the top; a landlord-page anchor scrolls to its section once it is on screen.
+  const [shown, setShown] = useState(page);
+  useEffect(() => {
+    const id = hash.slice(1);
+    if (page === 'landlords' && id && id !== 'top') requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
+    setShown(page);
+    document.title = { rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', landlords: 'RentWatch' }[page];
+  }, [hash]);
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
-      <TopNav />
-      <main id="content">
-        <Hero />
-        <TwoViews />
-        <Grounded />
-        <Why />
-        <Sides />
-        <Features />
-        <Homes />
-        <Pricing />
-        <Principle />
-        <Closing />
+      <TopNav page={page} />
+      <main id="content" tabIndex={-1}>
+        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'partners' ? <Partners /> : <Landlords />}
       </main>
       <Footer />
     </>
