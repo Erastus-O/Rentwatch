@@ -54,3 +54,12 @@ export async function tenancyByAddress(c, prefix) {
   const s = await c.get('/api/state');
   return s.data.tenancies.find(t => t.address.startsWith(prefix));
 }
+
+// Put the demo landlord on a plan: 'trial' (no invoices yet), or an active 'basic' or 'premium' subscription.
+export function onPlan(env, plan) {
+  const db = env.app.deps.db;
+  if (plan === 'trial') {
+    db.run(`UPDATE subscriptions SET state = 'trial', plan = NULL, pending_plan = NULL, period_end = NULL, last_event_at = NULL, trial_ends = date('now', '+9 days')`);
+    db.run('DELETE FROM invoices');
+  } else db.run(`UPDATE subscriptions SET state = 'active', plan = ?`, plan);
+}

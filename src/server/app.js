@@ -20,7 +20,7 @@ import { makeAlerts } from './alerts.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
 import { checkPartner } from '../shared/partners.js';
-import { now, T0, normPC, LIMIT, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
+import { now, T0, normPC, tenancyLimit, isPremium, feeCovered, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -67,6 +67,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
+    feeCovered: orgId => feeCovered(billing.get(orgId)),
     subscription: (ev, obj) => billing.stripeEvent(ev, obj),
     repair: (ev, obj) => {
       const md = obj.metadata || {};
@@ -133,7 +134,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   }
   function ctxFor(user, t, extra = {}) {
     return {
-      db, repo, outbox, receipts, user, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
+      db, repo, outbox, receipts, user, plan: t?.orgId ? billing.get(t.orgId) : null, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
       ...extra,
     };
@@ -144,6 +145,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     return { ok: true, result: result ?? null };
   };
   const ownerOnly = user => { if (user.role !== 'owner') throw notFound(); };
+  // Listing homes and booking inventories and repairs come with Premium.
+  const premiumOnly = (user, what) => {
+    if (user.role === 'owner' && !isPremium(billing.get(user.org_id))) throw new HttpError(402, `${what} is part of Premium. Choose Premium in Settings, Subscription to use it.`);
+  };
 
   /* ---------- routes ---------- */
   const routes = [];
@@ -165,7 +170,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
       serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user),
-      org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: LIMIT },
+      org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
       settings: settings.get(user.org_id),
@@ -315,7 +320,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     ownerOnly(user);
     if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New tenancies are paused.');
     const active = db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, user.org_id).n;
-    if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
+    const lim = tenancyLimit(billing.get(user.org_id));
+    if (lim && active >= lim) throw bad(`The free trial covers up to ${lim} active tenancies. Choose Basic or Premium in Settings to add more.`);
     const t = db.tx(() => {
       const pid = String(body?.propertyId || '');
       if (!pid || !properties.get(user.org_id, pid)) throw bad('Add the property first, then add the tenant to it.');
@@ -452,6 +458,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Inventories
   // Inventories are carried out only by RentWatch clerks: they're ordered and paid for (below), never booked as the landlord's own.
   route('POST', '/api/tenancies/:id/inventories/order', async args => {
+    premiumOnly(args.user, 'Booking inventories');
     if (!stripe.enabled && !demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
     const r = tcmd((t, b, ctx) => C.orderInventory(t, b, { ...ctx, stripeLive: stripe.enabled }))(args);
     if (!r.result?.pay) return r;
@@ -480,6 +487,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     return { ok: true, result: { ...r.result, checkout: { url: cs.url } } };
   };
   route('POST', '/api/tenancies/:id/repairs', async args => {
+    premiumOnly(args.user, 'Booking repairs');
     if (!stripe.enabled && !demo) throw new HttpError(503, "Paying for repairs in RentWatch isn't switched on in this build yet.");
     return repairCheckout(args, tcmd((t, b, ctx) => C.orderRepair(t, b, { ...ctx, stripeLive: stripe.enabled }))(args), 'callout');
   });
@@ -498,7 +506,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/tenant/repairs/:rid/attendance', ({ user, params, body }) => tcmd(C.tenantRepairAttendance, ['tenant'])({ user, params, body: { ...body, repId: params.rid } }));
 
   // Marketplace
-  route('POST', '/api/listings', ({ user, body }) => ({ ok: true, ...market.create(user, body) }));
+  route('POST', '/api/listings', ({ user, body }) => { premiumOnly(user, 'Listing homes'); return { ok: true, ...market.create(user, body) }; });
   route('PUT', '/api/listings/:id', ({ user, params, body }) => market.update(user, params.id, body));
   route('PUT', '/api/listings/:id/photo', ({ user, params, body }) => market.setPhoto(user, params.id, body), { bodyLimit: 1.2e6 });
   route('GET', '/api/listings/:id/photo', ({ user, params }) => market.photo(user, params.id));
@@ -507,6 +515,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/listings/:id/photos/:pid/remove', ({ user, params }) => market.removePhoto(user, params.id, params.pid));
   route('POST', '/api/listings/:id/photos/:pid/move', ({ user, params, body }) => market.movePhoto(user, params.id, params.pid, body));
   route('POST', '/api/listings/:id/status', ({ user, params, body }) => {
+    if (body.status === 'live') premiumOnly(user, 'Listing homes');
     const r = market.setStatus(user, params.id, body, { blocked: user.role === 'owner' && billing.blocked(user.org_id) });
     if (body.status === 'live') alerts.run({ only: 'instant' }); // people who asked to hear straight away
     return r;
@@ -515,7 +524,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));
 
   // Billing
-  route('POST', '/api/billing/checkout', async ({ user }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email)) }; });
+  route('POST', '/api/billing/checkout', async ({ user, body }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email, body?.plan || 'basic')) }; });
+  route('POST', '/api/billing/plan', async ({ user, body }) => { ownerOnly(user); return { ok: true, ...(await billing.changePlan(user.org_id, body?.plan)) }; });
   route('POST', '/api/billing/cancel', async ({ user }) => { ownerOnly(user); await billing.cancel(user.org_id); return { ok: true }; });
   route('POST', '/api/billing/reactivate', async ({ user }) => { ownerOnly(user); await billing.reactivate(user.org_id); return { ok: true }; });
   route('POST', '/api/billing/webhook', ({ rawBody, req }) => ({ ok: true, ...billing.webhook(rawBody, req.headers['rentwatch-signature']) }), { auth: false });

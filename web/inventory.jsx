@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
 import { Popover } from '@nokgridcore/ui/popover';
 import { SearchInput } from '@nokgridcore/ui/search-input';
-import { T0, fD, fT, gbp, invLabel, currentInventory, INV_TYPES, INV_PRICES, INV_DESC, INV_PAY } from '../src/shared/domain.js';
+import { isPremium, T0, fD, fT, gbp, invLabel, currentInventory, INV_TYPES, INV_PRICES, INV_DESC, INV_PAY } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, PremiumGate } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
 import { RepairList, RepairFlow, RepairDetail } from './repairs.jsx';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
@@ -278,7 +278,7 @@ const SECTIONS = [['inventories', 'Inventories'], ['repairs', 'Repairs']];
 export function Inventories() {
   const ctx = useApp();
   const { S, go, ui, setUI } = ctx;
-  const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
+  const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status)), premium = isPremium(ctx.org.billing);
   if (ui.invBook) return <BookFlow homes={homes} pre={ui.invPre} done={() => { setUI({ invBook: false, invPre: null }); scrollTo(0, 0); }} />;
   if (ui.repBook) return <RepairFlow homes={homes} pre={ui.repPre} done={() => { setUI({ repBook: false, repPre: null, invSec: 'repairs' }); scrollTo(0, 0); }} />;
   const open = ui.invOpen && homes.flatMap(t => (t.inventories || []).map(i => ({ t, i }))).find(x => x.i.id === ui.invOpen);
@@ -290,9 +290,10 @@ export function Inventories() {
     <>
       <div className="top">
         <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel. You approve any extra cost before it is done, and the tenant is told about every visit.' : 'Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.'}</Note></div>
-        {sec ? <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!homes.some(h => h.status === 'active')}>Book a repair</Btn>
-          : <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!homes.length}>Book an inventory</Btn>}
+        {sec ? <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.some(h => h.status === 'active')}>Book a repair</Btn>
+          : <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.length}>Book an inventory</Btn>}
       </div>
+      {!premium && <PremiumGate what={sec ? 'Booking repairs' : 'Booking inventories'} go={go} />}
       <div className="tabs">
         <TabGroup activeIndex={sec} onActiveIndexChange={n => setUI({ invSec: SECTIONS[n][0] })} role="tablist" aria-label="Inventories and repairs">
           {SECTIONS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === sec} />)}

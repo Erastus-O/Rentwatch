@@ -17,13 +17,15 @@ export function makeWallet(db, repo, { demo, settings, outbox, stripe }) {
   // One payment as the wallet sees it: fee, what the landlord receives, and whether it is clearing, available or disputed.
   function describe(p, today = T0()) {
     // Stripe's actual fee once it's known; until then (and in the demo) the published rate.
-    const fee = p.status === 'succeeded' ? (Number.isInteger(p.fee) ? p.fee : payFee(p.method, p.amount)) : 0;
+    const providerFee = p.status === 'succeeded' ? (Number.isInteger(p.fee) ? p.fee : payFee(p.method, p.amount)) : 0;
+    // Premium: RentWatch covers the processing fee, so the landlord pays none of it.
+    const covered = p.fee_covered ? providerFee : 0, fee = providerFee - covered;
     const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
     // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.
     const d = db.get('SELECT status, fee, reason, opened_at, closed_at FROM payment_disputes WHERE payment_id = ?', p.id);
     const dispute = d ? { status: d.status, fee: d.fee, reason: d.reason || '', opened: d.opened_at, closed: d.closed_at } : null;
     const state = p.status === 'failed' ? 'failed' : d?.status === 'open' ? 'disputed' : d?.status === 'lost' ? 'reversed' : availableOn <= today ? 'available' : 'pending';
-    return { id: p.id, tenancyId: p.tenancy_id, entryId: p.entry_id || null, amount: p.amount, method: p.method, fee, net: p.amount - fee, paidOn, availableOn, state, dispute, failure: p.failure || '', t: p.created_at };
+    return { id: p.id, tenancyId: p.tenancy_id, entryId: p.entry_id || null, amount: p.amount, method: p.method, fee, covered, net: p.amount - fee, paidOn, availableOn, state, dispute, failure: p.failure || '', t: p.created_at };
   }
   // The same, for one tenancy: what feeds its rent account.
   const forTenancy = tid => db.all(`SELECT * FROM payments WHERE tenancy_id = ? AND status IN ('succeeded','failed') ORDER BY created_at DESC`, tid).map(p => describe(p));

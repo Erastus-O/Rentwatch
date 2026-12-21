@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
 import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import {
-  EVID, LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
+  EVID, PLANS, PLAN_FEATURES, planOf, planCost, TRIAL_DAYS, TRIAL_LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
   PROPERTY_KINDS, kindLabel, multiUnit, portfolioAnalytics,
 } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
@@ -126,7 +126,7 @@ export function Portfolio() {
   const chooseProperty = () => startAddTenant(ctx, pf !== 'all' ? pf : sorted[0]?.id);
 
   const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
-  const full = blocked || active.length >= LIMIT;
+  const lim = org.limit, full = blocked || (!!lim && active.length >= lim);
 
   return (
     <>
@@ -140,12 +140,12 @@ export function Portfolio() {
       </div>
       <Figs items={pf === 'all' ? [
         [props.length, 'Properties'],
-        [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
+        [lim ? `${active.length}/${lim}` : active.length, lim ? 'Active tenancies on the free trial' : 'Active tenancies'],
         [gbp(owed), 'Rent outstanding across all homes', owed > 0],
         [all.filter(t => t.pause).length, 'Contact paused'],
       ] : [
         [inView.length, 'Homes in this property'],
-        [`${active.length}/${LIMIT}`, 'Active tenancies on your plan'],
+        [lim ? `${active.length}/${lim}` : active.length, lim ? 'Active tenancies on the free trial' : 'Active tenancies'],
         [gbp(viewOwed), 'Rent outstanding in this property', viewOwed > 0],
         [inView.filter(t => t.pause).length, 'Contact paused'],
       ]} />
@@ -376,27 +376,48 @@ export function Evidence() {
 export function Billing({ embedded = false }) {
   const { S, org, me, act, openDialog, run } = useApp();
   const b = org.billing, active = S.tenancies.filter(t => t.status === 'active').length, sim = S.demo;
+  const cur = planOf(b), subscribed = ['active', 'cancelling', 'past_due'].includes(b.state);
   const label = { trial: b.trialEnds < T0() ? 'Trial ended' : 'Free trial', pending: 'Payment pending', active: 'Active', past_due: 'Payment failed', grace_over: 'Inactive', cancelling: 'Cancels at period end', cancelled: 'Cancelled' }[b.state];
   const provider = e => act(() => api('POST', '/api/demo/billing-event', { type: e }), r => r.duplicate ? 'Duplicate provider event ignored' : 'Provider event received');
-  const checkout = () => openDialog({
-    title: 'Start your subscription', ok: 'Continue to checkout',
-    intro: <p><b>£15 a month</b> for up to 5 active tenancies. Renews monthly. Cancel any time, effective at the end of the paid month. You will continue to a secure checkout run by our payment provider.</p>,
-    submit: () => run(async () => { const r = await api('POST', '/api/billing/checkout'); if (r.url) location.href = r.url; }, 'Checkout started. Waiting for the payment provider.'),
+  const n = Math.max(1, active);
+  const checkout = plan => openDialog({
+    title: `Start ${PLANS[plan].name}`, ok: 'Continue to checkout',
+    intro: <><p><b>{gbp(PLANS[plan].price)} per tenancy a month</b>: {gbp(planCost(plan, active))} a month for your {n} active tenanc{n === 1 ? 'y' : 'ies'}. The amount follows the number of active tenancies. Renews monthly; cancel any time, effective at the end of the paid month.</p>
+      <Note>You'll continue to a secure checkout run by our payment provider.</Note></>,
+    submit: () => run(async () => { const r = await api('POST', '/api/billing/checkout', { plan }); if (r.url) location.href = r.url; }, 'Checkout started. Waiting for the payment provider.'),
   });
+  const switchTo = plan => openDialog({
+    title: `Switch to ${PLANS[plan].name}?`, ok: `Switch to ${PLANS[plan].name}`,
+    intro: <p>From now: {gbp(planCost(plan, active))} a month for {n} active tenanc{n === 1 ? 'y' : 'ies'} ({gbp(PLANS[plan].price)} each). The difference for the rest of this month is worked out by our payment provider. {plan === 'basic' ? 'On Basic the processing fee comes off each rent payment, and listing homes and booking inventories and repairs stop. Existing adverts and bookings stay.' : 'Premium covers the processing fee on rent from now on, and adds listing homes and booking inventories and repairs.'}</p>,
+    submit: () => run(() => api('POST', '/api/billing/plan', { plan }), `You're on ${PLANS[plan].name}`),
+  });
+  const card = plan => {
+    const p = PLANS[plan], mine = cur === plan && (plan === 'trial' || subscribed);
+    return (
+      <div key={plan} className={'plan-card' + (plan === 'premium' ? ' rec' : '') + (mine ? ' mine' : '')}>
+        <div className="plan-card-h"><b>{p.name}</b>{plan === 'premium' && <Tag c="t-info">Recommended</Tag>}{mine && <Tag c="t-ok">Your plan</Tag>}</div>
+        <p className="plan-card-p">{plan === 'trial' ? <><b>£0</b> for {TRIAL_DAYS} days</> : <><b>{gbp(p.price)}</b> per tenancy a month</>}</p>
+        <ul className="plan-card-l">{PLAN_FEATURES[plan].map(x => <li key={x}>{x}</li>)}</ul>
+        {plan !== 'trial' && !mine && (subscribed
+          ? <Btn kind={plan === 'premium' ? 'primary' : 'secondary'} size="sm" onClick={() => switchTo(plan)}>Switch to {p.name}</Btn>
+          : ['trial', 'cancelled', 'grace_over'].includes(b.state) && <Btn kind={plan === 'premium' ? 'primary' : 'secondary'} size="sm" onClick={() => checkout(plan)}>Choose {p.name}</Btn>)}
+      </div>
+    );
+  };
   return (
     <>
       {embedded ? <Note>Your RentWatch subscription is separate from rent. Tenants never pay for RentWatch. Ending a subscription never ends a tenancy or erases an order.</Note>
         : <div className="top"><div><h1>Billing</h1><Note>Your subscription is separate from rent. Tenants never pay. Ending a subscription never ends a tenancy or erases an order.</Note></div></div>}
       <Figs items={[
-        ['£15', `a month, up to ${LIMIT} active tenancies`],
-        [`${active}/${LIMIT}`, 'Active tenancies'],
+        [PLANS[cur].name, cur === 'trial' ? `Up to ${TRIAL_LIMIT} active tenancies` : `${gbp(PLANS[cur].price)} per tenancy a month`],
+        [cur === 'trial' ? '£0' : gbp(b.monthly), cur === 'trial' ? 'During the trial' : `A month for ${n} active tenanc${n === 1 ? 'y' : 'ies'}`],
         [label, b.state === 'trial' ? 'Trial ends ' + fD(b.trialEnds) : b.state === 'past_due' ? 'Grace period ends ' + fD(b.graceEnds) : b.periodEnd ? 'Period ends ' + fD(b.periodEnd) : 'Subscription', ['past_due', 'grace_over'].includes(b.state)],
       ]} />
-      <Panel title="Plan">
-        <p>14-day free trial, then £15 a month. Renews monthly until you cancel. Cancel any time, effective at the end of the paid month. No percentage of arrears, late fees or eviction referral fees. Legal and court costs are quoted separately.</p>
+      <Panel title="Plans">
+        <div className="plan-cards">{(cur === 'trial' ? ['trial', 'basic', 'premium'] : ['basic', 'premium']).map(card)}</div>
+        <Note>Prices are per active tenancy a month. On the free trial and Basic, the payment provider's processing fee comes off each rent payment; on Premium, RentWatch covers it. All legal and court costs are quoted separately by your solicitor. Service costs for inventories and repairs may apply.</Note>
         <Row>
-          {['trial', 'cancelled', 'grace_over'].includes(b.state) && <Btn kind="primary" onClick={checkout}>Start subscription</Btn>}
-          {b.state === 'pending' && <><Tag c="t-warn">Pending: waiting for confirmation from the payment provider</Tag>{sim && <Btn onClick={() => provider('paid')}>Simulate provider confirmation</Btn>}</>}
+          {b.state === 'pending' && <><Tag c="t-warn">Pending{b.pendingPlan ? ` (${PLANS[b.pendingPlan].name})` : ''}: waiting for confirmation from the payment provider</Tag>{sim && <Btn onClick={() => provider('paid')}>Simulate provider confirmation</Btn>}</>}
           {b.state === 'active' && <><Btn onClick={() => act(() => api('POST', '/api/billing/cancel'), () => 'Cancellation scheduled for the end of the paid month')}>Cancel at period end</Btn>{sim && <Btn kind="tertiary" onClick={() => provider('failed')}>Simulate failed renewal</Btn>}</>}
           {b.state === 'cancelling' && <Btn kind="primary" onClick={() => act(() => api('POST', '/api/billing/reactivate'), 'Reactivated')}>Reactivate</Btn>}
           {b.state === 'past_due' && sim && <><Btn kind="primary" onClick={() => provider('paid')}>Update payment and retry</Btn><Btn kind="tertiary" onClick={() => provider('graceover')}>Simulate grace period ending</Btn></>}

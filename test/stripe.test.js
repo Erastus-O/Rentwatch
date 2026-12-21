@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, tenancyByAddress, advance } from './helpers.js';
+import { start, tenancyByAddress, advance, onPlan } from './helpers.js';
 import { bal } from '../src/shared/domain.js';
 import { formEncode } from '../src/server/stripe.js';
 
@@ -32,6 +32,7 @@ const ev = async (type, object, account) => {
 before(async () => {
   env = await start({ stripe: { secretKey: 'sk_test_rentwatch', webhookSecret: 'whsec_test', priceId: 'price_rentwatch', publicUrl: 'https://rentwatch.example', fetchImpl: fakeStripe } });
   o = await env.client().owner(); t = await env.client().tenant();
+  onPlan(env, 'basic'); // Basic: the processing fee is the landlord's
   me = (await t.get('/api/state')).data.tenancy;
 });
 after(() => env.close());
@@ -134,6 +135,7 @@ test('withdrawals are Stripe payouts when the landlord chose to withdraw themsel
 });
 
 test('inventory bookings are paid to RentWatch through Stripe; cancelling before the day refunds through Stripe', async () => {
+  onPlan(env, 'premium');
   const leah = await tenancyByAddress(o, 'Flat 2, 88');
   const day = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
   const r = await o.post(`/api/tenancies/${leah.id}/inventories/order`, { type: 'midterm', date: day, time: '10:00', method: 'card' });
@@ -153,6 +155,7 @@ test('inventory bookings are paid to RentWatch through Stripe; cancelling before
 });
 
 test('the subscription is a Stripe subscription; invoices drive access', async () => {
+  onPlan(env, 'trial');
   const r = await o.post('/api/billing/checkout');
   assert.equal(r.status, 200); assert.match(r.data.url, /checkout\.stripe\.com/);
   const cs = last('/checkout/sessions');

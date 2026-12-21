@@ -2,7 +2,7 @@
 import { uid, sha256 } from './repo.js';
 import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
-import { now, T0, addDays, addMonths, EVID, fT, fD, INV_PRICES, REPAIR_PRICES } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, EVID, fT, fD, INV_PRICES, REPAIR_PRICES, PREMIUM_PRICE } from '../shared/domain.js';
 import { DEMO_PHOTOS } from './seed-photos.js';
 import { simplePdf as demoPdf } from './pdf.js';
 import { issueReceipt, towards } from './receipts.js';
@@ -21,7 +21,11 @@ export async function seed({ db, repo, billing }) {
     db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', orgId, 'Patel Homes, Leeds', ownerId, ts);
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'owner', 'Sam Patel', ?,?,1,'0.1',?,?)`, ownerId, orgId, DEMO.owner.email, ownerHash, ts, ts);
     billing.ensure(orgId);
-    db.run('UPDATE subscriptions SET trial_ends = ? WHERE org_id = ?', addDays(t0, 9), orgId);
+    // The demo landlord is on Premium (recommended): five tenancies, listings, inventories and repairs, and no
+    // processing fee on rent. Two monthly invoices so far, per active tenancy.
+    db.run(`UPDATE subscriptions SET state = 'active', plan = 'premium', trial_ends = ?, period_end = ? WHERE org_id = ?`, addDays(t0, -47), addDays(t0, 14), orgId);
+    db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-1001', orgId, addDays(t0, -47), PREMIUM_PRICE * 4, 'paid', 'seed-1');
+    db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-1002', orgId, addDays(t0, -16), PREMIUM_PRICE * 4, 'paid', 'seed-2');
 
     const refs = ['TERMS-2024-HG', 'DPS-81273645', 'GSR-55120', 'EICR-2023-0413', 'EPC 0384-2911', 'ALARM-LOG-01'];
     const full = rv => Object.fromEntries(EVID.map(([k], i) => [k, k === 'licence'
@@ -252,6 +256,8 @@ export async function seed({ db, repo, billing }) {
     const enq = (listing, kind, name, email, message, preferred, status, reply, ago) => db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, reply, replied_at, created_at)
       VALUES (?,?,?,NULL,?,?,?,'',?,?,?,?,?,?)`, uid(), listing, orgId, kind, name, email, message, preferred, status, reply, reply ? ts - (ago - 1) * 864e5 : null, ts - ago * 864e5);
     enq(hp, 'viewing', 'Priya Shah', 'priya.shah@example.com', 'Hello, I work at the hospital and would love to see the house. Is the yard private?', 'Weekday evenings after 6pm', 'new', null, 1);
+    // On Premium, RentWatch covers the processing fee on the demo landlord's rent payments.
+    db.run('UPDATE payments SET fee_covered = 1 WHERE org_id = ?', orgId);
     enq(hp, 'enquiry', 'Tom Bennett', 'tom.b@example.com', 'Is there space for a bike inside, and is the second bedroom a double?', '', 'replied', 'Hi Tom, yes to both: the hallway takes a bike and both bedrooms are doubles.', 3);
   });
 }

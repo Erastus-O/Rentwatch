@@ -229,3 +229,12 @@ export function Dialog({ spec, onClose: close }) {
     </Modal>
   );
 }
+
+// Shown on Premium features when the account is on the free trial or Basic.
+export function PremiumGate({ what, go }) {
+  return (
+    <Gate tone="info"><b>{what} is part of Premium.</b> Premium also covers the processing fee on rent. Switch in Settings, Subscription; existing adverts and bookings stay visible.{' '}
+      <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>See plans</Btn>
+    </Gate>
+  );
+}

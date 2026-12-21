@@ -36,10 +36,34 @@ export const ADVICE = [
   ['Shelter England', 'https://england.shelter.org.uk', '0808 800 4444'],
   ['Turn2us benefits checker', 'https://www.turn2us.org.uk', ''],
 ];
-export const PRICE = 1500;          // £15 a month, in pence
-export const PRICE_VERSION = 'gbp-1500-monthly-v1';
-export const LIMIT = 5;             // active tenancies per plan
+export const PRICE = 1500;          // Basic: £15 a month per active tenancy, in pence
+export const PREMIUM_PRICE = 2500;  // Premium: per active tenancy a month. A placeholder until the price is set.
+export const PRICE_VERSION = 'gbp-per-tenancy-v2';
 export const TRIAL_DAYS = 14;
+export const TRIAL_LIMIT = 2;       // active tenancies during the free trial
+/* ---------------- plans ----------------
+   Free trial: 14 days, up to two tenancies, no card. Basic: per tenancy, rent paid in RentWatch with the payment
+   provider's processing fee taken from each payment. Premium (recommended): per tenancy, RentWatch covers the
+   processing fee, and adds listing homes and booking inventories and repairs (their service costs apply). */
+export const PLANS = {
+  trial: { name: 'Free trial', price: 0, limit: TRIAL_LIMIT, feeCovered: false, premium: false },
+  basic: { name: 'Basic', price: PRICE, limit: null, feeCovered: false, premium: false },
+  premium: { name: 'Premium', price: PREMIUM_PRICE, limit: null, feeCovered: true, premium: true },
+};
+export const PLAN_FEATURES = {
+  trial: [`Up to ${TRIAL_LIMIT} tenancies`, 'Invite your tenants', 'Rent paid in RentWatch (processing fee applies)', 'No card to start'],
+  basic: ['Invite your tenants', 'Rent paid in RentWatch (processing fee applies)', 'Rent accounts, plans and evidence', 'No card to start'],
+  premium: ['Everything in Basic', 'No payment processing fee on rent', 'List homes to rent', 'Book inventories and repairs', 'No card to start'],
+};
+// The plan an account is on now: the trial until a paid plan starts. Paid states keep their plan.
+export const planOf = b => (!b || b.state === 'trial' || !b.plan ? 'trial' : b.plan);
+export const tenancyLimit = b => PLANS[planOf(b)].limit;
+export const isPremium = b => PLANS[planOf(b)].premium && !['grace_over', 'cancelled'].includes(b?.state);
+export const feeCovered = b => PLANS[planOf(b)].feeCovered && !['grace_over', 'cancelled'].includes(b?.state);
+// What a plan costs a month for this many active tenancies (at least one).
+export const planCost = (plan, active) => PLANS[plan].price * Math.max(1, active || 0);
+// Kept for older screens: the most tenancies any plan allows before it is per tenancy.
+export const LIMIT = TRIAL_LIMIT;
 export const INVITE_HOURS = 48;
 export const GRACE_DAYS = 7;
 export const SAFE_HOURS = [8, 20];  // contact allowed from 08:00 to 19:59 Europe/London

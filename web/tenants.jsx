@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Popover } from '@nokgridcore/ui/popover';
 import { SearchInput } from '@nokgridcore/ui/search-input';
 import { Chip } from '@nokgridcore/ui/chip';
-import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfolioAnalytics, LIMIT } from '../src/shared/domain.js';
+import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfolioAnalytics } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
 import { startAddTenant } from './owner.jsx';
@@ -110,7 +110,7 @@ export function Tenants() {
     <>
       <div className="top">
         <div><h1>Tenants</h1><Note>Every tenant across your properties. Search, filter and sort to find who needs attention.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => startAddTenant(ctx)} disabled={blocked || active >= LIMIT}>Add tenant</Btn>
+        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => startAddTenant(ctx)} disabled={blocked || (!!ctx.org.limit && active >= ctx.org.limit)}>Add tenant</Btn>
       </div>
 
       <div className="tf-bar">

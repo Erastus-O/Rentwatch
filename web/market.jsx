@@ -1,10 +1,10 @@
 // Landlord Marketplace: advertise homes to rent and answer enquiries from tenants.
 import { useMemo, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
-import { gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../src/shared/domain.js';
+import { isPremium, gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues, PremiumGate } from './ui.jsx';
 import { ListingCard, ListingPhoto, ListingFacts, Features, StatusTag, PhotoManager, where } from './listing.jsx';
 
 const FILTERS = [['all', 'All'], ['live', 'Live'], ['draft', 'Drafts'], ['let', 'Let agreed'], ['withdrawn', 'Withdrawn']];
@@ -48,8 +48,8 @@ function Enquiries({ list, l, compact }) {
 }
 
 export function Marketplace() {
-  const { S, ui, setUI, act } = useApp();
-  const L = S.listings || [];
+  const { S, ui, setUI, act, org, go } = useApp();
+  const L = S.listings || [], premium = isPremium(org.billing);
   const sel = ui.lid && L.find(l => l.id === ui.lid);
   if (sel) return <Editor l={sel} />;
   const f = ui.mf || 'all';
@@ -61,8 +61,9 @@ export function Marketplace() {
     <>
       <div className="top">
         <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where tenants can ask a question or request a viewing.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create}>New listing</Btn>
+        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
+      {!premium && <PremiumGate what="Listing homes" go={go} />}
       <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
         [L.filter(l => l.status === 'draft').length, 'Drafts'],
@@ -83,7 +84,7 @@ export function Marketplace() {
       ) : (
         <Panel title={L.length ? 'Nothing matches this filter' : 'Advertise your first home'}>
           <p>{L.length ? 'Choose another filter above.' : 'Add the rent, deposit, EPC rating and a description. RentWatch checks the advert against the rules for letting in England before it goes live.'}</p>
-          {!L.length && <Btn kind="primary" onClick={create}>New listing</Btn>}
+          {!L.length && premium && <Btn kind="primary" onClick={create}>New listing</Btn>}
         </Panel>
       )}
     </>

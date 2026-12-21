@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, advance } from './helpers.js';
+import { start, advance, onPlan } from './helpers.js';
 import { payFee } from '../src/shared/domain.js';
 
 let env;
-before(async () => { env = await start(); });
+before(async () => { env = await start(); onPlan(env, 'basic'); });
 after(() => env.close());
 
 test('the wallet holds rent paid in RentWatch: it clears, then the landlord can withdraw it, once per request', async () => {
@@ -14,7 +14,7 @@ test('the wallet holds rent paid in RentWatch: it clears, then the landlord can 
   assert.ok(w.payments.length >= 3 && w.withdrawals.length >= 1);
   const cleared = w.payments.filter(p => p.state === 'available').reduce((a, p) => a + p.net, 0);
   assert.equal(w.available, cleared - w.withdrawn, 'available = cleared payments less withdrawals');
-  for (const p of w.payments.filter(x => x.state !== 'failed')) assert.equal(p.fee, payFee(p.method, p.amount));
+  for (const p of w.payments.filter(x => x.state !== 'failed')) assert.equal(p.fee + p.covered, payFee(p.method, p.amount), 'the fee is charged, or covered by RentWatch on Premium');
 
   // A new payment from the tenant appears as clearing and can't be withdrawn yet.
   const hg = (await t.get('/api/state')).data.tenancy;

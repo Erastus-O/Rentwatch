@@ -1,7 +1,7 @@
 // Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
-import { gbp } from '../src/shared/domain.js';
+import { gbp, PRICE, PREMIUM_PRICE, TRIAL_DAYS, TRIAL_LIMIT } from '../src/shared/domain.js';
 import { api, BROWSER_DEMO } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
@@ -101,7 +101,7 @@ export function Access() {
   );
   if (a === 'signup') form = (
     <Form key="signup" title="Create your landlord account" submitLabel="Create free account"
-      intro={<p className="auth-sub">14-day free trial, then £15 a month for up to 5 tenancies. Tenants never pay.</p>}
+      intro={<p className="auth-sub">{TRIAL_DAYS}-day free trial for up to {TRIAL_LIMIT} tenancies, then Basic at {gbp(PRICE)} or Premium at {gbp(PREMIUM_PRICE)} per tenancy a month. Tenants never pay.</p>}
       fields={[
         { name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'email', placeholder: 'you@example.com' } },
         { name: 'name', label: 'Full name', required: true, attrs: { autoComplete: 'name', placeholder: 'Sam Patel' } },

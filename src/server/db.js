@@ -260,6 +260,13 @@ function migrate(db) {
   }
   const wd = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'withdrawals'`).get();
   if (wd && !String(wd.sql).includes('provider_ref')) db.exec('ALTER TABLE withdrawals ADD COLUMN provider_ref TEXT');
+  // Plans: Basic or Premium once paid (the trial has none), the plan chosen at checkout, and the fee RentWatch covers.
+  const subCols = db.prepare(`PRAGMA table_info(subscriptions)`).all().map(c => c.name);
+  if (!subCols.includes('plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN plan TEXT');
+  if (!subCols.includes('pending_plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN pending_plan TEXT');
+  const payCols = db.prepare(`PRAGMA table_info(payments)`).all().map(c => c.name);
+  if (!payCols.includes('fee_covered')) db.exec('ALTER TABLE payments ADD COLUMN fee_covered INTEGER');
+  if (!payCols.includes('fee_transfer')) db.exec('ALTER TABLE payments ADD COLUMN fee_transfer TEXT');
   // Documents gained more kinds (now checked in code, not by a CHECK) and a record of when the tenant was told.
   // SQLite can't alter a CHECK, so rebuild the table.
   const d = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'`).get();

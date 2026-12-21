@@ -1,7 +1,7 @@
 // FRD release tests 1 to 6, run against the real HTTP API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, advance, tenancyByAddress } from './helpers.js';
+import { start, advance, tenancyByAddress, onPlan } from './helpers.js';
 import { DEMO } from '../src/server/seed.js';
 import { addDays, T0 } from '../src/shared/domain.js';
 
@@ -23,6 +23,7 @@ test('release 1: replayed due events and payment events create one charge and on
   assert.equal((await o.post(`/api/tenancies/${t.id}/entries/${rc.id}/reverse`, { reason: 'x' })).status, 400, 'payments cannot be corrected by hand');
 
   // A signed billing webhook delivered twice grants one entitlement and one invoice.
+  onPlan(env, 'trial');
   const { billing } = env.app.deps;
   const orgId = (await o.get('/api/state')).data.org.id;
   const raw = JSON.stringify({ id: 'evt_dup', type: 'invoice.paid', org: orgId, created: Date.now() });

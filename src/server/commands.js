@@ -2,7 +2,7 @@
 // the loaded aggregate, the request body and a context with the authenticated actor. The server alone
 // decides whether a transition is allowed; the browser's disabled buttons are only a convenience.
 import {
-  EVID, EVID_KEYS, PAUSE_REASONS, pauseLabel, LIMIT, INVITE_HOURS,
+  EVID, EVID_KEYS, PAUSE_REASONS, pauseLabel, tenancyLimit, INVITE_HOURS,
   T0, now, isISODate, addDays, addMonths, pence, gbp, fD, fT, normPC, bal, curPlan, fresh,
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
@@ -127,7 +127,8 @@ export function setupStep(t, body, ctx) {
     if (!d.confirm) throw bad('Tick the box to confirm the summary.');
     if (!t.rent || !t.firstDue || !t.address) throw bad('Some steps are incomplete.');
     const active = ctx.db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, t.orgId).n;
-    if (active >= LIMIT) throw bad(`Your plan covers ${LIMIT} active tenancies.`);
+    const lim = tenancyLimit(ctx.plan);
+    if (lim && active >= lim) throw bad(`The free trial covers up to ${lim} active tenancies. Choose Basic or Premium in Settings to add more.`);
     t.status = 'active'; t.lastRecon = null; t.rev++;
     if (t.opening) ctx.repo.addEntry(t, { type: 'opening', p: t.opening.amt, d: t.start, ref: 'Opening balance', src: t.opening.prov }, ctx.actor);
     ctx.audit('Tenancy confirmed and activated. Monthly charges scheduled from ' + fD(t.firstDue) + '.');

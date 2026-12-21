@@ -2,7 +2,7 @@
 // checkout shows "pending". The subscription is kept entirely apart from the rent ledger.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { uid, bad, HttpError } from './repo.js';
-import { now, T0, addDays, addMonths, PRICE, PRICE_VERSION, TRIAL_DAYS, GRACE_DAYS } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, PRICE_VERSION, TRIAL_DAYS, GRACE_DAYS, PLANS, planCost } from '../shared/domain.js';
 
 export function makeBilling(db, { secret, stripe }) {
   const live = !!stripe?.enabled;
@@ -21,8 +21,13 @@ export function makeBilling(db, { secret, stripe }) {
       s = db.get('SELECT * FROM subscriptions WHERE org_id = ?', orgId);
     }
     const invoices = db.all('SELECT id, date, amount, status FROM invoices WHERE org_id = ? ORDER BY date, id', orgId).map(i => ({ id: i.id, d: i.date, amt: i.amount, status: i.status }));
-    return { state: s.state, trialEnds: s.trial_ends, periodEnd: s.period_end, graceEnds: s.grace_ends, priceVersion: s.price_version, invoices };
+    const active = activeCount(orgId), plan = s.state === 'trial' ? null : s.plan || 'basic';
+    return { state: s.state, plan, pendingPlan: s.pending_plan || null, trialEnds: s.trial_ends, periodEnd: s.period_end, graceEnds: s.grace_ends, priceVersion: s.price_version,
+      active, monthly: plan ? planCost(plan, active) : 0, invoices };
   }
+  // Plans are per active tenancy.
+  const activeCount = orgId => db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, orgId).n;
+  const paidPlan = p => { if (!['basic', 'premium'].includes(p)) throw bad('Choose Basic or Premium.'); return p; };
   // After the grace period (or an expired trial) new tenancies and optional automation stop.
   // Safety actions, plan responses and export always keep working.
   function blocked(orgId) {
@@ -33,17 +38,36 @@ export function makeBilling(db, { secret, stripe }) {
   }
   // Starts the subscription. With Stripe: a subscription Checkout on RentWatch's own account; entitlement changes
   // only when Stripe's invoice.paid event arrives.
-  async function checkout(orgId, email) {
+  async function checkout(orgId, email, plan = 'basic') {
+    paidPlan(plan);
     const b = get(orgId);
     if (!['trial', 'cancelled', 'grace_over'].includes(b.state)) throw bad('There is nothing to check out.');
     if (live) {
-      const cs = await stripe.subscriptionCheckout({ orgId, email });
-      db.run(`UPDATE subscriptions SET state = 'pending', checkout_session = ? WHERE org_id = ?`, cs.id, orgId);
+      const cs = await stripe.subscriptionCheckout({ orgId, email, plan, quantity: Math.max(1, b.active) });
+      db.run(`UPDATE subscriptions SET state = 'pending', pending_plan = ?, checkout_session = ? WHERE org_id = ?`, plan, cs.id, orgId);
       return { session: cs.id, url: cs.url };
     }
     const session = 'cs_' + uid();
-    db.run(`UPDATE subscriptions SET state = 'pending', checkout_session = ? WHERE org_id = ?`, session, orgId);
+    db.run(`UPDATE subscriptions SET state = 'pending', pending_plan = ?, checkout_session = ? WHERE org_id = ?`, plan, session, orgId);
     return { session, url: null };
+  }
+  // Moving between Basic and Premium while subscribed takes effect now; the provider prorates the difference.
+  async function changePlan(orgId, plan) {
+    paidPlan(plan);
+    const b = get(orgId);
+    if (!['active', 'cancelling', 'past_due'].includes(b.state)) throw bad('Start a subscription first.');
+    if (b.plan === plan) throw bad(`You're already on ${PLANS[plan].name}.`);
+    const sub = refs(orgId).subscription;
+    if (live && sub) await stripe.updateSubscription(sub, { plan, quantity: Math.max(1, b.active) });
+    db.run(`UPDATE subscriptions SET plan = ?, pending_plan = NULL WHERE org_id = ?`, plan, orgId);
+    return { plan };
+  }
+  // Keep the provider's quantity in step with the number of active tenancies.
+  async function syncQuantity(orgId) {
+    const b = get(orgId), sub = refs(orgId).subscription;
+    if (!live || !sub || !b.plan || !['active', 'cancelling', 'past_due'].includes(b.state)) return { skipped: true };
+    await stripe.updateSubscription(sub, { plan: b.plan, quantity: Math.max(1, b.active) });
+    return { quantity: Math.max(1, b.active) };
   }
   async function cancel(orgId) {
     if (get(orgId).state !== 'active') throw bad('Only an active subscription can be cancelled.');
@@ -88,10 +112,11 @@ export function makeBilling(db, { secret, stripe }) {
   }
   function apply(ev) {
     const org = ev.org, n = db.get('SELECT COUNT(*) AS n FROM invoices WHERE org_id = ?', org).n;
-    const invoice = status => db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-' + (1001 + n), org, T0(), ev.amount ?? PRICE, status, ev.id);
+    const cur = db.get('SELECT plan, pending_plan FROM subscriptions WHERE org_id = ?', org), plan = cur.pending_plan || cur.plan || 'basic';
+    const invoice = status => db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-' + (1001 + n), org, T0(), ev.amount ?? planCost(plan, activeCount(org)), status, ev.id);
     switch (ev.type) {
       case 'invoice.paid':
-        db.run(`UPDATE subscriptions SET state = 'active', period_end = ?, grace_ends = NULL WHERE org_id = ?`, ev.periodEnd || addMonths(T0(), 1), org);
+        db.run(`UPDATE subscriptions SET state = 'active', plan = ?, pending_plan = NULL, period_end = ?, grace_ends = NULL WHERE org_id = ?`, plan, ev.periodEnd || addMonths(T0(), 1), org);
         invoice('paid'); break;
       case 'invoice.payment_failed':
         db.run(`UPDATE subscriptions SET state = 'past_due', grace_ends = ? WHERE org_id = ?`, addDays(T0(), GRACE_DAYS), org);
@@ -133,5 +158,5 @@ export function makeBilling(db, { secret, stripe }) {
     return webhook(raw, sign(raw));
   }
 
-  return { ensure, get, blocked, checkout, cancel, reactivate, sign, webhook, simulate, stripeEvent, live };
+  return { ensure, get, blocked, checkout, changePlan, syncQuantity, cancel, reactivate, sign, webhook, simulate, stripeEvent, live };
 }

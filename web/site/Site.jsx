@@ -7,12 +7,12 @@ import { Kpi } from '@nokgridcore/ui/kpi';
 import { Tab } from '@nokgridcore/ui/tab';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Icon } from '@nokgridcore/ui/icon';
-import { ADVICE, LIMIT, PRICE, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
+import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
 import { appLink, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
 
-const PRICE_GBP = '£' + PRICE / 100;
+const PRICE_GBP = gbp(PRICE);
 
 /* ---------- product navigation ---------- */
 // Three products: the landlord app (this page), the clerk panel for inventory companies, and homes to rent.
@@ -82,7 +82,7 @@ function Hero() {
             <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start your {TRIAL_DAYS}-day free trial</Cta>
             <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink()} icon="ArrowRight">Try the live demo</Cta>
           </div>
-          <p className="hero-small">{PRICE_GBP} a month after the trial. Free for tenants. No card needed to look around.</p>
+          <p className="hero-small">From {PRICE_GBP} per tenancy a month after the trial. Free for tenants. No card needed to start.</p>
         </div>
         <div className="glow" aria-hidden="true" />
       </div>
@@ -162,7 +162,7 @@ function Grounded() {
         <div><b>1</b><span>rent account, shared</span></div>
         <div><b>7</b><span>guided setup steps</span></div>
         <div><b>0%</b><span>taken from arrears</span></div>
-        <div><b>{PRICE_GBP}</b><span>a month, flat</span></div>
+        <div><b>{PRICE_GBP}</b><span>per tenancy a month on Basic</span></div>
       </div>
       <ul className="rules" aria-label="What RentWatch keeps track of">
         {rules.map(([ic, l]) => <li key={l}><Icon name={ic} size="sm" aria-hidden="true" />{l}</li>)}
@@ -215,7 +215,7 @@ function Sides() {
         ['Act early', 'If rent falls short, follow a supportive, step-by-step route.']],
       mock: (
         <div className="mock">
-          <div className="mock-h"><b>Portfolio</b><span>3 of {LIMIT} active tenancies</span></div>
+          <div className="mock-h"><b>Portfolio</b><span>3 active tenancies</span></div>
           <div className="mock-figs">
             <Kpi label="Rent outstanding" value="£450" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} className="kpi-alert" />
             <Kpi label="Contact paused" value="1" showIcon={false} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
@@ -302,7 +302,7 @@ function Payments() {
   const steps = ['The tenant pays in their RentWatch account, or by Direct Debit', 'The payment lands on the rent account and both of you see it', 'The tenant gets a receipt straight away', 'A shortfall is flagged the next day, with a message ready to send', 'Money is paid out to your bank on the schedule you choose'];
   return (
     <section className="wrap section" id="payments" aria-labelledby="pay-title">
-      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. You choose which ways to accept, and only the provider's processing fee is taken. RentWatch adds nothing." />
+      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. You choose which ways to accept. On the free trial and Basic only the provider's processing fee is taken, and RentWatch adds nothing; on Premium, RentWatch covers it." />
       <div className="pay-grid">
         <div className="pay-ways">
           {ways.map(([ic, t, d]) => (
@@ -318,29 +318,28 @@ function Payments() {
 
 /* ---------- pricing ---------- */
 function Pricing() {
+  const per = 'per tenancy a month';
   const plans = [
-    { name: 'Free trial', for: 'Try everything', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'),
-      items: ['Every landlord feature', `Up to ${LIMIT} active tenancies`, 'Invite your tenants', 'No card to start'] },
-    { name: 'Landlord', for: 'For small portfolios', price: PRICE_GBP, per: 'a month', cta: 'Start free trial', href: appLink('signup'), featured: true,
-      items: [`Up to ${LIMIT} active tenancies`, 'Payments, messages and plans', 'Evidence tracking and reminders', 'Cancel any time, effective at the end of the paid month'] },
-    { name: 'Tenant', for: 'For people renting', price: 'Free', per: 'always', cta: 'I have an invite', href: appLink('invite'),
-      items: ['Your statement, always up to date', "Tell your landlord you've paid", 'Suggest an affordable plan', 'Free independent advice links'] },
+    { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
+    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.basic },
+    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Start free trial', href: appLink('signup'), featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
-    ['Monthly subscription', `${PRICE_GBP} a month for up to ${LIMIT} active tenancies`],
-    ['Percentage of arrears', 'None'],
-    ['Late payment fees', 'None'],
-    ['Eviction or referral fees', 'None'],
+    ['Basic', `${gbp(PRICE)} ${per}`],
+    ['Premium', `${gbp(PREMIUM_PRICE)} ${per}`],
+    ['Payment processing fee on rent', "The payment provider's fee on the free trial and Basic; covered by RentWatch on Premium"],
+    ['Inventories and repairs (Premium)', 'Service costs may apply, shown before you book'],
+    ['Percentage of arrears, late fees, eviction or referral fees', 'None'],
     ['Tenant accounts', 'Free'],
     ['Legal and court costs', 'Quoted separately by your solicitor'],
   ];
   return (
     <section className="wrap section" id="pricing" aria-labelledby="price-title">
-      <SectionHead id="price-title" pill="Pricing" title="One flat price. Tenants never pay." sub="No percentage of arrears, no late fees, no referral fees." />
+      <SectionHead id="price-title" pill="Pricing" title="Pay per tenancy. Tenants never pay." sub={`Start with a ${TRIAL_DAYS}-day free trial, no card needed. No percentage of arrears, no late fees, no referral fees.`} />
       <div className="plans">
         {plans.map(p => (
           <div key={p.name} className={'plan' + (p.featured ? ' featured' : '')}>
-            <div className="plan-h"><b>{p.name}</b>{p.featured && <Pill tone="on-pink">Most landlords</Pill>}</div>
+            <div className="plan-h"><b>{p.name}</b>{p.featured && <Pill tone="on-pink">Recommended</Pill>}</div>
             <span className="plan-for">{p.for}</span>
             <div className="plan-price"><b>{p.price}</b><span>{p.per}</span></div>
             <ul className="ticks">{p.items.map(x => <Tick key={x}>{x}</Tick>)}</ul>

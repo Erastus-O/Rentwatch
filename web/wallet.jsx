@@ -5,7 +5,7 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { Chip } from '@nokgridcore/ui/chip';
 import { SearchInput } from '@nokgridcore/ui/search-input';
-import { gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS, DISPUTE_FEE } from '../src/shared/domain.js';
+import { isPremium, gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS, DISPUTE_FEE } from '../src/shared/domain.js';
 import { api, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
@@ -104,13 +104,13 @@ export function Payments() {
                 fD(p.paidOn),
                 <span className="cell2"><button type="button" className="an-link" onClick={() => open(p)}>{short(p.address)}</button><small>{p.tenant}</small></span>,
                 payLabel(p.method),
-                gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', <b className={p.state === 'disputed' || p.state === 'reversed' ? 'struck' : ''}>{p.state === 'failed' ? '—' : gbp(p.net)}</b>,
+                gbp(p.amount), p.covered ? <span className="cell2">£0<small>Covered by RentWatch</small></span> : p.fee ? '−' + gbp(p.fee) : '—', <b className={p.state === 'disputed' || p.state === 'reversed' ? 'struck' : ''}>{p.state === 'failed' ? '—' : gbp(p.net)}</b>,
                 <span className="an-stack"><Tag c={STATE[p.state][1]}>{STATE[p.state][0]}</Tag><span className="note-i">{statusNote(p)}</span></span>,
               ],
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
-        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. The provider fee is only what the payment provider charges to process each payment, and RentWatch adds nothing. It is charged to you, never the tenant: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
+        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. {isPremium(ctx.org.billing) ? 'On Premium, RentWatch covers the processing fee, so you receive the full amount. ' : 'The provider fee is only what the payment provider charges to process each payment, and RentWatch adds nothing; on Premium, RentWatch covers it. '}The fee is never charged to the tenant. The rates: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
         <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account until then. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>

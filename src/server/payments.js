@@ -2,7 +2,7 @@
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
 // money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, curPlan, planTable, ucAccess, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
+import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, curPlan, planTable, ucAccess, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE, payFee } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
 import { noticeTenant, DWP_KINDS } from './commands.js';
@@ -94,7 +94,9 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
         receipts?.issue(t, { amount: p.amount, method: payLabel(p.method), paidOn: T0(), paymentId: id, entryId: e.id, toward },
           { outbox, notice: n => noticeTenant(t, { outbox, audit: say }, n.kind, n, n.key, { force: true }) });
       });
-      db.run('UPDATE payments SET status = ?, failure = ?, entry_id = ?, updated_at = ? WHERE id = ?', status, note, entryId, now(), id);
+      // Premium: RentWatch covers the processing fee, so the landlord receives the full amount.
+      const covered = status === 'succeeded' && !!hooks.feeCovered?.(p.org_id);
+      db.run('UPDATE payments SET status = ?, failure = ?, entry_id = ?, fee_covered = ?, updated_at = ? WHERE id = ?', status, note, entryId, covered ? 1 : 0, now(), id);
       if (status === 'succeeded') notifyOwner(db, outbox, p.org_id, 'paymentReceived', { tid: p.tenancy_id, subject: 'Rent received', body: `${gbp(p.amount)} was paid in RentWatch.`, dedupe: 'payok:' + id });
       return { status };
     });
@@ -187,7 +189,31 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     let fee = null;
     try { if (intent) fee = await stripe.feeFor(account, intent); } catch { /* the estimate stands until Stripe's figure is known */ }
     if (Number.isInteger(fee)) db.run('UPDATE payments SET fee = ? WHERE id = ?', fee, p.id);
-    return settle(p.id, 'succeeded');
+    const out = settle(p.id, 'succeeded');
+    // Premium with Stripe: the fee Stripe took from the landlord's account is paid back to it from RentWatch's.
+    const row = db.get('SELECT fee, fee_covered, fee_transfer, method, amount FROM payments WHERE id = ?', p.id);
+    if (row.fee_covered && !row.fee_transfer && account) {
+      const amount = Number.isInteger(row.fee) ? row.fee : payFee(row.method, row.amount);
+      try {
+        const tr = await stripe.coverFee({ account, amount, paymentId: p.id });
+        db.run('UPDATE payments SET fee_transfer = ? WHERE id = ?', tr.id, p.id);
+      } catch (e) {
+        repo.audit({ orgId: p.org_id, tid: p.tenancy_id, actor: 'RentWatch', text: `Covering the ${gbp(amount)} processing fee did not go through yet: ${String(e.message).slice(0, 120)}. RentWatch will retry.` });
+      }
+    }
+    return out;
+  }
+  // Retry covering fees that didn't go through first time (run with the hourly jobs).
+  async function retryFeeCovers() {
+    if (!stripe?.enabled) return 0;
+    let n = 0;
+    for (const p of db.all(`SELECT * FROM payments WHERE status = 'succeeded' AND fee_covered = 1 AND fee_transfer IS NULL AND provider = 'stripe' LIMIT 50`)) {
+      const account = settings.get(p.org_id).payments.stripe?.account;
+      if (!account) continue;
+      const amount = Number.isInteger(p.fee) ? p.fee : payFee(p.method, p.amount);
+      try { const tr = await stripe.coverFee({ account, amount, paymentId: p.id }); db.run('UPDATE payments SET fee_transfer = ? WHERE id = ?', tr.id, p.id); n++; } catch { /* next run */ }
+    }
+    return n;
   }
   async function stripeEvent(ev) {
     if (!ev?.id || !ev.type) throw bad('Invalid event.');
@@ -307,5 +333,5 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     return n;
   }
 
-  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, demoDwp, sendReminders, stripeEvent, setHooks, live };
+  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, demoDwp, sendReminders, stripeEvent, setHooks, retryFeeCovers, live };
 }

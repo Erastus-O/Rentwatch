@@ -31,7 +31,7 @@ export function formEncode(obj, prefix = '', out = []) {
   return out.join('&');
 }
 
-export function makeStripe({ secretKey, webhookSecret, priceId, publicUrl = '', fetchImpl = globalThis.fetch, apiBase = 'https://api.stripe.com/v1', clock = () => Date.now() } = {}) {
+export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, publicUrl = '', fetchImpl = globalThis.fetch, apiBase = 'https://api.stripe.com/v1', clock = () => Date.now() } = {}) {
   const enabled = !!secretKey;
 
   async function call(method, path, params, { account, idempotencyKey } = {}) {
@@ -90,12 +90,23 @@ export function makeStripe({ secretKey, webhookSecret, priceId, publicUrl = '', 
     success_url: `${publicUrl}/app#${back}?paid=${ref}`, cancel_url: `${publicUrl}/app#${back}?cancelled=${ref}`,
   }, { idempotencyKey: `${kind}-checkout:${ref}` });
   // The RentWatch subscription.
-  const subscriptionCheckout = ({ orgId, email }) => call('POST', '/checkout/sessions', {
+  // One Price per plan, charged per active tenancy (the quantity).
+  const priceFor = plan => { const p = plan === 'premium' ? premiumPriceId : priceId; if (!p) throw new HttpError(503, `No Stripe price is set for the ${plan} plan.`); return p; };
+  const subscriptionCheckout = ({ orgId, email, plan = 'basic', quantity = 1 }) => call('POST', '/checkout/sessions', {
     mode: 'subscription', customer_email: email || undefined, client_reference_id: orgId,
-    line_items: [{ quantity: 1, price: priceId }], subscription_data: { metadata: { kind: 'subscription', org: orgId } }, metadata: { kind: 'subscription', org: orgId },
+    line_items: [{ quantity, price: priceFor(plan) }], subscription_data: { metadata: { kind: 'subscription', org: orgId } }, metadata: { kind: 'subscription', org: orgId },
     success_url: `${publicUrl}/app#settings?billing=return`, cancel_url: `${publicUrl}/app#settings?billing=cancelled`,
   });
   const cancelSubscription = (sub, atPeriodEnd = true) => call('POST', `/subscriptions/${sub}`, { cancel_at_period_end: atPeriodEnd });
+  // Change the plan or the number of tenancies on the subscription's one item; Stripe prorates the difference.
+  async function updateSubscription(sub, { plan, quantity }) {
+    const cur = await call('GET', `/subscriptions/${sub}`);
+    const item = cur.items?.data?.[0]?.id;
+    if (!item) throw new HttpError(502, 'The subscription has no item to update.');
+    return call('POST', `/subscriptions/${sub}`, { items: [{ id: item, price: priceFor(plan), quantity }], proration_behavior: 'create_prorations' });
+  }
+  // Premium: RentWatch pays a rent payment's processing fee back to the landlord's account.
+  const coverFee = ({ account, amount, paymentId }) => call('POST', '/transfers', { amount, currency: 'gbp', destination: account, description: 'RentWatch Premium: processing fee covered', metadata: { kind: 'fee_cover', payment: paymentId } }, { idempotencyKey: 'fee-cover:' + paymentId });
 
   /* ---------- money ---------- */
   // What Stripe actually charged the landlord for a payment.
@@ -118,5 +129,5 @@ export function makeStripe({ secretKey, webhookSecret, priceId, publicUrl = '', 
   }
   const signEvent = (raw, ts = Math.floor(clock() / 1000)) => `t=${ts},v1=${createHmac('sha256', webhookSecret).update(`${ts}.${raw}`).digest('hex')}`;
 
-  return { enabled, call, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, feeFor, payout, refund, verifyEvent, signEvent };
+  return { enabled, call, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, updateSubscription, coverFee, feeFor, payout, refund, verifyEvent, signEvent };
 }
