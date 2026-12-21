@@ -55,7 +55,6 @@ export function Marketplace() {
   const f = ui.mf || 'all';
   const shown = L.filter(l => f === 'all' || l.status === f);
   const all = L.flatMap(l => l.enquiries.map(e => ({ e, l }))).sort((a, b) => b.e.t - a.e.t);
-  const open = all.filter(x => x.e.status !== 'closed');
   const create = () => act(async () => { const r = await api('POST', '/api/listings', {}); setUI({ lid: r.id }); });
 
   return (
@@ -87,9 +86,6 @@ export function Marketplace() {
           {!L.length && <Btn kind="primary" onClick={create}>New listing</Btn>}
         </Panel>
       )}
-      <Panel title="Open enquiries">
-        <Enquiries list={open} />
-      </Panel>
     </>
   );
 }
