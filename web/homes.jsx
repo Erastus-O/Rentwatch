@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
+import { Chip } from '@nokgridcore/ui/chip';
+import { Popover } from '@nokgridcore/ui/popover';
 // Tenant: browse homes to rent from landlords on RentWatch, ask a question or request a viewing.
 import { gbp, fD, fT, slotText, PROPERTY_TYPES } from '../src/shared/domain.js';
 import { api } from './core.js';
@@ -49,7 +52,17 @@ export function TenantHomes() {
   const ctx = useApp();
   const { S, ui, setUI } = ctx;
   const market = S.market || [], mine = S.enquiries || [];
-  const [v, set] = useValues(FILTER_FIELDS);
+  const [v, set, setAll] = useValues(FILTER_FIELDS);
+  const [open, setOpen] = useState(false);
+  const btn = useRef(null), pop = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    pop.current?.querySelector('input,button')?.focus();
+    const key = e => { if (e.key === 'Escape') { setOpen(false); btn.current?.querySelector('button')?.focus(); } };
+    const down = e => { if (!pop.current?.contains(e.target) && !btn.current?.contains(e.target) && !e.target.closest?.('[role=listbox]')) setOpen(false); };
+    document.addEventListener('keydown', key); document.addEventListener('mousedown', down);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down); };
+  }, [open]);
   const sel = ui.home && market.find(l => l.id === ui.home);
   if (ui.home && sel) return <Detail l={sel} enq={mine.find(e => e.listingId === sel.id && e.status !== 'closed') || mine.find(e => e.listingId === sel.id)} />;
 
@@ -57,6 +70,13 @@ export function TenantHomes() {
   const shown = market.filter(l => (!q || [l.area, l.district, l.title].join(' ').toLowerCase().includes(q))
     && l.rent <= max && (v.beds === '' || (l.bedrooms ?? 0) >= Number(v.beds)) && (!v.type || l.type === v.type));
   const byId = Object.fromEntries(market.map(l => [l.id, l]));
+  const opt = (name, val) => (FILTER_FIELDS.find(f => f.name === name).options.find(o => o[0] === val) || [, val])[1];
+  const chips = [
+    ...(v.q.trim() ? [[`Area: ${v.q.trim()}`, 'q']] : []),
+    ...(v.max ? [[`Up to £${v.max} a month`, 'max']] : []),
+    ...(v.beds !== '' ? [[`Bedrooms: ${opt('beds', v.beds)}`, 'beds']] : []),
+    ...(v.type ? [[`Type: ${opt('type', v.type)}`, 'type']] : []),
+  ];
 
   return (
     <>
@@ -78,9 +98,33 @@ export function TenantHomes() {
           </ul>
         </Panel>
       )}
-      <div className="hfilter" role="search" aria-label="Filter homes">
-        <Fields fields={FILTER_FIELDS} values={v} set={set} cols={2} />
+      <div className="tf-bar">
+        <div className="tf-wrap" ref={btn}>
+          <span className="tf-trigger">
+            <Btn kind={chips.length ? 'secondary' : 'tertiary'} size="md" icon="SlidersHorizontal" iconPosition="left" aria-expanded={open} aria-controls="homes-filter"
+              onClick={() => setOpen(o => !o)}>{chips.length ? `Filter (${chips.length})` : 'Filter'}</Btn>
+          </span>
+          {open && (
+            <div className="tf-pop" ref={pop} id="homes-filter" role="dialog" aria-label="Filter homes">
+              <Popover trigger="click" width="large" content={<div className="tf-body">
+                <Fields fields={FILTER_FIELDS} values={v} set={set} cols={2} />
+                <div className="tf-foot"><span />
+                  <Row>
+                    <Btn kind="tertiary" size="sm" onClick={() => setAll(Object.fromEntries(FILTER_FIELDS.map(f => [f.name, ''])))}>Clear filters</Btn>
+                    <Btn kind="primary" size="sm" onClick={() => setOpen(false)}>Show {shown.length} home{shown.length === 1 ? '' : 's'}</Btn>
+                  </Row>
+                </div>
+              </div>} />
+            </div>
+          )}
+        </div>
       </div>
+      {chips.length > 0 && (
+        <div className="chips" role="group" aria-label="Active filters">
+          {chips.map(([l, k]) => <Chip key={k} label={l} appearance="selected" removable onRemove={() => set(k)('')} onClick={() => set(k)('')} aria-label={`Remove filter: ${l}`} />)}
+          <Btn kind="link" onClick={() => setAll(Object.fromEntries(FILTER_FIELDS.map(f => [f.name, ''])))}>Clear all</Btn>
+        </div>
+      )}
       <p className="note" aria-live="polite">{shown.length} of {market.length} home{market.length === 1 ? '' : 's'}</p>
       {shown.length ? (
         <div className="lgrid">
