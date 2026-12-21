@@ -568,3 +568,5 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .filepick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border: 1px dashed var(--nok-color-border-default); border-radius: 14px; }
 .filepick-l { font-weight: 500; flex-basis: 100%; }
 .filepick small { color: var(--nok-color-text-secondary); }
+.ev-filters { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: center; margin-bottom: var(--nok-space-3); }
+.ev-filters .chips { margin: var(--nok-space-2) 0; align-items: center; }

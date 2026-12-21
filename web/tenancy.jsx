@@ -1,5 +1,6 @@
 // One tenancy: details, account, recovery, evidence, possession, insurance and activity tabs.
 import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Chip } from '@nokgridcore/ui/chip';
 import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
@@ -443,9 +444,17 @@ function UCPanel({ t }) {
 }
 
 /* ---------- evidence ---------- */
+// Filters for a tenancy's evidence: by status, and by whether a document is attached.
+const EV_FILTERS = [['all', 'All'], ['attention', 'Needs attention'], ['upcoming', 'Review soon'], ['verified', 'Verified'], ['n/a', 'Not applicable']];
+const EV_DOCS = [['any', 'Any'], ['with', 'With a document'], ['without', 'No document']];
+const evMatch = (f, st) => f === 'all' || (f === 'attention' ? st === 'missing' || st === 'overdue' : f === st);
 function EvidenceTab({ t }) {
   const ctx = useApp();
+  const { ui, setUI } = ctx;
   const editable = ['draft', 'active'].includes(t.status);
+  const f = ui.evtf || 'all', df = ui.evtd || 'any';
+  const hasDoc = k => (t.documents || []).some(d => d.kind === k && d.status === 'current');
+  const shown = EVID.filter(([k]) => evMatch(f, evStatus(t, k)) && (df === 'any' || (df === 'with') === hasDoc(k)));
   return (
     <>
     <Panel title="Inventory reports" intro="The tenant can open the current report, and is told each time one is added or replaced. Replacing a report keeps the earlier version for you.">
@@ -457,7 +466,17 @@ function EvidenceTab({ t }) {
       <DocSlot t={t} kind="checkout" canEdit={editable} />
     </Panel>
     <Panel title="Evidence" intro="Each item with its document. The tenant can open every document and is told each time one is added or replaced, or its reference or dates change: in RentWatch, and by email unless contact is paused. Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
-      {EVID.map(([k, l, kind, why]) => {
+      <div className="ev-filters" role="group" aria-label="Filter evidence">
+        <div className="chips" role="group" aria-label="Status">
+          {EV_FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${EVID.filter(([x]) => evMatch(k, evStatus(t, x))).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ evtf: k })} />)}
+        </div>
+        <div className="chips" role="group" aria-label="Document">
+          <span className="note-i">Document:</span>
+          {EV_DOCS.map(([k, l]) => <Chip key={k} label={l} appearance={df === k ? 'selected' : 'outline'} aria-pressed={df === k} onClick={() => setUI({ evtd: k })} />)}
+        </div>
+      </div>
+      {!shown.length && <Note>Nothing matches these filters. <Btn kind="link" onClick={() => setUI({ evtf: 'all', evtd: 'any' })}>Show all</Btn></Note>}
+      {shown.map(([k, l, kind, why]) => {
         const e = t.evidence[k] || {}, st = evStatus(t, k);
         return (
           <Details key={k} summary={<><b>{l}</b> <Tag c={evTag[st][1]}>{evTag[st][0]}</Tag> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag>{(t.documents || []).some(d => d.kind === k && d.status === 'current') && <> <Tag c="t-info">Document</Tag></>}</>}>
