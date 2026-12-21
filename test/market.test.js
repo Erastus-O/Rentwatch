@@ -203,3 +203,15 @@ test('adverts say what the home offers: parking, Wi-Fi and the rest, checked by 
     assert.ok(homes.every(h => h.amenities && h.amenities.parking), 'the website shows parking for every live advert');
   } finally { env.close(); }
 });
+
+test('in the tenant app, tenants only see and contact homes advertised by their own landlord', async () => {
+  const tn = await env.client().tenant();
+  const st = (await tn.get('/api/state')).data;
+  const db = env.app.deps.db;
+  const own = db.get('SELECT org_id FROM tenancies WHERE id = ?', st.tenancy.id).org_id;
+  assert.ok(st.market.length > 0, 'their landlord has live adverts');
+  assert.ok(st.market.every(l => db.get('SELECT org_id FROM listings WHERE id = ?', l.id).org_id === own), 'only their own landlord');
+  const other = db.get(`SELECT id FROM listings WHERE status = 'live' AND org_id != ?`, own);
+  assert.ok(other, 'other landlords do advertise');
+  assert.equal((await tn.post(`/api/listings/${other.id}/enquiries`, { kind: 'enquiry', message: 'Is this still available please?' })).status, 404);
+});

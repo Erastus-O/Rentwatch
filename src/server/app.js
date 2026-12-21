@@ -163,7 +163,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (user.role === 'tenant') {
       repo.syncAll(user.org_id);
       const t = repo.load(user.tenancy_id);
-      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(), enquiries: market.enquiriesOf(user) };
+      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user) };
     }
     repo.syncAll(user.org_id);
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);

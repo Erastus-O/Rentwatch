@@ -60,7 +60,7 @@ export function TenantHomes() {
 
   return (
     <>
-      <div className="top"><div><h1>Homes to rent</h1><Note>Homes advertised by landlords on RentWatch. Every advert shows one fixed rent, the deposit and the EPC rating.</Note></div></div>
+      <div className="top"><div><h1>Homes to rent</h1><Note>Homes advertised by your landlord{S.tenancy?.orgName ? `, ${S.tenancy.orgName}` : ''}. Every advert shows one fixed rent, the deposit and the EPC rating.</Note></div></div>
       {mine.length > 0 && (
         <Panel title="Your enquiries">
           <ul className="myenq">
@@ -88,7 +88,8 @@ export function TenantHomes() {
             status={mine.some(e => e.listingId === l.id && e.status !== 'closed') ? <Tag c="t-ok">Contacted</Tag> : null}
             footer={<p className="lcard-by">Listed by {l.landlord}</p>} />)}
         </div>
-      ) : <Panel title="No homes match"><p>Try a wider area, a higher rent or fewer bedrooms.</p></Panel>}
+      ) : market.length ? <Panel title="No homes match"><p>Try a wider area, a higher rent or fewer bedrooms.</p></Panel>
+        : <Panel title="No homes advertised right now"><p>Your landlord has no homes to rent at the moment. New ones appear here as soon as they're advertised.</p></Panel>}
     </>
   );
 }

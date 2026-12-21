@@ -173,8 +173,13 @@ export function makeMarket(db, { outbox } = {}) {
   }
 
   // What a tenant sees: live adverts from every landlord, never drafts or the landlord's tenancy link.
-  function market() {
-    return db.all(`SELECT * FROM listings WHERE status = 'live' ORDER BY published_at DESC`).map(r => {
+  // The landlord a tenant rents from: the organisation of their tenancy.
+  const tenantOrg = user => (user?.role === 'tenant' ? db.get('SELECT org_id FROM tenancies WHERE id = ?', user.tenancy_id)?.org_id || null : null);
+  // What a tenant sees in the app: live adverts from their own landlord only.
+  function market(user) {
+    const org = tenantOrg(user);
+    if (!org) return [];
+    return db.all(`SELECT * FROM listings WHERE status = 'live' AND org_id = ? ORDER BY published_at DESC`, org).map(r => {
       const { tenancyId, availability, ...l } = rowToListing(r, { withOrg: true });
       return { ...l, openViewings: freeSlots(r.id).length };
     });
@@ -195,6 +200,7 @@ export function makeMarket(db, { outbox } = {}) {
     if (user.role !== 'tenant') throw notFound();
     const l = db.get(`SELECT * FROM listings WHERE id = ? AND status = 'live'`, listingId);
     if (!l) throw bad('This advert is no longer live.');
+    if (l.org_id !== tenantOrg(user)) throw notFound();
     const kind = body.kind === 'viewing' ? 'viewing' : 'enquiry';
     const message = str(body.message, 1500);
     if (message.length < 10) throw bad('Write a short message to the landlord.');
@@ -279,7 +285,8 @@ export function makeMarket(db, { outbox } = {}) {
   function bookViewing(listingId, body, user = null) {
     const r = db.get(`SELECT * FROM listings WHERE id = ? AND status = 'live'`, listingId);
     if (!r) throw bad('This advert is no longer live.');
-    const tenant = user?.role === 'tenant' ? user : null;
+    // A signed-in tenant books with their own details on their own landlord's homes; anywhere else they book as a guest.
+    const tenant = user?.role === 'tenant' && tenantOrg(user) === r.org_id ? user : null;
     const name = str(tenant?.name || body.name, 120), mail = str(tenant?.email || body.email, 200).toLowerCase(), phone = str(body.phone, 30), note = str(body.note, 800);
     if (!name) throw bad('Enter your name.');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw bad('Enter a valid email, so the landlord can confirm.');
