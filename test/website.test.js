@@ -78,6 +78,7 @@ test('inventory companies apply to join the clerk panel from the website', async
   const good = { company: 'Ouse Inventories Ltd', contact: 'Ada Okoro', email: 'ada@ouse.example', areas: 'YO10, yo1, LS', services: ['checkin', 'checkout', 'nonsense'], size: '2-5', body: 'aiic', insured: true, consent: true };
   assert.deepEqual(checkPartner(good).value.areas, ['YO10', 'YO1', 'LS']);
   assert.deepEqual(checkPartner(good).value.services, ['checkin', 'checkout']);
+  assert.deepEqual(checkPartner({ ...good, services: ['repairs'] }).value.services, ['repairs'], 'repairs is a service partners can offer');
   assert.match(checkPartner({ ...good, areas: 'York' }).error, /postcode/);
   assert.match(checkPartner({ ...good, insured: false }).error, /insurance/);
   assert.match(checkPartner({ ...good, services: [] }).error, /service/);

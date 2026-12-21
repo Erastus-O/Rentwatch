@@ -1,5 +1,6 @@
 // Inventory companies that want to join RentWatch's clerk panel. Shared by the website form and the server.
-export const PARTNER_SERVICES = [['checkin', 'Check-in inventories'], ['midterm', 'Mid-tenancy inspections'], ['checkout', 'Check-out reports']];
+export const PARTNER_SERVICES = [['checkin', 'Check-in inventories'], ['midterm', 'Mid-tenancy inspections'], ['checkout', 'Check-out reports'], ['repairs', 'Repairs']];
+export const REPAIRS_DESC = 'Fixing what an inspection finds or a tenant reports, such as leaks, damp, broken appliances, doors and fittings, with photos before and after.';
 export const PARTNER_SIZES = [['1', 'Just me'], ['2-5', '2 to 5 clerks'], ['6-20', '6 to 20 clerks'], ['21+', 'More than 20 clerks']];
 export const PARTNER_BODIES = [['aiic', 'AIIC'], ['abic', 'ABIC'], ['other', 'Another body'], ['none', 'Not a member']];
 

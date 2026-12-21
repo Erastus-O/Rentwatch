@@ -1,5 +1,5 @@
 // For inventory companies: join RentWatch's clerk panel. Landlords on RentWatch can only book inventories through
-// the panel, so partners receive paid check-in, mid-tenancy and check-out jobs in the areas they cover.
+// the panel, so partners receive paid check-in, mid-tenancy, check-out and repair jobs in the areas they cover.
 import { useState } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Select } from '@nokgridcore/ui/select';
@@ -9,7 +9,7 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { TextArea as Textarea } from '@nokgridcore/ui/textarea';
 import { Icon } from '@nokgridcore/ui/icon';
 import { INV_DESC } from '../../src/shared/domain.js';
-import { PARTNER_SERVICES, PARTNER_SIZES, PARTNER_BODIES, checkPartner } from '../../src/shared/partners.js';
+import { PARTNER_SERVICES, PARTNER_SIZES, PARTNER_BODIES, REPAIRS_DESC, checkPartner } from '../../src/shared/partners.js';
 import { Cta, Pill, SectionHead, Tick } from './bits.jsx';
 
 const WHY = [
@@ -30,6 +30,7 @@ const NEED = [
   'Reports with dated photographs, meter readings and a schedule of condition',
   'Check-outs compared against the check-in, with fair wear and tear allowed for',
   'Independence: no link to the landlord or the tenant of a home you inspect',
+  'For repairs: qualified, insured tradespeople, and Gas Safe registration for any gas work',
   'Membership of a professional body such as AIIC or ABIC is welcome but not required',
 ];
 
@@ -41,7 +42,7 @@ export default function Partners() {
           <div className="hero-in">
             <Pill tone="on-pink">For inventory companies and independent clerks</Pill>
             <h1 id="pt-title">Join the RentWatch inventory clerk panel</h1>
-            <p>Landlords on RentWatch book every check-in, mid-tenancy inspection and check-out through our panel. Partner with us to receive paid jobs in the areas you cover.</p>
+            <p>Landlords on RentWatch book every check-in, mid-tenancy inspection and check-out through our panel. Partner with us to receive paid inventory and repair jobs in the areas you cover.</p>
             <div className="hero-ctas">
               <Cta kind="tertiary" size="lg" className="btn-white" href="#apply">Apply to join</Cta>
               <Cta kind="tertiary" size="lg" className="btn-ghost" href="#pt-how" icon="ArrowRight">How it works</Cta>
@@ -61,10 +62,10 @@ export default function Partners() {
       </section>
 
       <section className="wrap section" aria-labelledby="pt-jobs">
-        <SectionHead id="pt-jobs" pill="The work" title="Three kinds of job" />
+        <SectionHead id="pt-jobs" pill="The work" title="Four kinds of job" />
         <div className="pt-jobs">
           {PARTNER_SERVICES.map(([k, l]) => (
-            <div key={k} className="pt-job"><b>{l}</b><p>{INV_DESC[k]}</p></div>
+            <div key={k} className="pt-job"><b>{l}</b><p>{k === 'repairs' ? REPAIRS_DESC : INV_DESC[k]}</p></div>
           ))}
         </div>
       </section>
