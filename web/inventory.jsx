@@ -76,7 +76,7 @@ function Report({ i, t }) {
     <div className="inv-report">
       <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />
       <KeyVals label="Report" items={[
-        ['Carried out', `${fD(i.completed)} by ${i.conductor === 'clerk' ? i.clerk?.name + (i.clerk?.company ? ', ' + i.clerk.company : '') : 'the landlord'}`],
+        ['Carried out', `${fD(i.completed)} by ${i.clerk?.name || 'a RentWatch clerk'}${i.clerk?.company ? ', ' + i.clerk.company : ''} (RentWatch clerk)`],
         ['Report', i.reportRef],
         ['Condition', i.summary],
         ...(i.type === 'checkout' ? [['Differences from check-in', i.differences]] : i.type === 'midterm' ? [['Repairs or issues found', i.differences || 'None recorded']] : []),
@@ -95,12 +95,10 @@ const invState = i => (i.status === 'booked' ? (i.date < today() ? 'overdue' : '
 const STATUSES = [['upcoming', 'Upcoming'], ['overdue', 'Overdue'], ['awaiting', 'Report awaiting the tenant'], ['completed', 'Completed'], ['cancelled', 'Cancelled']];
 const statusTest = { upcoming: i => invState(i) === 'upcoming', overdue: i => invState(i) === 'overdue', awaiting: i => i.status === 'completed' && !i.tenantResponse, completed: i => i.status === 'completed', cancelled: i => i.status === 'cancelled' };
 const TYPES = INV_TYPES.map(([k, l]) => [k, l.replace(' inventory', '')]);
-const PAYS = [['paid', 'Paid to RentWatch'], ['refunded', 'Refunded'], ['kept', 'Fee kept (cancelled on the day)'], ['none', 'No charge']];
+const PAYS = [['paid', 'Paid to RentWatch'], ['refunded', 'Refunded'], ['kept', 'Fee kept (cancelled on the day)']];
 const payState = i => i.order?.status || 'none';
-const WHO = [['panel', 'RentWatch clerk'], ['clerk', 'Your own clerk'], ['self', 'You']];
-const whoOf = i => (i.order ? 'panel' : i.conductor === 'clerk' ? 'clerk' : 'self');
 const SORTS = [['soon', 'Upcoming first, then newest'], ['newest', 'Newest date first'], ['oldest', 'Oldest date first'], ['home', 'Home, A to Z']];
-const EMPTY = { status: [], type: [], props: [], pay: [], who: [], from: '', to: '', sort: 'soon' };
+const EMPTY = { status: [], type: [], props: [], pay: [], from: '', to: '', sort: 'soon' };
 const STATE_TAG = { upcoming: ['Upcoming', 't-info'], overdue: ['Overdue', 't-red'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
 const PAY_TAG = { paid: ['Paid', 't-ok'], refunded: ['Refunded', 't-info'], kept: ['Fee kept', 't-mute'] };
 const toggle = (list, k) => (list.includes(k) ? list.filter(x => x !== k) : [...list, k]);
@@ -127,7 +125,7 @@ function FilterPanel({ f, set, props, onClose }) {
         <div className="tf-body">
           <div className="tf-cols">
             <div>{group('Status', 'status', STATUSES)}{group('Type', 'type', TYPES)}</div>
-            <div>{group('Property', 'props', props.map(p => [p.id, p.name || short(p.address)]))}{group('Carried out by', 'who', WHO)}</div>
+            <div>{group('Property', 'props', props.map(p => [p.id, p.name || short(p.address)]))}</div>
             <div>
               {group('Payment', 'pay', PAYS)}
               <fieldset className="tf-group">
@@ -155,12 +153,12 @@ const STEPS = ['Type', 'Details', 'Payment', 'Booked'];
 function BookFlow({ homes, done, pre }) {
   const ctx = useApp();
   const { toast, refresh } = ctx;
-  const [b, setB] = useState({ step: pre?.type && pre?.tid ? 1 : 0, type: pre?.type || '', tid: pre?.tid || '', date: '', time: '10:00', who: 'panel', invite: true, notes: '', clerkName: '', clerkCompany: '', method: 'card', outcome: 'succeeded' });
+  const [b, setB] = useState({ step: pre?.type && pre?.tid ? 1 : 0, type: pre?.type || '', tid: pre?.tid || '', date: '', time: '10:00', invite: true, notes: '', method: 'card', outcome: 'succeeded' });
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [result, setResult] = useState(null);
   const up = p => { setErr(''); setB(o => ({ ...o, ...p })); };
   const t = homes.find(x => x.id === b.tid);
   const can = ty => homes.filter(h => ty === 'checkin' ? !currentInventory(h, 'checkin') || currentInventory(h, 'checkin').status === 'cancelled' : h.status === 'active');
-  const price = b.type ? INV_PRICES[b.type] : 0, paid = b.who === 'panel';
+  const price = b.type ? INV_PRICES[b.type] : 0; // inventories are always carried out, and paid for, through a RentWatch clerk
   const top = useRef(null);
   useEffect(() => { top.current?.scrollIntoView?.({ block: 'start' }); top.current?.querySelector('h2')?.focus(); }, [b.step]);
 
@@ -170,30 +168,22 @@ function BookFlow({ homes, done, pre }) {
     if (!b.date) return setErr('Choose a date.');
     if (b.date < T0() || (b.type === 'midterm' && b.date <= T0())) return setErr(b.type === 'midterm' ? 'Give the tenant at least 24 hours\' notice: choose tomorrow or later.' : 'Choose today or a later date.');
     if (!b.time) return setErr('Choose a time.');
-    if (b.who === 'clerk' && !b.clerkName.trim()) return setErr("Enter your clerk's name.");
-    if (paid) return up({ step: 2 });
-    return book();
+    return up({ step: 2 });
   };
   const book = async () => {
     setBusy(true); setErr('');
     const common = { type: b.type, date: b.date, time: b.time, tenantInvited: b.invite, notes: b.notes };
     try {
-      let r;
-      if (paid) {
-        // Demo only: the payment provider's page is simulated, including a declined payment.
-        if (b.outcome === 'failed') throw new Error('The payment was declined (simulated). Nothing was taken and nothing was booked. Try another way to pay.');
-        r = (await api('POST', `/api/tenancies/${t.id}/inventories/order`, { ...common, method: b.method })).result;
-        if (r.checkout?.url) { location.href = r.checkout.url; return; } // Live: pay on Stripe's Checkout page
-      } else {
-        r = (await api('POST', `/api/tenancies/${t.id}/inventories`, { ...common, conductor: b.who, clerkName: b.clerkName, clerkCompany: b.clerkCompany })).result;
-      }
+      // Demo only: the payment provider's page is simulated, including a declined payment.
+      if (b.outcome === 'failed') throw new Error('The payment was declined (simulated). Nothing was taken and nothing was booked. Try another way to pay.');
+      const r = (await api('POST', `/api/tenancies/${t.id}/inventories/order`, { ...common, method: b.method })).result;
+      if (r.checkout?.url) { location.href = r.checkout.url; return; } // Live: pay on Stripe's Checkout page
       await refresh();
       setResult(r); up({ step: 3 });
     } catch (e) { setErr(e.message); }
     setBusy(false);
   };
-  const stepNames = paid ? STEPS : ['Type', 'Details', 'Booked'];
-  const at = paid ? b.step : b.step === 3 ? 2 : b.step;
+  const stepNames = STEPS, at = b.step;
 
   return (
     <div ref={top}>
@@ -217,7 +207,7 @@ function BookFlow({ homes, done, pre }) {
               </button>;
             })}
           </div>
-          <Note>Prices include VAT. You can also choose your own clerk or do it yourself, at no charge, on the next step.</Note>
+          <Note>Prices include VAT. Every inventory is carried out by an independent RentWatch clerk, so the report stands up if the deposit is disputed.</Note>
         </Panel>
       )}
 
@@ -230,15 +220,7 @@ function BookFlow({ homes, done, pre }) {
             <Field f={{ name: 'time', label: 'Time', type: 'time', required: true }} value={b.time} onChange={v => up({ time: v })} />
           </div>
           <Note>{TYPE_NOTE[b.type]}</Note>
-          <h3>Who carries it out?</h3>
-          <div className="ib-who" role="radiogroup" aria-label="Who carries it out">
-            {[['panel', 'A RentWatch inventory clerk', `${gbp(price)}. An independent clerk from our panel, with a photo report.`], ['clerk', 'Your own clerk', 'No charge from RentWatch. You arrange and pay them.'], ['self', 'You do it yourself', 'No charge. Take dated photos of every room.']].map(([k, l, d]) =>
-              <button key={k} type="button" role="radio" aria-checked={b.who === k} className={'ib-opt' + (b.who === k ? ' on' : '')} onClick={() => up({ who: k })}><b>{l}</b><span>{d}</span></button>)}
-          </div>
-          {b.who === 'clerk' && <div className="grid2">
-            <Field f={{ name: 'clerkName', label: "Clerk's name", required: true }} value={b.clerkName} onChange={v => up({ clerkName: v })} />
-            <Field f={{ name: 'clerkCompany', label: 'Company (optional)' }} value={b.clerkCompany} onChange={v => up({ clerkCompany: v })} />
-          </div>}
+          <Gate tone="info" title={`Carried out by a RentWatch inventory clerk: ${gbp(price)}`}>Every inventory is done by an independent clerk from the RentWatch panel, with a full photo report, so both sides can rely on it.</Gate>
           {b.type !== 'midterm'
             ? <Field f={{ name: 'invite', label: 'Invite the tenant to attend', type: 'checkbox' }} value={b.invite} onChange={v => up({ invite: v })} />
             : <Note>The tenant is told about the visit straight away. That is their written notice.</Note>}
@@ -246,7 +228,7 @@ function BookFlow({ homes, done, pre }) {
           <p className="err" role="alert">{err}</p>
           <Row>
             <Btn kind="tertiary" size="md" onClick={() => up({ step: 0 })}>Back</Btn>
-            <Btn kind="primary" size="md" onClick={details} disabled={busy}>{paid ? 'Continue to payment' : busy ? 'Booking…' : 'Book'}</Btn>
+            <Btn kind="primary" size="md" onClick={details} disabled={busy}>Continue to payment</Btn>
           </Row>
         </Panel>
       )}
@@ -276,7 +258,7 @@ function BookFlow({ homes, done, pre }) {
       {b.step === 3 && t && (
         <Panel title="Booked">
           <Gate tone="ok" title={`${invLabel(b.type)} booked for ${fD(b.date)} at ${b.time}`}>
-            {short(t.address)}{paid ? `. Paid ${gbp(result?.amount || price)}, reference ${result?.ref}. Your clerk is ${result?.clerk}.` : '.'} {b.type === 'midterm' || b.invite ? 'The tenant has been told.' : ''}
+            {short(t.address)}{`. Paid ${gbp(result?.amount || price)}, reference ${result?.ref}. Your clerk is ${result?.clerk}.`} {b.type === 'midterm' || b.invite ? 'The tenant has been told.' : ''}
           </Gate>
           <Row>
             <Btn kind="primary" size="md" onClick={done}>Back to inventories</Btn>
@@ -317,7 +299,6 @@ function InventoryList({ ctx, homes }) {
     (!f.type.length || f.type.includes(i.type)) &&
     (!f.props.length || f.props.includes(t.propertyId)) &&
     (!f.pay.length || f.pay.includes(payState(i))) &&
-    (!f.who.length || f.who.includes(whoOf(i))) &&
     (!f.from || when(i) >= f.from) && (!f.to || when(i) <= f.to) &&
     (!q || [t.address, t.tenant?.name, i.clerk?.name, i.clerk?.company, i.reportRef, i.order?.ref, invLabel(i.type)].join(' ').toLowerCase().includes(q)),
   ).sort({
@@ -331,7 +312,6 @@ function InventoryList({ ctx, homes }) {
     ...f.status.map(k => [label(STATUSES, k), () => set({ ...f, status: f.status.filter(x => x !== k) })]),
     ...f.type.map(k => [label(TYPES, k), () => set({ ...f, type: f.type.filter(x => x !== k) })]),
     ...f.props.map(id => [`Property: ${(props.find(p => p.id === id) || {}).name || short((props.find(p => p.id === id) || {}).address)}`, () => set({ ...f, props: f.props.filter(x => x !== id) })]),
-    ...f.who.map(k => [`By: ${label(WHO, k)}`, () => set({ ...f, who: f.who.filter(x => x !== k) })]),
     ...f.pay.map(k => [label(PAYS, k), () => set({ ...f, pay: f.pay.filter(x => x !== k) })]),
     ...(f.from ? [[`From ${fD(f.from)}`, () => set({ ...f, from: '' })]] : []),
     ...(f.to ? [[`To ${fD(f.to)}`, () => set({ ...f, to: '' })]] : []),
@@ -384,8 +364,8 @@ function InventoryList({ ctx, homes }) {
                 <span className="cell2">{home(t)}<small>{t.tenant?.name || ''}</small></span>,
                 invLabel(i.type),
                 <span className="an-stack"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}</span>,
-                i.conductor === 'clerk' ? <span className="cell2">{i.clerk?.name}<small>{o ? 'RentWatch clerk' : i.clerk?.company || 'Your clerk'}</small></span> : 'You',
-                o ? <span className="an-stack">{gbp(o.amount)}<Tag c={PAY_TAG[o.status][1]}>{PAY_TAG[o.status][0]}</Tag></span> : <span className="note-i">No charge</span>,
+                <span className="cell2">{i.clerk?.name || 'RentWatch clerk'}<small>RentWatch clerk</small></span>,
+                o ? <span className="an-stack">{gbp(o.amount)}<Tag c={(PAY_TAG[o.status] || ['', 't-info'])[1]}>{(PAY_TAG[o.status] || [o.status === 'awaiting_payment' ? 'Awaiting payment' : o.status])[0]}</Tag></span> : <span className="note-i">—</span>,
                 <Row className="tight">
                   {isOpen(x) && <Btn kind="primary" size="xs" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>}
                   <Btn kind="secondary" size="xs" icon="ChevronRight" iconPosition="right" onClick={() => openInv(i)} aria-label={`View details: ${invLabel(i.type)}, ${short(t.address)}, ${fD(when(i))}`}>View</Btn>
@@ -406,7 +386,7 @@ const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full (cancelled before t
 function InventoryDetail({ ctx, t, i, back }) {
   const { go } = ctx;
   const st = invState(i), o = i.order, open = st === 'upcoming' || st === 'overdue';
-  const who = i.conductor === 'clerk' ? `${i.clerk?.name}${i.clerk?.company ? ', ' + i.clerk.company : ''}${o ? ' (RentWatch clerk)' : ''}` : 'You';
+  const who = `${i.clerk?.name || 'A RentWatch clerk'}${i.clerk?.company ? ', ' + i.clerk.company : ''} (RentWatch clerk)`;
   const att = !i.tenantInvited ? 'Not invited' : !i.attendance ? 'Invited, no answer yet' : i.attendance.answer === 'confirmed' ? `Confirmed ${fT(i.attendance.t)}` : `Asked for another time ${fT(i.attendance.t)}: “${i.attendance.note}”`;
   return (
     <>
@@ -433,7 +413,7 @@ function InventoryDetail({ ctx, t, i, back }) {
             ['Tenant', t.tenant?.name || '—'],
             ['Date', `${fD(i.date)} at ${i.time}`],
             ['Carried out by', who],
-            ...(i.conductor === 'clerk' && i.clerk?.contact ? [['Clerk contact', i.clerk.contact]] : []),
+            ...(i.clerk?.contact ? [['Clerk contact', i.clerk.contact]] : []),
             ['Tenant attendance', att],
             ['Booked', `${fT(i.booked)}${i.by ? ' by ' + i.by : ''}`],
             ...(i.history?.length ? [['Earlier dates', i.history.map(h => `${fD(h.date)} ${h.time}`).join(', ')]] : []),
@@ -448,7 +428,7 @@ function InventoryDetail({ ctx, t, i, back }) {
             ['Reference', o.ref],
             ['Paid', fT(o.paidAt)],
             ['Status', PAY_TEXT[o.status] + (o.closedAt ? `, ${fT(o.closedAt)}` : '')],
-          ]} /> : <Note>No charge. {i.conductor === 'clerk' ? 'You arranged this clerk yourself.' : 'You are carrying it out yourself.'}</Note>}
+          ]} /> : <Note>Booked before payments were taken in RentWatch.</Note>}
           {o?.simulated && <Note>Demo payment: no money was taken.</Note>}
         </Panel>
       </div>

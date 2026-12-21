@@ -795,7 +795,8 @@ export function bookInventory(t, body, ctx) {
   if (d < T0()) throw bad('Choose today or a later date.');
   if (type === 'midterm' && d <= T0()) throw bad('Give the tenant at least 24 hours\' notice: choose tomorrow or later.');
   const time = TIME(body.time);
-  const conductor = body.conductor === 'clerk' ? 'clerk' : 'self';
+  // Only ever a RentWatch clerk (orderInventory passes the panel clerk's details).
+  const conductor = 'clerk';
   const clerk = conductor === 'clerk' ? { name: need(body.clerkName, 'Enter the inventory clerk\'s name.', 120), company: str(body.clerkCompany, 120), contact: str(body.clerkContact, 120) } : null;
   // The tenant is always told about a mid-tenancy check: that is the written notice.
   const inv = { id: uid(), type, status: 'booked', date: d, time, conductor, clerk, tenantInvited: type === 'midterm' || (body.tenantInvited !== false && body.tenantInvited !== '0'),

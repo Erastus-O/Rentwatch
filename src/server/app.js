@@ -417,7 +417,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/claims/:cid/close', ({ user, params, body }) => tcmd(C.closeClaim)({ user, params, body: { ...body, claimId: params.cid } }));
 
   // Inventories
-  route('POST', '/api/tenancies/:id/inventories', tcmd(C.bookInventory));
+  // Inventories are carried out only by RentWatch clerks: they're ordered and paid for (below), never booked as the landlord's own.
   route('POST', '/api/tenancies/:id/inventories/order', async args => {
     if (!stripe.enabled && !demo) throw new HttpError(503, "Paying for inventories in RentWatch isn't switched on in this build yet.");
     const r = tcmd((t, b, ctx) => C.orderInventory(t, b, { ...ctx, stripeLive: stripe.enabled }))(args);

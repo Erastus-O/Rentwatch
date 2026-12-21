@@ -2,7 +2,7 @@
 import { uid, sha256 } from './repo.js';
 import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
-import { now, T0, addDays, addMonths, EVID, fT, fD } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, EVID, fT, fD, INV_PRICES } from '../shared/domain.js';
 import { DEMO_PHOTOS } from './seed-photos.js';
 import { simplePdf as demoPdf } from './pdf.js';
 import { issueReceipt, towards } from './receipts.js';
@@ -27,7 +27,9 @@ export async function seed({ db, repo, billing }) {
     const full = rv => Object.fromEntries(EVID.map(([k], i) => [k, k === 'licence'
       ? { applies: false, basis: 'No licensing scheme covers this street (owner checked the council map).', owner: 'Sam Patel', history: [] }
       : { applies: true, basis: '', owner: 'Sam Patel', ref: refs[i], delivered: addMonths(t0, -26), review: rv(i), verifier: 'Ravi Shah (lettings consultant)', history: [] }]));
-    const checkin = (d, ref, resp) => ({ id: uid(), type: 'checkin', status: 'completed', date: d, time: '10:00', conductor: 'clerk',
+    // Every inventory is carried out by a RentWatch clerk and paid for through RentWatch.
+    const order = (type, ref, at) => ({ amount: INV_PRICES[type], method: 'card', status: 'paid', ref, paidAt: at, by: 'Sam Patel', simulated: true });
+    const checkin = (d, ref, resp) => ({ id: uid(), type: 'checkin', status: 'completed', date: d, time: '10:00', conductor: 'clerk', order: order('checkin', ref, Date.parse(addDays(d, -7) + 'T09:00:00Z')),
       clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: '', booked: Date.parse(addDays(d, -7) + 'T09:00:00Z'), by: 'Sam Patel',
       attendance: { answer: 'confirmed', note: '', t: Date.parse(addDays(d, -5) + 'T09:00:00Z') }, history: [], completed: d, reportRef: ref + ' (PDF, 42 photos)',
       summary: 'Clean throughout. Walls freshly painted in magnolia. Carpets in good condition with light wear on the stairs. Kitchen appliances working. Small chip on the bathroom basin noted and photographed.',
@@ -177,7 +179,7 @@ export async function seed({ db, repo, billing }) {
     const T4 = repo.create({ ...newTenancyDoc({ orgId, actorName: 'Sam Patel' }), status: 'draft', setupStep: 3, address: '21 Otley Road, Leeds', postcode: 'LS6 2AA', authority: 'Leeds City Council', licensing: 'selective',
       scope: { eng: true, type: true, single: true, monthly: true, auth: true },
       tenant: { name: 'Priya Nair', email: 'priya.n@example.com', phone: '', channel: 'email', format: 'standard', safe: '' }, start: addDays(t0, 10),
-      inventories: [{ id: uid(), type: 'checkin', status: 'booked', date: addDays(t0, 10), time: '10:00', conductor: 'clerk', clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: 'Keys with neighbour at no. 23.', booked: ts - 2 * 864e5, by: 'Sam Patel', attendance: null, history: [] }] });
+      inventories: [{ id: uid(), type: 'checkin', status: 'booked', date: addDays(t0, 10), time: '10:00', conductor: 'clerk', order: order('checkin', 'INV-OTLEY21', ts - 2 * 864e5), clerk: { name: 'Dana Okafor', company: 'Aire Inventories (fictional)', contact: '0113 496 0000' }, tenantInvited: true, notes: 'Keys with neighbour at no. 23.', booked: ts - 2 * 864e5, by: 'Sam Patel', attendance: null, history: [] }] });
     audit(T4, 'Setup started. Resume to finish rent and evidence details.');
 
     // Marketplace: three adverts from Patel Homes and three from a second fictional landlord.

@@ -105,14 +105,17 @@ test('inventories: book, confirm, move, complete, tenant comments; tenants never
   const hg = await tenancyByAddress(o, '12 Hawthorn');
   assert.equal(hg.inventories[0].status, 'completed');
   // A second check-in is refused while one is on record.
-  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkin', date: '2027-01-10', time: '10:00' })).status, 409);
-  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2026-12-01', time: '10:00' })).status, 400, 'no past dates');
-  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-01-10', time: '22:00' })).status, 400, 'sensible hours only');
-  const b = await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-01-10', time: '10:00', conductor: 'clerk', clerkName: 'Dana Okafor', clerkContact: '0113 496 0000', notes: 'Private: check the boiler cupboard.' });
+  const OR = `/api/tenancies/${hg.id}/inventories/order`;
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-01-10', time: '10:00', conductor: 'self' })).status, 404, 'landlords cannot carry out inventories themselves');
+  assert.equal((await o.post(OR, { type: 'checkin', date: '2027-01-10', time: '10:00', method: 'card' })).status, 409);
+  assert.equal((await o.post(OR, { type: 'checkout', date: '2026-12-01', time: '10:00', method: 'card' })).status, 400, 'no past dates');
+  assert.equal((await o.post(OR, { type: 'checkout', date: '2027-01-10', time: '22:00', method: 'card' })).status, 400, 'sensible hours only');
+  const b = await o.post(OR, { type: 'checkout', date: '2027-01-10', time: '10:00', method: 'card', conductor: 'self', clerkName: 'Me', notes: 'Private: check the boiler cupboard.' });
   assert.equal(b.status, 200);
   const iid = b.data.result.id;
   let tv = (await t.get('/api/state')).data.tenancy.inventories.find(i => i.id === iid);
-  assert.equal(tv.notes, undefined); assert.equal(tv.clerk.contact, undefined); assert.equal(tv.clerk.name, 'Dana Okafor');
+  assert.equal(tv.notes, undefined); assert.equal(tv.clerk.contact, undefined); assert.equal(tv.clerk.name, 'Dana Okafor', 'always a RentWatch clerk, whatever is sent');
+  assert.equal((await tenancyByAddress(o, '12 Hawthorn')).inventories.find(i => i.id === iid).conductor, 'clerk');
   assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change' })).status, 400, 'a change request needs times');
   assert.equal((await t.post(`/api/tenancies/${hg.id}/tenant/inventories/${iid}/attendance`, { answer: 'change', note: 'Any afternoon that week' })).status, 200);
   assert.equal((await o.put(`/api/tenancies/${hg.id}/inventories/${iid}`, { date: '2027-01-12', time: '14:00' })).status, 404, 'once set, the date is the date');
@@ -126,7 +129,7 @@ test('inventories: book, confirm, move, complete, tenant comments; tenants never
   tv = (await t.get('/api/state')).data.tenancy;
   assert.ok(tv.audit.some(a => /Tenant commented on the check-out inventory report/.test(a.text)), 'the comment is on the shared record');
   // Tenants cannot book inventories.
-  assert.equal((await t.post(`/api/tenancies/${hg.id}/inventories`, { type: 'checkout', date: '2027-02-01', time: '10:00' })).status, 404);
+  assert.equal((await t.post(OR, { type: 'checkout', date: '2027-02-01', time: '10:00', method: 'card' })).status, 404);
 });
 
 test('mid-tenancy checks: active tenancies only, 24 hours notice, one booking at a time, repeatable', async () => {
@@ -134,7 +137,7 @@ test('mid-tenancy checks: active tenancies only, 24 hours notice, one booking at
   const { addDays, T0 } = await import('../src/shared/domain.js');
   const ch = await tenancyByAddress(o, '5 Chapel'), draft = await tenancyByAddress(o, '21 Otley');
   const I = t => `/api/tenancies/${t.id}/inventories`;
-  const book = (t, date, extra = {}) => o.post(I(t), { type: 'midterm', date, time: '10:00', conductor: 'self', tenantInvited: false, ...extra });
+  const book = (t, date, extra = {}) => o.post(I(t) + '/order', { type: 'midterm', date, time: '10:00', method: 'card', tenantInvited: false, ...extra });
   assert.equal((await book(draft, addDays(T0(), 3))).status, 400, 'not before the tenancy starts');
   assert.equal((await book(ch, T0())).status, 400, 'not today: the tenant needs 24 hours notice');
   const r = await book(ch, addDays(T0(), 1));

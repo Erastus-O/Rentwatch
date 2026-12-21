@@ -229,7 +229,7 @@ function TenantInventory({ t, preview }) {
       <h3>{invLabel(i.type)} <Tag c={i.status === 'completed' ? 't-ok' : 't-info'}>{i.status === 'completed' ? 'Completed' : 'Booked'}</Tag></h3>
       {i.status === 'booked' ? (
         <>
-          <p><b>{fD(i.date)} at {i.time}</b>, carried out by {i.conductor === 'clerk' ? `${i.clerk?.name}${i.clerk?.company ? ', ' + i.clerk.company : ''}` : 'your landlord'}.</p>
+          <p><b>{fD(i.date)} at {i.time}</b>, carried out by {i.clerk?.name || 'a RentWatch clerk'}{i.clerk?.company ? ', ' + i.clerk.company : ''}, a RentWatch inventory clerk.</p>
           {!i.tenantInvited ? <Note>You haven't been asked to attend, but you can ask your landlord if you'd like to.</Note>
             : i.attendance?.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed you'll be there">Being there lets you point out anything you want recorded.</Gate>
             : i.attendance?.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{i.attendance.note}” If your landlord agrees, they will cancel this one and book a new time.</Gate>
@@ -239,7 +239,7 @@ function TenantInventory({ t, preview }) {
       ) : (
         <>
           <KeyVals label="Report summary" items={[
-            ['Carried out', `${fD(i.completed)}${i.conductor === 'clerk' && i.clerk ? ' by ' + i.clerk.name : ''}`],
+            ['Carried out', `${fD(i.completed)}${i.clerk ? ' by ' + i.clerk.name : ''}`],
             ['Condition', i.summary],
             ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : i.type === 'midterm' && i.differences ? [['Repairs or issues found', i.differences]] : []),
             ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],
