@@ -68,7 +68,10 @@ export async function seed({ db, repo, billing }) {
       inventories: [checkin(s1, 'INV-HG12-0921', null)],
       repairs: [repair({ cat: 'plumbing', problem: 'The kitchen tap drips constantly and the cupboard underneath is damp.', date: addDays(t0, -9), ago: 12, status: 'completed', completed: addDays(t0, -9),
         attendance: { answer: 'confirmed', note: '', t: ts - 11 * 864e5, visit: addDays(t0, -9) },
-        visits: [{ date: addDays(t0, -9), outcome: 'fixed', work: 'Replaced the tap cartridge and dried out the cupboard. No damage to the unit.', reportRef: 'WPR-4471', t: ts - 9 * 864e5, by: 'Sam Patel' }] })] });
+        visits: [{ date: addDays(t0, -9), outcome: 'fixed', work: 'Replaced the tap cartridge and dried out the cupboard. No damage to the unit.', reportRef: 'WPR-4471', t: ts - 9 * 864e5, by: 'Sam Patel' }] }),
+        // Reported by the tenant yesterday, not booked yet.
+        { id: uid(), ref: 'REP-HG12-RPT', cat: 'appliance', urgency: 'standard', status: 'reported', problem: 'The oven door will not stay shut and the oven light has gone. The hob still works.',
+          trade: null, order: null, quote: null, visits: [], attendance: null, reported: { t: ts - 864e5, by: 'Jordan Ellis', times: 'Weekdays after 4pm, or Saturday morning' } }] });
     finish(T1, t => {
       const ch = t.entries.filter(e => e.type === 'charge');
       ch.slice(0, -3).forEach(c => pay(t, c));

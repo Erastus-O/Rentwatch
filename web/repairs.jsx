@@ -6,7 +6,7 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { Chip } from '@nokgridcore/ui/chip';
 import {
   T0, fD, fT, gbp, addDays, INV_PAY, REPAIR_CATS, REPAIR_URGENCY, REPAIR_PRICES, REPAIR_WINDOWS, REPAIR_ACCESS, REPAIR_STATUS,
-  repairLabel, windowLabel, repairVisit,
+  repairLabel, windowLabel, repairVisit, repairRaised,
 } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
@@ -23,8 +23,8 @@ const repState = r => (OPEN.includes(r.status) && repairVisit(r).date < T0() ? '
 const TAG = { ...REPAIR_STATUS, overdue: ['Visit overdue', 't-red'] };
 const totalPaid = r => [r.order, r.quote?.order].filter(o => o && ['paid', 'kept'].includes(o.status)).reduce((n, o) => n + o.amount, 0);
 const attTag = r => (OPEN.includes(r.status) && r.attendance && r.attendance.visit === repairVisit(r).date ? <Tag c={ATT[r.attendance.answer][1]}>{ATT[r.attendance.answer][0]}</Tag> : null);
-const FILTERS = [['open', 'Open'], ['quoted', 'Quotes to approve'], ['completed', 'Fixed'], ['closed', 'Closed or cancelled'], ['all', 'All']];
-const inFilter = (k, r) => k === 'all' || (k === 'open' ? OPEN.includes(r.status) || r.status === 'quoted' : k === 'closed' ? ['closed', 'cancelled'].includes(r.status) : r.status === k);
+const FILTERS = [['open', 'Open'], ['reported', 'Reported by tenants'], ['quoted', 'Quotes to approve'], ['completed', 'Fixed'], ['closed', 'Closed or cancelled'], ['all', 'All']];
+const inFilter = (k, r) => k === 'all' || (k === 'open' ? OPEN.includes(r.status) || r.status === 'quoted' || r.status === 'reported' : k === 'closed' ? ['closed', 'cancelled'].includes(r.status) : r.status === k);
 
 /* ---------- dialogs ---------- */
 function visitDialog(ctx, t, r) {
@@ -88,8 +88,19 @@ function cancelDialog(ctx, t, r) {
     submit: x => ctx.run(() => api('POST', `/api/tenancies/${t.id}/repairs/${r.id}/cancel`, x), 'Visit cancelled'),
   });
 }
+// Reply to a tenant's report without booking through RentWatch, for example if it's being fixed another way.
+function closeDialog(ctx, t, r) {
+  ctx.openDialog({
+    title: 'Reply and close the report', ok: 'Send and close',
+    intro: <><p><b>{t.address}</b> · {repairLabel(r.cat)}</p><Note>{t.tenant?.name || 'The tenant'} reported: “{r.problem}” Your reply is sent to them and kept with the report.</Note></>,
+    fields: [{ name: 'reply', label: 'Your reply to the tenant', type: 'textarea', required: true, height: 100, help: 'Say how and when it will be dealt with, for example "My plumber is coming on Saturday morning".' }],
+    submit: v => ctx.run(() => api('POST', `/api/tenancies/${t.id}/repairs/${r.id}/close`, v), 'Reply sent and report closed'),
+  });
+}
+const bookReport = (ctx, r) => { ctx.setUI({ repBook: true, repPre: r.id, repOpen: null }); scrollTo(0, 0); };
 const actionFor = (ctx, t, r, size = 'xs') => (
-  r.status === 'quoted' ? <Btn kind="primary" size={size} onClick={() => quoteDialog(ctx, t, r)}>Approve quote</Btn>
+  r.status === 'reported' ? <Btn kind="primary" size={size} onClick={() => bookReport(ctx, r)}>Book repair</Btn>
+    : r.status === 'quoted' ? <Btn kind="primary" size={size} onClick={() => quoteDialog(ctx, t, r)}>Approve quote</Btn>
     : OPEN.includes(r.status) ? <Btn kind="primary" size={size} onClick={() => visitDialog(ctx, t, r)}>Record visit</Btn> : null
 );
 
@@ -99,13 +110,20 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
   const all = homes.flatMap(t => (t.repairs || []).map(r => ({ t, r })));
   const f = FILTERS.some(x => x[0] === ui.repF) ? ui.repF : 'open';
   const q = (ui.repQ || '').trim().toLowerCase();
-  const rows = all.filter(({ t, r }) => inFilter(f, r) && (!q || [t.address, t.tenant?.name, repairLabel(r.cat), r.problem, r.ref, r.trade.name].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => (repairVisit(a.r).date < repairVisit(b.r).date ? (f === 'open' ? -1 : 1) : (f === 'open' ? 1 : -1)));
-  const open = all.filter(x => OPEN.includes(x.r.status)).length, quotes = all.filter(x => x.r.status === 'quoted').length;
+  const rows = all.filter(({ t, r }) => inFilter(f, r) && (!q || [t.address, t.tenant?.name, repairLabel(r.cat), r.problem, r.ref, r.trade?.name].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => {
+      // Open: tenants' reports first (urgent ones on top), then visits soonest first. Otherwise newest first.
+      if (f === 'open' || f === 'reported') {
+        const k = x => (x.r.status === 'reported' ? `0${x.r.urgency === 'urgent' ? 0 : 1}${String(1e13 - repairRaised(x.r))}` : `1${repairVisit(x.r).date || ''}`);
+        return k(a) < k(b) ? -1 : 1;
+      }
+      return repairRaised(b.r) - repairRaised(a.r);
+    });
+  const open = all.filter(x => OPEN.includes(x.r.status)).length, quotes = all.filter(x => x.r.status === 'quoted').length, reported = all.filter(x => x.r.status === 'reported').length;
   const spent = all.filter(x => (x.r.order?.paidAt || 0) > Date.now() - 365 * 864e5).reduce((n, x) => n + totalPaid(x.r), 0);
   return (
     <>
-      <Figs items={[[open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />
+      <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />
       <div className="tf-bar">
         <div className="tf-search">
           <SearchInput size="md" value={ui.repQ || ''} placeholder="Search by home, tenant, problem or reference" aria-label="Search repairs"
@@ -123,11 +141,12 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
             return {
               key: r.id, onOpen: () => onOpen(r), label: `${repairLabel(r.cat)}, ${short(t.address)}. Open details.`,
               cells: [
-                <span className="cell2">{fD(r.status === 'completed' ? r.completed : v.date)}<small>{OPEN.includes(r.status) ? (v.window === 'am' ? 'Morning' : 'Afternoon') : r.status === 'completed' ? 'Fixed' : ''}</small></span>,
+                r.status === 'reported' || !v.date ? <span className="cell2">{fD(new Date(repairRaised(r)).toISOString().slice(0, 10))}<small>{r.status === 'reported' ? 'Reported' : 'Raised'}</small></span>
+                  : <span className="cell2">{fD(r.status === 'completed' ? r.completed : v.date)}<small>{OPEN.includes(r.status) ? (v.window === 'am' ? 'Morning' : 'Afternoon') : r.status === 'completed' ? 'Fixed' : ''}</small></span>,
                 <span className="cell2"><button type="button" className="an-link" onClick={() => go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{short(t.address)}</button><small>{t.tenant?.name || ''}</small></span>,
                 <span className="cell2">{repairLabel(r.cat)}<small>{urgencyLabel(r.urgency)} · {r.problem.length > 60 ? r.problem.slice(0, 58) + '…' : r.problem}</small></span>,
                 <span className="an-stack"><Tag c={TAG[st][1]}>{TAG[st][0]}</Tag>{attTag(r)}</span>,
-                <span className="cell2">{r.trade.name}<small>{r.trade.note}</small></span>,
+                r.trade ? <span className="cell2">{r.trade.name}<small>{r.trade.note}</small></span> : <span className="note-i">Not booked yet</span>,
                 totalPaid(r) ? gbp(totalPaid(r)) : <span className="note-i">—</span>,
                 <Row className="tight">{actionFor(ctx, t, r)}<Btn kind="secondary" size="xs" icon="ChevronRight" iconPosition="right" onClick={() => onOpen(r)} aria-label={`View details: ${repairLabel(r.cat)}, ${short(t.address)}`}>View</Btn></Row>,
               ],
@@ -142,10 +161,14 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
 
 /* ---------- booking, step by step ---------- */
 const STEPS = ['Problem', 'Visit', 'Payment', 'Booked'];
-export function RepairFlow({ homes, done }) {
+export function RepairFlow({ homes, done, pre }) {
   const ctx = useApp();
   const active = homes.filter(h => h.status === 'active');
-  const [b, setB] = useState({ step: 0, tid: active[0]?.id || '', cat: '', urgency: 'standard', problem: '', date: addDays(T0(), 1), window: 'am', access: 'tenant', accessNote: '', notes: '', method: 'card', outcome: 'succeeded' });
+  // Booking what a tenant reported: the home, type, urgency and description start from their report.
+  const rh = pre && active.find(h => (h.repairs || []).some(r => r.id === pre && r.status === 'reported'));
+  const rep = rh && rh.repairs.find(r => r.id === pre);
+  const [b, setB] = useState({ step: 0, tid: rh?.id || active[0]?.id || '', cat: rep?.cat || '', urgency: rep?.urgency || 'standard', problem: rep?.problem || '', reportId: rep?.id || '',
+    date: addDays(T0(), 1), window: 'am', access: 'tenant', accessNote: '', notes: '', method: 'card', outcome: 'succeeded' });
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [res, setRes] = useState(null);
   const up = p => { setErr(''); setB(o => ({ ...o, ...p })); };
   const t = active.find(h => h.id === b.tid), price = REPAIR_PRICES[b.urgency];
@@ -179,16 +202,19 @@ export function RepairFlow({ homes, done }) {
     <div ref={top}>
       <div className="top"><div>
         <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={done}>Back</Btn>
-        <h1>Book a repair</h1>
+        <h1>{rep ? 'Book the reported repair' : 'Book a repair'}</h1>
         <ol className="stepnames" aria-label="Steps">{STEPS.map((s, k) => <li key={s} className={k < b.step ? 'done' : k === b.step ? 'now' : ''} aria-current={k === b.step ? 'step' : undefined}>{k + 1}. {s}</li>)}</ol>
       </div></div>
 
       {b.step === 0 && (
         <Panel title="What needs fixing?">
+          {rep ? <Gate tone="info">
+            <b>Reported by {rh.tenant?.name || 'the tenant'} on {fD(new Date(rep.reported.t).toISOString().slice(0, 10))}{rep.urgency === 'urgent' ? ', marked urgent' : ''}.</b> {short(rh.address)}. “{rep.reported.problem || rep.problem}”{rep.reported.times ? ` Times that suit them: ${rep.reported.times}.` : ''} You can adjust the details below; the tenant follows this booking from their report.
+          </Gate> : (
           <div className="grid2">
             <Field f={{ name: 'tid', label: 'Home', type: 'select', required: true, options: active.map(h => [h.id, `${short(h.address)}${h.tenant?.name ? ' · ' + h.tenant.name : ''}`]) }} value={b.tid} onChange={v => up({ tid: v })} />
             <div />
-          </div>
+          </div>)}
           <h3 className="rp-h" id="rp-cat">Type of repair</h3>
           <div className="ib-types rp-cats" role="group" aria-labelledby="rp-cat">
             {REPAIR_CATS.map(([k, l]) => <button key={k} type="button" className={'ib-type' + (b.cat === k ? ' on' : '')} aria-pressed={b.cat === k} onClick={() => up({ cat: k })}><b>{l}</b></button>)}
@@ -256,7 +282,42 @@ export function RepairFlow({ homes, done }) {
 
 /* ---------- one repair ---------- */
 const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full (cancelled before the day)', kept: 'Fee kept (cancelled on the day)', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid' };
+// A tenant's report that hasn't been booked: what they said, and the two ways forward.
+function ReportDetail({ ctx, t, r, back }) {
+  const raised = fT(r.reported.t);
+  return (
+    <>
+      <div className="top">
+        <div>
+          <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={back}>Back</Btn>
+          <h1>Reported repair: {repairLabel(r.cat).toLowerCase()}</h1>
+          <p className="sub">{t.address} · {r.ref}</p>
+          <Row className="tight inv-tags"><Tag c={TAG[r.status][1]}>{TAG[r.status][0]}</Tag>{r.urgency === 'urgent' && <Tag c="t-red">Tenant says urgent</Tag>}</Row>
+        </div>
+        {r.status === 'reported' && <Row>
+          <Btn kind="primary" size="md" onClick={() => bookReport(ctx, r)}>Book repair</Btn>
+          <Btn kind="secondary" size="md" onClick={() => closeDialog(ctx, t, r)}>Reply and close</Btn>
+        </Row>}
+      </div>
+      {r.status === 'reported' && <Gate tone={r.urgency === 'urgent' ? 'wait' : 'info'}>
+        <b>{r.urgency === 'urgent' ? 'Marked urgent by the tenant.' : 'Waiting for you.'}</b> Book a RentWatch tradesperson, or reply to {t.tenant?.name || 'the tenant'} if you're dealing with it another way. Landlords must fix problems with the structure, heating, hot water, water, gas and electrics within a reasonable time.
+      </Gate>}
+      <Panel title="What the tenant reported">
+        <KeyVals label="Report" items={[
+          ['Problem', r.problem],
+          ['Type', repairLabel(r.cat)],
+          ['Reported', `${raised} by ${r.reported.by || t.tenant?.name || 'the tenant'}`],
+          ['Times that suit them', r.reported.times || 'Not given'],
+          ['Home', <button type="button" className="an-link" onClick={() => ctx.go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{t.address}, {t.postcode}</button>],
+          ...(r.reply ? [['Your reply', `${fT(r.reply.t)}: ${r.reply.text}`]] : []),
+        ]} />
+      </Panel>
+    </>
+  );
+}
+
 export function RepairDetail({ ctx, t, r, back }) {
+  if (!r.trade) return <ReportDetail ctx={ctx} t={t} r={r} back={back} />;
   const v = repairVisit(r), st = repState(r);
   const att = !r.attendance || r.attendance.visit !== v.date ? (r.access === 'tenant' ? 'Asked to confirm access, no answer yet' : 'Told; keys are collected') : r.attendance.answer === 'confirmed' ? `Confirmed access ${fT(r.attendance.t)}` : `Asked for another time ${fT(r.attendance.t)}: “${r.attendance.note}”`;
   const pay = (label, o) => o ? [[label, `${gbp(o.amount)} · ${payLabel(o.method)} · ${PAY_TEXT[o.status] || o.status}${o.paidAt ? ', ' + fT(o.paidAt) : ''}${o.simulated ? ' (demo: no money taken)' : ''}`]] : [];
@@ -282,6 +343,7 @@ export function RepairDetail({ ctx, t, r, back }) {
         <Panel title="The repair">
           <KeyVals label="Repair" items={[
             ['Problem', r.problem],
+            ...(r.reported ? [['Reported by the tenant', `${fT(r.reported.t)}${r.reported.times ? `; times that suit them: ${r.reported.times}` : ''}`]] : []),
             ['Home', <button type="button" className="an-link" onClick={() => ctx.go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null })}>{t.address}, {t.postcode}</button>],
             ['Tenant', t.tenant?.name || '—'],
             ['Tradesperson', `${r.trade.name}, ${r.trade.company} (${r.trade.note})`],

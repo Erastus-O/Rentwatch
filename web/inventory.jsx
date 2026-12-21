@@ -280,7 +280,7 @@ export function Inventories() {
   const { S, go, ui, setUI } = ctx;
   const homes = S.tenancies.filter(t => ['draft', 'active'].includes(t.status));
   if (ui.invBook) return <BookFlow homes={homes} pre={ui.invPre} done={() => { setUI({ invBook: false, invPre: null }); scrollTo(0, 0); }} />;
-  if (ui.repBook) return <RepairFlow homes={homes} done={() => { setUI({ repBook: false, invSec: 'repairs' }); scrollTo(0, 0); }} />;
+  if (ui.repBook) return <RepairFlow homes={homes} pre={ui.repPre} done={() => { setUI({ repBook: false, repPre: null, invSec: 'repairs' }); scrollTo(0, 0); }} />;
   const open = ui.invOpen && homes.flatMap(t => (t.inventories || []).map(i => ({ t, i }))).find(x => x.i.id === ui.invOpen);
   if (open) return <InventoryDetail ctx={ctx} t={open.t} i={open.i} back={() => { setUI({ invOpen: null }); scrollTo(0, 0); }} />;
   const rep = ui.repOpen && homes.flatMap(t => (t.repairs || []).map(r => ({ t, r }))).find(x => x.r.id === ui.repOpen);

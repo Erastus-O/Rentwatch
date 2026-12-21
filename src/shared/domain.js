@@ -831,11 +831,15 @@ export const REPAIR_URGENCY = [['urgent', 'Urgent: within 24 hours'], ['standard
 export const REPAIR_PRICES = { standard: 8500, urgent: 14500 };
 export const REPAIR_WINDOWS = [['am', 'Morning, 8am to 12pm'], ['pm', 'Afternoon, 12pm to 5pm']];
 export const REPAIR_ACCESS = [['tenant', 'The tenant lets them in'], ['keys', 'They collect keys from me or my agent']];
-export const REPAIR_STATUS = { booked: ['Booked', 't-info'], quoted: ['Quote to approve', 't-warn'], approved: ['Further work booked', 't-info'], completed: ['Fixed', 't-ok'], closed: ['Closed', 't-mute'], cancelled: ['Cancelled', 't-mute'] };
+export const REPAIR_STATUS = { reported: ['Reported by tenant', 't-warn'], booked: ['Booked', 't-info'], quoted: ['Quote to approve', 't-warn'], approved: ['Further work booked', 't-info'], completed: ['Fixed', 't-ok'], closed: ['Closed', 't-mute'], cancelled: ['Cancelled', 't-mute'] };
 export const repairLabel = k => (REPAIR_CATS.find(x => x[0] === k) || [k, k])[1];
 export const windowLabel = k => (REPAIR_WINDOWS.find(x => x[0] === k) || [k, k])[1];
 // The visit that is booked now: the first one, or the further work once a quote is approved.
-export const repairVisit = r => (r.status === 'approved' && r.quote?.visit ? r.quote.visit : { date: r.date, window: r.window });
+export const repairVisit = r => (r.status === 'approved' && r.quote?.visit ? r.quote.visit : { date: r.date || null, window: r.window || null });
+// When a repair was first raised: the tenant's report, or the landlord's booking.
+export const repairRaised = r => r.reported?.t || r.booked;
+// What a tenant is told to do in an emergency, before anything else.
+export const REPAIR_EMERGENCY = 'If you smell gas, leave the home and call the National Gas Emergency Service on 0800 111 999. For a power cut, call 105. If there is a fire, or anyone is in danger, call 999.';
 
 /* ---------------- properties ----------------
    A property is a building or house; a tenancy is one home inside it (a flat, a room, or the whole house). */

@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { useEffect } from 'react';
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
@@ -181,7 +181,7 @@ export function TenantHome({ t, preview = false }) {
       {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
         <TenantInventory t={t} preview={preview} />
       </Panel>}
-      {(t.repairs || []).length > 0 && <Panel title="Repairs" intro="Repair visits your landlord has booked for your home. The tradesperson is from RentWatch's panel.">
+      {(t.status === 'active' || (t.repairs || []).length > 0) && <Panel title="Repairs" intro="Tell your landlord when something needs fixing, and follow it here: the visit, who's coming and what was done.">
         <TenantRepairs t={t} preview={preview} />
       </Panel>}
       <div id="tplan" />
@@ -212,7 +212,7 @@ export function TenantHome({ t, preview = false }) {
 }
 
 // Repair visits, as the tenant sees them: what, when and who, and what was done. Never the costs.
-const REP_TENANT = { booked: ['Visit booked', 't-info'], approved: ['Another visit booked', 't-info'], quoted: ['More work being arranged', 't-warn'], completed: ['Fixed', 't-ok'], closed: ['Being arranged by your landlord', 't-mute'] };
+const REP_TENANT = { reported: ['Reported, waiting for your landlord', 't-warn'], booked: ['Visit booked', 't-info'], approved: ['Another visit booked', 't-info'], quoted: ['More work being arranged', 't-warn'], completed: ['Fixed', 't-ok'], closed: ['Being arranged by your landlord', 't-mute'] };
 function TenantRepairs({ t, preview }) {
   const { run, openDialog } = useApp();
   const path = r => `/api/tenancies/${t.id}/tenant/repairs/${r.id}/attendance`;
@@ -223,7 +223,22 @@ function TenantRepairs({ t, preview }) {
     fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
     submit: v => run(() => api('POST', path(r), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
   });
-  return (t.repairs || []).slice().reverse().map(r => {
+  const report = () => openDialog({
+    title: 'Report a repair', ok: 'Send to my landlord',
+    intro: <Gate tone="wait"><b>In an emergency.</b> {REPAIR_EMERGENCY}</Gate>,
+    fields: [
+      { name: 'cat', label: 'What needs fixing?', type: 'select', required: true, options: REPAIR_CATS },
+      { name: 'problem', label: 'Describe the problem', type: 'textarea', required: true, height: 110, help: 'Where it is, what happens and since when. For example "The bathroom extractor fan stopped working last week and mould is growing on the ceiling".' },
+      { name: 'times', label: 'When could someone come in? (optional)', help: 'For example "Weekdays after 4pm" or "Any time, I work from home".' },
+      { name: 'urgent', label: 'It is urgent: no heating or hot water, a serious leak, unsafe electrics, or the home can’t be locked', type: 'checkbox', value: false },
+    ],
+    submit: v => run(() => api('POST', `/api/tenancies/${t.id}/tenant/repairs`, v), 'Sent. Your landlord has been told and you can follow the repair here.'),
+  });
+  const list = (t.repairs || []).slice().reverse();
+  return <>
+    {t.status === 'active' && !preview && <Row><Btn kind="primary" icon="Plus" iconPosition="left" onClick={report}>Report a repair</Btn></Row>}
+    {!list.length && <Note>Nothing reported yet. If something stops working or gets damaged, report it here so there's a record.</Note>}
+    {list.map(r => {
     const open = ['booked', 'approved'].includes(r.status), answered = r.attendance && r.attendance.visit === r.visit.date;
     return (
       <div key={r.id} className="tinv">
@@ -239,11 +254,14 @@ function TenantRepairs({ t, preview }) {
           </>
         ) : r.status === 'completed' ? (
           <KeyVals label="What was done" items={[['Fixed', fD(r.completed)], ['Work done', r.work]]} />
-        ) : r.status === 'quoted' ? <Note>The tradesperson found more work is needed. Your landlord is arranging it and you'll be told when the next visit is.</Note>
+        ) : r.status === 'reported' ? <Note>You reported this {fT(r.reported.t)}{r.urgency === 'urgent' ? ' as urgent' : ''}. Your landlord has been told{r.reported.times ? `; you said ${r.reported.times.charAt(0).toLowerCase() + r.reported.times.slice(1)} suits you` : ''}. You'll be told when a visit is booked.</Note>
+          : r.status === 'quoted' ? <Note>The tradesperson found more work is needed. Your landlord is arranging it and you'll be told when the next visit is.</Note>
+          : r.reply ? <Gate tone="info" title={`Your landlord replied, ${fT(r.reply.t)}`}>{r.reply.text}</Gate>
           : <Note>Your landlord is arranging the rest of this repair and will be in touch.</Note>}
       </div>
     );
-  });
+  })}
+  </>;
 }
 
 // Inventory appointments and reports, as the tenant sees them.

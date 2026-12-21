@@ -934,10 +934,13 @@ export function orderRepair(t, body, ctx) {
   const access = oneOf(body.access, REPAIR_ACCESS.map(x => x[0]), 'Choose how the tradesperson gets in.');
   const method = oneOf(body.method, INV_PAY.map(x => x[0]), 'Choose how to pay.');
   const trade = PANEL_TRADES[cat] || PANEL_TRADES.default;
-  const id = uid(), ref = 'REP-' + id.slice(0, 8).toUpperCase(), amount = REPAIR_PRICES[urgency];
-  const r = { id, ref, cat, urgency, problem, date: d, window, access, accessNote: str(body.accessNote, 300), notes: str(body.notes, 800),
-    status: 'booked', trade, booked: now(), by: ctx.actor, attendance: null, order: payFor(ctx, amount, method, ref), quote: null, visits: [] };
-  (t.repairs = t.repairs || []).push(r);
+  // Booking what the tenant reported keeps the same record, so the tenant follows it from report to fix.
+  const report = body.reportId ? findRep(t, body.reportId) : null;
+  if (report && report.status !== 'reported') throw conflict('This report has already been booked or closed.');
+  const id = report?.id || uid(), ref = report?.ref || 'REP-' + id.slice(0, 8).toUpperCase(), amount = REPAIR_PRICES[urgency];
+  const r = Object.assign(report || {}, { id, ref, cat, urgency, problem, date: d, window, access, accessNote: str(body.accessNote, 300), notes: str(body.notes, 800),
+    status: 'booked', trade, booked: now(), by: ctx.actor, attendance: null, order: payFor(ctx, amount, method, ref), quote: null, visits: [] });
+  if (!report) (t.repairs = t.repairs || []).push(r);
   ctx.audit(`Repair booked: ${repairLabel(cat).toLowerCase()} (${urgency}), ${visitText(r)}, with ${trade.name} of ${trade.company}. ${r.order.status === 'paid' ? `Call-out fee ${gbp(amount)} paid` : `Waiting for payment of the ${gbp(amount)} call-out fee`} (reference ${ref}).`, 'shared');
   if (r.order.status === 'paid') announceRepair(t, r, ctx);
   return { id, amount, ref, trade: trade.name, pay: r.order.status === 'awaiting_payment' };
@@ -1024,6 +1027,35 @@ export function cancelRepair(t, body, ctx) {
     ctx.audit(refund ? `${gbp(o.amount)} refunded for the cancelled repair visit.` : `The ${gbp(o.amount)} fee is kept because the visit was cancelled on the day.`);
     if (refund && o.intent) return { refund: { amount: o.amount, intent: o.intent, key: 'rep-refund:' + r.id + ':' + v.date } };
   } else if (o?.status === 'awaiting_payment') o.status = 'unpaid';
+}
+
+// The tenant reports something that needs fixing. The landlord is told, and books it or replies.
+export function tenantReportRepair(t, body, ctx) {
+  if (t.status !== 'active') throw bad('Repairs can be reported while the tenancy is active.');
+  const cat = oneOf(body.cat, REPAIR_CATS.map(x => x[0]), 'Choose what needs fixing.');
+  const problem = need(body.problem, 'Describe the problem.', 1500);
+  if (problem.length < 15) throw bad('Describe the problem in a sentence or two: where it is, what happens and since when.');
+  if ((t.repairs || []).filter(r => r.status === 'reported').length >= 10) throw conflict('You have 10 reports waiting for your landlord. Add to one of those instead.');
+  const urgent = body.urgent === true || body.urgent === '1';
+  const id = uid(), ref = 'REP-' + id.slice(0, 8).toUpperCase();
+  const r = { id, ref, cat, urgency: urgent ? 'urgent' : 'standard', problem, status: 'reported', trade: null, order: null, quote: null, visits: [], attendance: null,
+    reported: { t: now(), by: t.tenant.name, times: str(body.times, 300) } };
+  (t.repairs = t.repairs || []).push(r);
+  ctx.audit(`Tenant reported a repair${urgent ? ' (urgent)' : ''}: ${repairLabel(cat).toLowerCase()}. ${problem}`, 'shared');
+  notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `${urgent ? 'Urgent repair' : 'Repair'} reported by ${t.tenant.name}: ${repairLabel(cat).toLowerCase()}`,
+    body: `${t.address}: ${problem} Open RentWatch to book it or reply.`, dedupe: 'repreport:' + id });
+  return { id, ref };
+}
+
+// The landlord closes a report without booking through RentWatch, with a message the tenant sees.
+export function closeRepairReport(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (r.status !== 'reported') throw conflict('Only a reported repair that has not been booked can be closed this way.');
+  const reply = need(body.reply, 'Write a message to the tenant: for example how and when it will be fixed.', 800);
+  if (reply.length < 10) throw bad('Tell the tenant how and when it will be dealt with.');
+  r.status = 'closed'; r.closed = now(); r.reply = { text: reply, t: now(), by: ctx.actor };
+  ctx.audit(`Repair report closed by the landlord: ${reply}`, 'shared');
+  tellTenantRepair(t, ctx, 'Reply about your repair', `Your landlord replied about the repair you reported (${repairLabel(r.cat).toLowerCase()}): ${reply}`, `rep:${r.id}:reply`);
 }
 
 export function tenantRepairAttendance(t, body, ctx) {

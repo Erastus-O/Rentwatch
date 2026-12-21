@@ -116,10 +116,11 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     notices: (t.notices || []).slice(-30), receipts: receipts.forTenancy(t.id),
     inventories: (t.inventories || []).filter(i => i.status !== 'cancelled').map(({ notes, history, by, completedBy, clerk, order, ...i }) => ({ ...i, clerk: clerk ? { name: clerk.name, company: clerk.company } : null })),
     // Repairs: what, when and who, and what was done. Never the costs, quotes or the landlord's private notes.
-    repairs: (t.repairs || []).filter(r => r.status !== 'cancelled' && !(r.order?.status === 'awaiting_payment' && r.status === 'booked')).map(r => ({
+    repairs: (t.repairs || []).filter(r => r.status !== 'cancelled' && !(r.order?.status === 'awaiting_payment' && r.status === 'booked' && !r.reported)).map(r => (r.order?.status === 'awaiting_payment' && r.status === 'booked' ? { ...r, status: 'reported', date: null, window: null, trade: null } : r)).map(r => ({
       id: r.id, cat: r.cat, urgency: r.urgency, problem: r.problem, status: r.status, visit: repairVisit(r), access: r.access,
-      trade: { name: r.trade.name, company: r.trade.company }, attendance: r.attendance, completed: r.completed || null,
-      work: r.status === 'completed' ? r.visits.at(-1)?.work : null, booked: r.booked })),
+      trade: r.trade ? { name: r.trade.name, company: r.trade.company } : null, attendance: r.attendance, completed: r.completed || null,
+      work: r.status === 'completed' ? r.visits.at(-1)?.work : null, booked: r.booked || null,
+      reported: r.reported ? { t: r.reported.t, times: r.reported.times } : null, reply: r.reply ? { text: r.reply.text, t: r.reply.t } : null })),
   });
 
   /* ---------- access ---------- */
@@ -490,6 +491,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (r.result?.refund && stripe.enabled) await stripe.refund(r.result.refund.intent, r.result.refund.amount, { key: r.result.refund.key });
     return r;
   });
+  route('POST', '/api/tenancies/:id/tenant/repairs', ({ user, params, body }) => tcmd(C.tenantReportRepair, ['tenant'])({ user, params, body }));
+  route('POST', '/api/tenancies/:id/repairs/:rid/close', ({ user, params, body }) => tcmd(C.closeRepairReport)({ user, params, body: { ...body, repId: params.rid } }));
   route('POST', '/api/tenancies/:id/tenant/repairs/:rid/attendance', ({ user, params, body }) => tcmd(C.tenantRepairAttendance, ['tenant'])({ user, params, body: { ...body, repId: params.rid } }));
 
   // Marketplace

@@ -78,3 +78,33 @@ test('cancelling before the day refunds the call-out fee; the tenant is told', a
   assert.ok((await tn.get('/api/state')).data.tenancy.notices.some(n => n.title === 'Repair visit cancelled'));
   assert.ok(!(await tn.get('/api/state')).data.tenancy.repairs.some(x => x.id === id), 'cancelled repairs drop off the tenant view');
 });
+
+test('a tenant reports a repair; the landlord books it from the report, or replies and closes it', async () => {
+  const tid = t.id;
+  assert.equal((await tn.post(`/api/tenancies/${tid}/tenant/repairs`, { cat: 'plumbing', problem: 'Leak' })).status, 400, 'needs a proper description');
+  assert.equal((await o.post(`/api/tenancies/${tid}/tenant/repairs`, { cat: 'plumbing', problem: 'The shower tray leaks into the ceiling below.' })).status, 404, 'only the tenant reports');
+  const rep = await tn.post(`/api/tenancies/${tid}/tenant/repairs`, { cat: 'plumbing', problem: 'The shower tray leaks into the ceiling below.', urgent: true, times: 'Weekdays after 4pm' });
+  assert.equal(rep.status, 200, JSON.stringify(rep.data));
+  const id = rep.data.result.id;
+  let r = await mine(id);
+  assert.equal(r.status, 'reported'); assert.equal(r.urgency, 'urgent'); assert.equal(r.reported.times, 'Weekdays after 4pm');
+  assert.ok(env.app.deps.db.get(`SELECT id FROM outbox WHERE dedupe_key = ?`, 'repreport:' + id), 'the landlord is told');
+  assert.equal((await tn.get('/api/state')).data.tenancy.repairs.find(x => x.id === id).status, 'reported');
+
+  // The landlord books it: the same record moves on, so the tenant follows it from report to fix.
+  const b = await o.post(`/api/tenancies/${tid}/repairs`, { ...BOOK, reportId: id, problem: 'The shower tray leaks into the ceiling below.', urgency: 'urgent', date: T0() });
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  assert.equal(b.data.result.id, id);
+  r = await mine(id);
+  assert.equal(r.status, 'booked'); assert.ok(r.reported, 'the report is kept');
+  assert.equal((await o.get('/api/state')).data.tenancies.find(x => x.id === tid).repairs.filter(x => x.id === id).length, 1, 'no duplicate');
+  assert.equal((await o.post(`/api/tenancies/${tid}/repairs`, { ...BOOK, reportId: id, date: tomorrow() })).status, 409, 'a report is booked once');
+
+  // Another report is closed with a reply the tenant sees.
+  const id2 = (await tn.post(`/api/tenancies/${tid}/tenant/repairs`, { cat: 'outside', problem: 'A fence panel at the back has blown down.' })).data.result.id;
+  assert.equal((await o.post(`/api/tenancies/${tid}/repairs/${id2}/close`, { reply: 'ok' })).status, 400);
+  assert.equal((await o.post(`/api/tenancies/${tid}/repairs/${id2}/close`, { reply: 'My builder is fixing all the fences on Saturday morning.' })).status, 200);
+  const tv = (await tn.get('/api/state')).data.tenancy;
+  assert.equal(tv.repairs.find(x => x.id === id2).reply.text, 'My builder is fixing all the fences on Saturday morning.');
+  assert.ok(tv.notices.some(n => n.title === 'Reply about your repair'));
+});
