@@ -37,7 +37,7 @@ export const ADVICE = [
   ['Turn2us benefits checker', 'https://www.turn2us.org.uk', ''],
 ];
 export const PRICE = 1500;          // Basic: £15 a month per active tenancy, in pence
-export const PREMIUM_PRICE = 2500;  // Premium: per active tenancy a month. A placeholder until the price is set.
+export const PREMIUM_PRICE = 2500;  // Premium: £25 a month per active tenancy, in pence
 export const PRICE_VERSION = 'gbp-per-tenancy-v2';
 export const TRIAL_DAYS = 14;
 export const TRIAL_LIMIT = 2;       // active tenancies during the free trial
