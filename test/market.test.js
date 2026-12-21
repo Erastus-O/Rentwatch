@@ -185,3 +185,18 @@ test('the public website lists live adverts only, without anything private, and 
     assert.ok(!/tenancyId|enquiries|"email"|"phone"/.test(raw), 'nothing private');
   } finally { env.close(); }
 });
+
+test('adverts say what the home offers: parking, Wi-Fi and the rest, checked by the server', async () => {
+  const env = await start();
+  try {
+    const o = await env.client().owner();
+    const draft = (await o.get('/api/state')).data.listings.find(l => l.status === 'draft');
+    assert.equal((await o.put(`/api/listings/${draft.id}`, { amenities: { parking: 'helipad' } })).status, 400);
+    const ok = await o.put(`/api/listings/${draft.id}`, { amenities: { parking: 'garage', wifi: 'included', extras: ['lift', 'jacuzzi'] } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    const l = (await o.get('/api/state')).data.listings.find(x => x.id === draft.id);
+    assert.equal(l.amenities.parking, 'garage'); assert.deepEqual(l.amenities.extras, ['lift'], 'unknown extras are dropped');
+    const { homes } = await (await fetch(env.base + '/api/public/homes', { headers: { 'X-RentWatch': '1' } })).json();
+    assert.ok(homes.every(h => h.amenities && h.amenities.parking), 'the website shows parking for every live advert');
+  } finally { env.close(); }
+});

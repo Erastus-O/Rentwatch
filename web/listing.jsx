@@ -1,7 +1,7 @@
 // Pieces shared by the landlord's Marketplace and the tenant's home search.
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
-import { gbp, fD, typeLabel, furnLabel, depositCap, holdingCap } from '../src/shared/domain.js';
+import { gbp, fD, typeLabel, furnLabel, depositCap, holdingCap, AMENITIES, AMENITY_EXTRAS, amenitiesOf, amenityText, amenityList } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { Tag, Btn, Note } from './ui.jsx';
 
@@ -136,6 +136,7 @@ export function ListingCard({ l, onOpen, status, footer, cta = 'View' }) {
         <h3>{l.title || 'Untitled listing'}</h3>
         <p className="lcard-where"><Icon name="MapPin" size="xs" aria-hidden="true" />{where(l) || 'Area not set'}</p>
         <p className="lcard-facts">{[bedsText(l), l.type && l.type !== 'studio' ? typeLabel(l.type) : '', l.furnished ? furnLabel(l.furnished) : '', l.bills ? 'Bills included' : ''].filter(Boolean).join(' · ')}</p>
+        <Amenities l={l} max={6} />
         {l.available && <p className="lcard-avail">Available from {fD(l.available)}</p>}
         {footer}
         {onOpen && <Btn kind="secondary" size="sm" className="lcard-cta" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}</Btn>}
@@ -154,6 +155,10 @@ export function ListingFacts({ l }) {
     ['Bathrooms', l.bathrooms ?? 'Not set'],
     ['Furnishing', furnLabel(l.furnished || 'unfurnished')],
     ['Bills', l.bills ? 'Included in the rent' : 'Paid by the tenant'],
+    ...(() => { const a = amenitiesOf(l); return [
+      ...Object.entries(AMENITIES).map(([k, d]) => [d.label, amenityText(k, a[k]) || 'Not said']),
+      ...((a.extras || []).length ? [['Also', (a.extras || []).map(x => AMENITY_EXTRAS.find(e => e[0] === x)?.[1]).filter(Boolean).join(', ')]] : []),
+    ]; })(),
     ['EPC rating', l.epc || 'Not set'],
     ['Council tax band', l.councilTax || 'Not set'],
     ['Tenancy', 'Periodic (rolling), as the law requires'],
@@ -162,6 +167,11 @@ export function ListingFacts({ l }) {
   return <dl className="kv lfacts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
+// Parking, Wi-Fi and the other amenities as small labelled pills.
+export function Amenities({ l, max = 12 }) {
+  const list = amenityList(l).slice(0, max);
+  return list.length ? <ul className="lamen" aria-label="What the home offers">{list.map(([ic, text, k]) => <li key={k}><Icon name={ic} size="xs" aria-hidden="true" />{text}</li>)}</ul> : null;
+}
 export const Features = ({ l }) => l.features?.length ? <ul className="lfeat">{l.features.map(f => <li key={f}><Icon name="Check" size="xs" aria-hidden="true" />{f}</li>)}</ul> : null;
 
 // Shrinks a chosen photo in the browser to at most 1280px wide as a JPEG, so uploads stay small.

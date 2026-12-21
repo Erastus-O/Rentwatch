@@ -1,7 +1,7 @@
 // Landlord Marketplace: advertise homes to rent and answer enquiries from tenants.
 import { useMemo, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
-import { gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS } from '../src/shared/domain.js';
+import { gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues } from './ui.jsx';
@@ -108,17 +108,22 @@ function fieldsFor(l, tenancies) {
     { name: 'holding', label: 'Holding deposit (£)', value: toPounds(l.holding) },
     { name: 'epc', label: 'EPC rating', type: 'select', required: true, value: l.epc, options: EPC_BANDS.map(b => [b, b]) },
     { name: 'councilTax', label: 'Council tax band', type: 'select', value: l.councilTax, options: TAX_BANDS.map(b => [b, b]) },
-    { name: 'features', label: 'Features, separated by commas', value: (l.features || []).join(', '), full: true, help: 'For example: Garden, Parking, Near the station.' },
+    ...(() => { const a = amenitiesOf(l); return [
+      ...Object.entries(AMENITIES).map(([k, d]) => ({ name: 'am_' + k, label: d.label, type: 'select', value: a[k] || '', options: [['', 'Not said'], ...d.options] })),
+      ...AMENITY_EXTRAS.map(([k, label]) => ({ name: 'ex_' + k, label, type: 'checkbox', value: (a.extras || []).includes(k) })),
+    ]; })(),
+    { name: 'features', label: 'Other features, separated by commas', value: (l.features || []).join(', '), full: true, help: 'For example: Near the station, South-facing, Recently refurbished.' },
     { name: 'description', label: 'Description', type: 'textarea', required: true, value: l.description, height: 150, help: 'Describe the home. Do not exclude people on benefits or with children.' },
     { name: 'bills', label: 'Bills are included in the rent', type: 'checkbox', value: !!l.bills },
   ];
 }
 // The form's text values as the listing they would produce, for the live rule check and preview.
+const amenitiesFrom = v => ({ ...Object.fromEntries(Object.keys(AMENITIES).map(k => [k, v['am_' + k] || ''])), extras: AMENITY_EXTRAS.filter(([k]) => v['ex_' + k]).map(([k]) => k) });
 function asListing(v, base) {
   const p = x => { const n = pence(x); return Number.isFinite(n) ? n : 0; };
   return { ...base, ...v, rent: v.rent ? p(v.rent) : 0, deposit: v.deposit ? p(v.deposit) : 0, holding: v.holding ? p(v.holding) : 0,
     bedrooms: v.bedrooms === '' ? null : Number(v.bedrooms), bathrooms: v.bathrooms === '' ? null : Number(v.bathrooms),
-    district: String(v.district || '').toUpperCase().replace(/\s/g, ''), features: String(v.features || '').split(',').map(x => x.trim()).filter(Boolean) };
+    district: String(v.district || '').toUpperCase().replace(/\s/g, ''), features: String(v.features || '').split(',').map(x => x.trim()).filter(Boolean), amenities: amenitiesFrom(v) };
 }
 
 function Editor({ l }) {
@@ -145,7 +150,7 @@ function Editor({ l }) {
   };
   const save = async () => {
     setBusy(true); setErr('');
-    const e = await run(() => api('PUT', `/api/listings/${l.id}`, { ...v, bedrooms: v.bedrooms, features: v.features }), 'Listing saved');
+    const e = await run(() => api('PUT', `/api/listings/${l.id}`, { ...Object.fromEntries(Object.entries(v).filter(([k]) => !/^(am|ex)_/.test(k))), bedrooms: v.bedrooms, features: v.features, amenities: amenitiesFrom(v) }), 'Listing saved');
     setBusy(false); if (e) setErr(e);
     return e;
   };

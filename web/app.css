@@ -562,3 +562,6 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .docslot .row { margin: 0; }
 .docslot-empty { border-style: dashed; background: transparent; }
 .doc-h4 { margin: var(--nok-space-4) 0 0; font-size: 14px; color: var(--nok-color-text-secondary); font-weight: 500; }
+/* amenities on listing cards */
+.lamen { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lamen li { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); font-size: 12px; }

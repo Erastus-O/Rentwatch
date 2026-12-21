@@ -1,6 +1,6 @@
 // Marketplace: landlords advertise homes to rent; tenants browse live adverts and send enquiries.
 // A listing belongs to a landlord's organisation, not to a tenancy, so it lives in its own table.
-import { now, T0, pence, isISODate, gbp, listingProblems, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS } from '../shared/domain.js';
+import { now, T0, pence, isISODate, gbp, listingProblems, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../shared/domain.js';
 import { uid, bad, notFound, conflict, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
 
@@ -50,6 +50,12 @@ export function makeMarket(db, { outbox } = {}) {
     if (has('bills')) l.bills = body.bills === true || body.bills === '1';
     if (has('features')) l.features = (Array.isArray(body.features) ? body.features : String(body.features || '').split(',')).map(x => str(x, 40)).filter(Boolean).slice(0, 12);
     if (has('description')) l.description = str(body.description, 3000);
+    if (has('amenities')) {
+      const src = body.amenities || {}, out = {};
+      for (const [k, def] of Object.entries(AMENITIES)) { const v = str(src[k], 20); if (v && !def.options.some(o => o[0] === v)) throw bad(`Choose a valid option for ${def.label.toLowerCase()}.`); out[k] = v; }
+      out.extras = (Array.isArray(src.extras) ? src.extras : []).filter(x => AMENITY_EXTRAS.some(e => e[0] === x));
+      l.amenities = out;
+    }
     if (has('tenancyId')) l.tenancyId = str(body.tenancyId, 40) || null;
     return l;
   }
@@ -175,7 +181,7 @@ export function makeMarket(db, { outbox } = {}) {
       const l = rowToListing(r, { withOrg: true });
       const cover = db.get('SELECT data FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at LIMIT 1', r.id)?.data || null;
       const pick = ['title', 'type', 'area', 'district', 'bedrooms', 'bathrooms', 'rent', 'deposit', 'available', 'furnished', 'bills', 'epc', 'councilTax', 'features', 'landlord', 'published'];
-      return { id: r.id, ...Object.fromEntries(pick.map(k => [k, l[k]])), description: String(l.description || '').slice(0, 280), photos: l.photos.length, cover };
+      return { id: r.id, ...Object.fromEntries(pick.map(k => [k, l[k]])), amenities: amenitiesOf(l), description: String(l.description || '').slice(0, 280), photos: l.photos.length, cover };
     });
   }
   const enquiriesOf = user => db.all('SELECT * FROM enquiries WHERE user_id = ? ORDER BY created_at DESC', user.id).map(rowToEnquiry);

@@ -7,7 +7,7 @@ import { Kpi } from '@nokgridcore/ui/kpi';
 import { Tab } from '@nokgridcore/ui/tab';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Icon } from '@nokgridcore/ui/icon';
-import { ADVICE, LIMIT, PRICE, TRIAL_DAYS } from '../../src/shared/domain.js';
+import { ADVICE, LIMIT, PRICE, TRIAL_DAYS, amenityList } from '../../src/shared/domain.js';
 
 /* Where the app lives. The self-contained preview build points these at the clickable demo. */
 const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/app';
@@ -331,6 +331,7 @@ function Homes() {
               <p className="home-meta">{[TYPES[h.type] || h.type, h.bedrooms != null ? `${h.bedrooms} bed${h.bedrooms === 1 ? '' : 's'}` : '', h.area].filter(Boolean).join(' · ')}</p>
               <h3>{h.title}</h3>
               <p className="home-rent"><b>{gbp(h.rent)}</b> a month{h.deposit ? <span> · deposit {gbp(h.deposit)}</span> : null}</p>
+              {amenityList(h).length > 0 && <ul className="home-amen" aria-label="What the home offers">{amenityList(h).slice(0, 6).map(([ic, text, k]) => <li key={k}><Icon name={ic} size="xs" aria-hidden="true" />{text}</li>)}</ul>}
               {h.description && <p className="home-desc">{h.description}</p>}
               <p className="home-foot">{h.available ? `Available ${new Date(h.available + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Available now'}{h.epc ? ` · EPC ${h.epc}` : ''}{h.landlord ? ` · ${h.landlord}` : ''}</p>
               <Cta kind="secondary" size="sm" href={appLink('signup')}>Enquire in RentWatch</Cta>

@@ -191,22 +191,22 @@ export async function seed({ db, repo, billing }) {
     };
     const desc = s => s + ' Families, pets on request and people receiving benefits are welcome to apply.';
     const hp = L(orgId, 'live', { title: 'Two-bedroom terrace near Woodhouse Moor', type: 'house', area: 'Hyde Park, Leeds', district: 'LS6', bedrooms: 2, rent: 105000, deposit: 121100, holding: 24200,
-      available: addDays(t0, 21), epc: 'C', councilTax: 'B', features: ['Garden', 'Gas central heating', 'Bus routes to the city centre'],
+      available: addDays(t0, 21), epc: 'C', councilTax: 'B', features: ['Bus routes to the city centre'], amenities: { parking: 'permit', wifi: 'available', outdoor: 'yard', laundry: 'washer', heating: 'gas', extras: ['bikes'] },
       description: desc('A bright through-terrace with a south-facing yard, a modern kitchen and two double bedrooms. Five minutes\' walk from Woodhouse Moor and the shops on Hyde Park Corner.') }, 6);
     L(orgId, 'draft', { title: 'Studio flat in the city centre', type: 'studio', area: 'City Centre, Leeds', district: 'LS1', bedrooms: 0, rent: 72500, deposit: 83600, available: addDays(t0, 40), epc: '', furnished: 'furnished',
-      description: 'A compact furnished studio close to the station.' }, 1);
-    const canal = L(orgId, 'let', { title: 'One-bedroom flat by the canal', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 79500, deposit: 91700, available: addDays(t0, -30), epc: 'C',
+      amenities: { parking: 'none', wifi: 'included', outdoor: 'none', laundry: 'washerdryer', heating: 'electric', extras: ['lift'] }, description: 'A compact furnished studio close to the station.' }, 1);
+    const canal = L(orgId, 'let', { title: 'One-bedroom flat by the canal', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 79500, deposit: 91700, available: addDays(t0, -30), epc: 'C', amenities: { parking: 'offstreet', wifi: 'available', outdoor: 'none', laundry: 'washer', heating: 'gas', extras: [] },
       description: desc('A first-floor flat overlooking the Leeds and Liverpool Canal, with allocated parking and a separate kitchen.') }, 45);
     const balcony = L(otherOrg, 'live', { title: 'One-bedroom flat with a balcony', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 82500, deposit: 95100, available: addDays(t0, 14), epc: 'B', furnished: 'furnished',
-      councilTax: 'A', features: ['Balcony', 'Lift', 'Bike store'], description: desc('A modern furnished flat in a small block with a lift, a west-facing balcony and secure bike storage.') }, 3);
+      councilTax: 'A', features: [], amenities: { parking: 'onstreet', wifi: 'available', outdoor: 'balcony', laundry: 'washer', heating: 'electric', extras: ['lift', 'bikes', 'stepfree'] }, description: desc('A modern furnished flat in a small block with a lift, a west-facing balcony and secure bike storage.') }, 3);
     // Photos for two adverts, so the gallery can be tried in the demo.
     const addPhotos = (lid, list) => list.forEach((data, pos) => db.run('INSERT INTO listing_photos (id, listing_id, pos, data, created_at) VALUES (?,?,?,?,?)', uid(), lid, pos, data, ts));
     addPhotos(balcony, DEMO_PHOTOS);
     addPhotos(canal, [DEMO_PHOTOS[2], DEMO_PHOTOS[0], DEMO_PHOTOS[1]]);
     L(otherOrg, 'live', { title: 'Room in a friendly shared house', type: 'room', area: 'Burley, Leeds', district: 'LS4', bedrooms: 1, rent: 52000, deposit: 60000, available: addDays(t0, 7), epc: 'D', furnished: 'furnished',
-      bills: true, councilTax: 'B', features: ['Bills included', 'Shared kitchen', 'Wi-Fi'], description: desc('A large double room in a four-person shared house. Bills and Wi-Fi are included in the rent.') }, 9);
+      bills: true, councilTax: 'B', features: ['Shared kitchen'], amenities: { parking: 'onstreet', wifi: 'included', outdoor: 'shared', laundry: 'shared', heating: 'gas', extras: [] }, description: desc('A large double room in a four-person shared house. Bills and Wi-Fi are included in the rent.') }, 9);
     L(otherOrg, 'live', { title: 'Four-bedroom family home with a garden', type: 'house', area: 'Roundhay, Leeds', district: 'LS8', bedrooms: 4, bathrooms: 2, rent: 175000, deposit: 201900, holding: 40300,
-      available: addDays(t0, 35), epc: 'C', councilTax: 'E', features: ['Garden', 'Driveway', 'Near Roundhay Park'], description: desc('A semi-detached family home with a long rear garden, a driveway for two cars and two bathrooms, ten minutes from Roundhay Park.') }, 12);
+      available: addDays(t0, 35), epc: 'C', councilTax: 'E', features: ['Near Roundhay Park'], amenities: { parking: 'driveway', wifi: 'available', outdoor: 'garden', laundry: 'washer', heating: 'gas', extras: ['dishwasher'] }, description: desc('A semi-detached family home with a long rear garden, a driveway for two cars and two bathrooms, ten minutes from Roundhay Park.') }, 12);
     const enq = (listing, kind, name, email, message, preferred, status, reply, ago) => db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, reply, replied_at, created_at)
       VALUES (?,?,?,NULL,?,?,?,'',?,?,?,?,?,?)`, uid(), listing, orgId, kind, name, email, message, preferred, status, reply, reply ? ts - (ago - 1) * 864e5 : null, ts - ago * 864e5);
     enq(hp, 'viewing', 'Priya Shah', 'priya.shah@example.com', 'Hello, I work at the hospital and would love to see the house. Is the yard private?', 'Weekday evenings after 6pm', 'new', null, 1);

@@ -729,6 +729,36 @@ export const EPC_BANDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 export const TAX_BANDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 export const LISTING_STATUS = { draft: ['Draft', 't-mute'], live: ['Live', 't-ok'], let: ['Let agreed', 't-info'], withdrawn: ['Withdrawn', 't-mute'] };
 export const typeLabel = k => (PROPERTY_TYPES.find(x => x[0] === k) || [k, k])[1];
+// What a home offers, so adverts can say it plainly: parking, Wi-Fi, outdoor space, laundry, heating and a few extras.
+// Each choice is [key, label]; '' means not said. (Pets can't be refused unreasonably, so there's no pets option.)
+export const AMENITIES = {
+  parking: { label: 'Parking', icon: 'Car', options: [['none', 'No parking'], ['onstreet', 'On-street parking'], ['permit', 'Permit parking'], ['offstreet', 'Off-street parking space'], ['driveway', 'Driveway'], ['garage', 'Garage']] },
+  wifi: { label: 'Wi-Fi', icon: 'Wifi', options: [['none', 'No broadband set up'], ['available', 'Broadband available to set up'], ['included', 'Wi-Fi included in the rent']] },
+  outdoor: { label: 'Outdoor space', icon: 'Sun', options: [['none', 'No outdoor space'], ['garden', 'Private garden'], ['shared', 'Shared garden'], ['balcony', 'Balcony'], ['yard', 'Yard or patio']] },
+  laundry: { label: 'Laundry', icon: 'Check', options: [['none', 'No washing machine'], ['washer', 'Washing machine'], ['washerdryer', 'Washer-dryer'], ['shared', 'Shared laundry']] },
+  heating: { label: 'Heating', icon: 'Zap', options: [['gas', 'Gas central heating'], ['electric', 'Electric heating'], ['heatpump', 'Heat pump']] },
+};
+// Shorter words for the cards; the advert's details use the full ones above.
+const AMENITY_SHORT = { parking: { offstreet: 'Parking space' }, wifi: { none: 'No broadband', available: 'Broadband', included: 'Wi-Fi included' }, outdoor: { garden: 'Garden', yard: 'Yard' }, heating: { gas: 'Gas heating' } };
+export const AMENITY_EXTRAS = [['bikes', 'Bike storage'], ['lift', 'Lift'], ['stepfree', 'Step-free access'], ['dishwasher', 'Dishwasher']];
+export const amenityText = (k, v) => (AMENITIES[k]?.options.find(o => o[0] === v) || [])[1] || '';
+// Older adverts only had free-text features; read what we can from them.
+export function amenitiesOf(l) {
+  const a = { ...(l.amenities || {}) }, f = (l.features || []).join(' ').toLowerCase();
+  if (!a.parking) a.parking = /garage/.test(f) ? 'garage' : /driveway/.test(f) ? 'driveway' : /off.street|parking space/.test(f) ? 'offstreet' : /permit/.test(f) ? 'permit' : /parking/.test(f) ? 'onstreet' : '';
+  if (!a.wifi) a.wifi = /wi-?fi|broadband/.test(f) ? (l.bills || /included/.test(f) ? 'included' : 'available') : '';
+  if (!a.outdoor) a.outdoor = /shared garden/.test(f) ? 'shared' : /garden/.test(f) ? 'garden' : /balcony/.test(f) ? 'balcony' : /yard|patio/.test(f) ? 'yard' : '';
+  if (!a.heating) a.heating = /gas central|gas heating/.test(f) ? 'gas' : /heat pump/.test(f) ? 'heatpump' : '';
+  a.extras = [...new Set([...(a.extras || []), ...(/bike/.test(f) ? ['bikes'] : []), ...(/\blift\b/.test(f) ? ['lift'] : [])])];
+  return a;
+}
+// The short list shown on a card: parking and Wi-Fi first, then the rest that are said.
+export function amenityList(l) {
+  const a = amenitiesOf(l), out = [];
+  for (const k of ['parking', 'wifi', 'outdoor', 'laundry', 'heating']) if (a[k] && !(a[k] === 'none' && !['parking', 'wifi'].includes(k))) out.push([AMENITIES[k].icon, AMENITY_SHORT[k]?.[a[k]] || amenityText(k, a[k]), k]);
+  for (const x of a.extras || []) { const e = AMENITY_EXTRAS.find(y => y[0] === x); if (e) out.push(['Check', e[1], x]); }
+  return out;
+}
 export const furnLabel = k => (FURNISHING.find(x => x[0] === k) || [k, k])[1];
 
 // Tenant Fees Act 2019: deposit capped at 5 weeks' rent (6 if annual rent is £50,000 or more); holding deposit at 1 week.
