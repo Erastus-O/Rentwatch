@@ -88,6 +88,9 @@ export function App() {
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
       // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
+      // From the website's pricing: /app#subscribe-basic or #subscribe-premium. Sign up (or in) first, then pay.
+      const plan = (v.match(/^subscribe-(basic|premium)$/) || [])[1];
+      if (plan) { try { sessionStorage.setItem('rw_plan', plan); } catch { /* private mode */ } setUI({ access: 'signup', view: 'settings', stab: 'subscription' }); history.replaceState(null, '', location.pathname); }
       await refresh();
     })();
     const onHash = () => {
@@ -110,6 +113,12 @@ export function App() {
   }, [S, dialog, refresh]);
 
   const signout = () => act(async () => { await api('POST', '/api/auth/signout'); setS(null); setDrawer(false); setUI({ access: 'signin', preview: false }); });
+  // A plan picked on the website's pricing waits through sign-up or sign-in, then opens that plan's checkout.
+  useEffect(() => {
+    if (S?.user?.role !== 'owner') return;
+    let p = null; try { p = sessionStorage.getItem('rw_plan'); } catch { /* private mode */ }
+    if (p) setUI({ view: 'settings', stab: 'subscription' });
+  }, [S?.user?.id]);
   const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
 

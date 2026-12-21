@@ -321,8 +321,8 @@ function Pricing() {
   const per = 'per tenancy a month';
   const plans = [
     { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
-    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.basic },
-    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Start free trial', href: appLink('signup'), featured: true, items: PLAN_FEATURES.premium },
+    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: appLink('subscribe-basic'), items: PLAN_FEATURES.basic },
+    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: appLink('subscribe-premium'), featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
     ['Basic', `${gbp(PRICE)} ${per}`],
@@ -343,7 +343,10 @@ function Pricing() {
             <span className="plan-for">{p.for}</span>
             <div className="plan-price"><b>{p.price}</b><span>{p.per}</span></div>
             <ul className="ticks">{p.items.map(x => <Tick key={x}>{x}</Tick>)}</ul>
-            <Cta kind={p.featured ? 'tertiary' : 'secondary'} className={p.featured ? 'btn-white' : ''} href={p.href}>{p.cta}</Cta>
+            <div className="plan-foot">
+              <Cta kind={p.featured ? 'tertiary' : 'secondary'} className={p.featured ? 'btn-white' : ''} href={p.href} icon={p.icon}>{p.cta}</Cta>
+              <span className="plan-pay">{p.icon ? 'Pay monthly by card through our secure payment provider. Cancel any time.' : 'No card needed.'}</span>
+            </div>
           </div>
         ))}
       </div>

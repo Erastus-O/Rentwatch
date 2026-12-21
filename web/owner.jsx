@@ -1,5 +1,5 @@
 // Landlord screens: portfolio, setup wizard, evidence overview, billing and guide.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
 import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import {
@@ -391,6 +391,13 @@ export function Billing({ embedded = false }) {
     intro: <p>From now: {gbp(planCost(plan, active))} a month for {n} active tenanc{n === 1 ? 'y' : 'ies'} ({gbp(PLANS[plan].price)} each). The difference for the rest of this month is worked out by our payment provider. {plan === 'basic' ? 'On Basic the processing fee comes off each rent payment, and listing homes and booking inventories and repairs stop. Existing adverts and bookings stay.' : 'Premium covers the processing fee on rent from now on, and adds listing homes and booking inventories and repairs.'}</p>,
     submit: () => run(() => api('POST', '/api/billing/plan', { plan }), `You're on ${PLANS[plan].name}`),
   });
+  // Arrived from a plan's payment button on the website: open that plan's checkout once.
+  useEffect(() => {
+    let p = null; try { p = sessionStorage.getItem('rw_plan'); sessionStorage.removeItem('rw_plan'); } catch { /* private mode */ }
+    if (!p || !PLANS[p] || p === 'trial') return;
+    if (['trial', 'cancelled', 'grace_over'].includes(b.state)) checkout(p);
+    else if (subscribed && cur !== p) switchTo(p);
+  }, []);
   const card = plan => {
     const p = PLANS[plan], mine = cur === plan && (plan === 'trial' || subscribed);
     return (
