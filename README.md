@@ -136,6 +136,7 @@ Stripe processes every payment (`src/server/stripe.js`) once `STRIPE_SECRET_KEY`
 - **Withdrawals** are Stripe payouts when the landlord chose to withdraw themselves; automatic payouts are recorded from `payout.paid`.
 - **Inventory bookings** are paid to RentWatch's own Stripe account through Checkout; the booking is held until paid, released if Checkout expires, and refunded through Stripe if cancelled before the day.
 - **The subscription** is a Stripe subscription started through Checkout (`STRIPE_PRICE_ID`); `invoice.paid` and the others drive access as before.
+- `npm run stripe:check` (with `STRIPE_SECRET_KEY` set to a test-mode key) checks the integration against Stripe's test mode through the same code: the key, creating a landlord's Connect account and onboarding link, saving a payment configuration, rent and inventory Checkout (and the subscription, with `STRIPE_PRICE_ID`). It refuses live keys and deletes the test account it creates.
 - `test/stripe.test.js` runs the whole flow against a stand-in for Stripe's API. Before going live, try it in Stripe test mode with `sk_test_` keys and the Stripe CLI forwarding events to the webhook.
 
 ## What is simulated
