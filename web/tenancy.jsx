@@ -161,7 +161,13 @@ function Account({ t }) {
   const feeText = `pay by bank ${gbp(PAY_FEES.bank.fixed)}; card ${PAY_FEES.card.pct}% + ${gbp(PAY_FEES.card.fixed)}`;
   const ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t, paid);
   // One row per rent charge (and opening arrears, and corrections to them). Payments are shown inside each charge.
-  const rows = ledgerRows(t).filter(e => e.type !== 'receipt' && !(e.type === 'reversal' && t.entries.find(x => x.id === e.rev)?.type === 'receipt'));
+  // One row per rent charge, plus Universal Credit from the DWP. Payments made in RentWatch are shown inside each charge.
+  const isDwp = e => e?.type === 'receipt' && /^DWP /.test(e.src || '');
+  const rows = ledgerRows(t).filter(e => isDwp(e) || (e.type !== 'receipt' && !(e.type === 'reversal' && t.entries.find(x => x.id === e.rev)?.type === 'receipt' && !isDwp(t.entries.find(x => x.id === e.rev)))));
+  const entryLabel = e => isDwp(e) ? 'Universal Credit (DWP)' : LBL[e.type];
+  // Which rent a payment went towards (payments count against the oldest rent first).
+  const towardsOf = e => Object.entries(cs).flatMap(([cid, st]) => st.from.filter(f => f.entry.id === e.id).map(f => ({ c: t.entries.find(x => x.id === cid), amount: f.amount })));
+  const towardsText = e => towardsOf(e).map(x => `${x.c.period ? month(x.c.period) : fD(x.c.d)}${x.amount < -e.p ? ` (${gbp(x.amount)})` : ''}`).join(', ');
   const rcpt = Object.fromEntries((t.receipts || []).filter(r => r.entryId).map(r => [r.entryId, r]));
   const PSTATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'], failed: ['Failed', 't-red'] };
   const pnote = p => p.state === 'pending' ? `Available in your wallet ${fD(p.availableOn)}` : p.state === 'disputed' ? "Bank deciding" : p.state === 'reversed' ? 'Returned to the tenant' : p.dispute?.status === 'won' ? 'Dispute won' : 'In your wallet';
@@ -186,7 +192,7 @@ function Account({ t }) {
   const statusCell = st => !st ? '' : <span className="an-stack">{st.key && <Tag c={CHARGE_STATUS[st.key][1]}>{CHARGE_STATUS[st.key][0]}</Tag>}<span className="note-i">{statusText(st)}</span></span>;
 
   // A payment that went towards a charge: where it came from, its references and its receipt.
-  const payment = (f, i) => {
+  const payment = (f, i, heading = true) => {
     const e = f.entry, w = f.pay, r = rcpt[e.id], dwp = /^DWP /.test(e.src || '');
     const items = [
       ['Paid', fD(e.d)],
@@ -202,7 +208,7 @@ function Account({ t }) {
         : ['Receipt', <span className="note-i">None: recorded at setup, before RentWatch issued receipts</span>],
     ].filter(Boolean);
     return <div key={e.id} className="pay-block">
-      <h4>Payment {i + 1}</h4>
+      {heading && <h4>Payment {i + 1}</h4>}
       <KeyVals label={`Payment ${i + 1}`} items={items} />
       {r && <Row>
         {r && <Btn icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(err => toast(err.message))} aria-label={`Download receipt ${r.number}`}>Download receipt {r.number}</Btn>}
@@ -211,7 +217,20 @@ function Account({ t }) {
   };
 
   // Everything about one rent charge: its status, the payments that went towards it with their receipts, and references.
+  const viewDwp = e => {
+    const tw = towardsOf(e);
+    openDialog({
+      title: `Universal Credit · ${fD(e.d)}`, k: 'view' + e.id, ok: 'Done', cancel: false, submit: () => {},
+      intro: <>
+        {payment({ entry: e, amount: -e.p, pay: null }, 0, false)}
+        <h3>Put towards</h3>
+        {tw.length ? <KeyVals label="Put towards" items={tw.map(x => [`${LBL[x.c.type]} · ${x.c.period ? month(x.c.period) : fD(x.c.d)}`, gbp(x.amount)])} /> : <p className="note-i">Nothing owed when it arrived, so it's held as credit towards future rent.</p>}
+        <Note>Paid by the DWP into the bank account connected to your RentWatch account, and added automatically. Only the payment provider can reverse it.</Note>
+      </>,
+    });
+  };
   const view = e => {
+    if (isDwp(e)) return viewDwp(e);
     const st = cs[e.id], orig = e.rev && t.entries.find(x => x.id === e.rev), corr = t.entries.find(x => x.rev === e.id);
     const items = [
       ['Entry', LBL[e.type] + (e.reversed ? ' (reversed)' : '')],
@@ -244,17 +263,17 @@ function Account({ t }) {
     <Panel title="Account">
       <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
       <DataTable label="Rent account"
-        cols={[{ label: 'Due', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }]}
+        cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }]}
         rows={[
           ...(live ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', 'Not yet due', ''] }] : []),
           ...rows.map(e => ({
             key: e.id, cls: e.reversed ? 'rev' : '',
             cells: [
-              fD(e.d), LBL[e.type] + (e.reversed ? ' (reversed)' : ''),
+              fD(e.d), entryLabel(e) + (e.reversed ? ' (reversed)' : ''),
               <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
               signed(e.p), cs[e.id] ? gbp(cs[e.id].paid) : '',
-              statusCell(cs[e.id]),
-              <Btn kind="link" onClick={() => view(e)} aria-label={`View ${LBL[e.type].toLowerCase()} of ${fD(e.d)}`}>View</Btn>,
+              isDwp(e) ? <span className="an-stack"><Tag c={e.reversed ? 't-mute' : 't-ok'}>{e.reversed ? 'Reversed' : 'Received from DWP'}</Tag>{!e.reversed && towardsText(e) && <span className="note-i">Put towards {towardsText(e)}</span>}</span> : statusCell(cs[e.id]),
+              <Btn kind="link" onClick={() => view(e)} aria-label={`View ${entryLabel(e).toLowerCase()} of ${fD(e.d)}`}>View</Btn>,
             ],
           })),
         ]} />
