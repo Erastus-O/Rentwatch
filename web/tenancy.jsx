@@ -28,7 +28,6 @@ export function Tenancy() {
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
   const prop = (S.properties || []).find(p => p.id === t.propertyId);
   const iv = t.inviteStatus || { state: 'none' };
-  const invLabel = { joined: 'has joined', invited: 'invited', expired: 'invite expired', none: 'not invited' }[iv.state];
   const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });
   const Body = { details: TenancyDetails, account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, insurance: InsuranceTab, activity: Activity }[tab];
   return (
@@ -37,7 +36,7 @@ export function Tenancy() {
         <div>
           <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go(ui.back || 'portfolio')}>Back</Btn>
           <h1>{t.address}</h1>
-          <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month, due day {t.dueDay} · ref {t.ref} · {t.status} · tenant {invLabel}</p>
+          <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month · {t.status}</p>
         </div>
         <Row className="tight">
           <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
