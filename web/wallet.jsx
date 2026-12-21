@@ -36,13 +36,6 @@ export function Payments() {
   const list = w.payments.filter(p => (f === 'all' || p.state === f) && (!q || [p.address, p.tenant, payLabel(p.method)].join(' ').toLowerCase().includes(q)));
   const open = p => go('tenancy', { tid: p.tenancyId, tab: 'account', preview: false, step: null });
 
-  // Demo only: stand-ins for the tenant's bank disputing a card payment, and its decision.
-  const sim = (p, status, msg) => api('POST', `/api/payments/${p.id}/demo-dispute`, { status }).then(() => Promise.all([load(), ctx.refresh()])).then(() => toast(msg)).catch(e => toast(e.message));
-  const demoActions = p => p.method !== 'card' || p.state === 'failed' ? <span className="note-i">—</span>
-    : p.state === 'disputed' ? <Row className="tight"><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'won', 'Dispute won: the payment is back.')}>Bank: landlord wins</Btn><Btn kind="tertiary" size="xs" onClick={() => sim(p, 'lost', 'Dispute lost: the payment stays off the rent account.')}>Bank: tenant wins</Btn></Row>
-    : p.dispute ? <span className="note-i">Decided</span>
-    : <Btn kind="tertiary" size="xs" onClick={() => sim(p, 'opened', 'Dispute opened: the payment was taken back while the bank decides.')}>Simulate a dispute</Btn>;
-
   const withdraw = () => openDialog({
     title: 'Withdraw to your bank', ok: 'Withdraw', k: 'wd',
     intro: <>
@@ -104,7 +97,7 @@ export function Payments() {
         </div>
         <Panel>
           <DataTable label="Payments received" empty={w.payments.length ? 'No payments match.' : 'No rent has been paid in RentWatch yet.'}
-            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Provider fee', num: true, grow: 0.7 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.4 }, ...(ctx.demo ? [{ label: 'Demo', grow: 1.1 }] : [])]}
+            cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Provider fee', num: true, grow: 0.7 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Status', grow: 1.4 }]}
             rows={list.map(p => ({
               key: p.id, onOpen: () => open(p), label: `${gbp(p.amount)} from ${p.tenant}, ${fD(p.paidOn)}. Open the rent account.`,
               cells: [
@@ -113,7 +106,6 @@ export function Payments() {
                 payLabel(p.method),
                 gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', <b className={p.state === 'disputed' || p.state === 'reversed' ? 'struck' : ''}>{p.state === 'failed' ? '—' : gbp(p.net)}</b>,
                 <span className="an-stack"><Tag c={STATE[p.state][1]}>{STATE[p.state][0]}</Tag><span className="note-i">{statusNote(p)}</span></span>,
-                ...(ctx.demo ? [demoActions(p)] : []),
               ],
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
