@@ -585,6 +585,8 @@ Closing statement: balance ${gbp(bal(t))}`;
      can't be taken in the first 12 months of the tenancy. If the tenant doesn't leave, only a court can end it.
    Check current GOV.UK guidance: these periods are set by law and can change. */
 export const END_ROUTES = { tenant: 'The tenant gave notice', agreed: 'Agreed with the tenant', landlord: 'You need the home back' };
+// Shown for a tenancy that ended because the tenant moved to another of the landlord's homes.
+export const TRANSFER_LABEL = 'Transfer tenancy agreement';
 export const END_GROUNDS = { sale: 'Selling the home (ground 1A)', moving: 'Moving in yourself or a family member (ground 1)' };
 export const END_RULES = { tenantMonths: 2, landlordMonths: 4, protectedMonths: 12 };
 // The earliest end date allowed for a route, from the date notice was given or served.
@@ -604,7 +606,7 @@ export const DEDUCTIONS = { rent: 'Unpaid rent', damage: 'Damage beyond fair wea
 export const INVENTORY_DEDUCTIONS = ['damage', 'cleaning', 'missing'];
 export const DEPOSIT_REPAY_DAYS = 10;
 export const DEPOSIT_STATUS = { proposed: ['Waiting for the tenant', 't-info'], agreed: ['Agreed: repay now', 't-warn'], disputed: ['Disputed', 't-red'], repaid: ['Repaid', 't-ok'] };
-export const depositCanStart = t => t.deposit > 0 && (t.status === 'returned' || !!(t.ending && t.ending.status === 'scheduled'));
+export const depositCanStart = t => t.deposit > 0 && !t.depositMoved && (t.status === 'returned' || !!(t.ending && t.ending.status === 'scheduled'));
 export function depositSummary(t) {
   const r = t.depositReturn;
   if (!r) return null;

@@ -593,3 +593,4 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .plan-card-l { margin: 0; padding-left: 18px; color: var(--nok-color-text-secondary); font-size: 14px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .lcard-sep { color: var(--nok-color-text-tertiary, #aaa); }
 .lcard-cta.row, .lcard-cta { flex-wrap: wrap; }
+.tf-checks { display: flex; flex-direction: column; gap: 10px; margin-bottom: var(--nok-space-3); }

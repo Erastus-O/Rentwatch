@@ -17,6 +17,7 @@ import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
 import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 import { endTenancyDialog, EndingBanner } from './ending.jsx';
 import { DepositPanel } from './deposit.jsx';
+import { TransferFlow, TransferBanner } from './transfer.jsx';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ...(INSURANCE_ON ? [['insurance', 'Insurance']] : []), ['activity', 'Activity']];
 
@@ -30,6 +31,7 @@ export function Tenancy() {
   const prop = (S.properties || []).find(p => p.id === t.propertyId);
   const iv = t.inviteStatus || { state: 'none' };
   const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });
+  if (ui.transfer === t.id) return <TransferFlow t={t} done={() => { setUI({ transfer: null }); scrollTo(0, 0); }} />;
   const Body = { details: TenancyDetails, account: Account, recovery: Recovery, evidence: EvidenceTab, possession: Possession, insurance: InsuranceTab, activity: Activity }[tab];
   return (
     <>
@@ -42,10 +44,12 @@ export function Tenancy() {
         <Row className="tight">
           <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
+          {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="Repeat" iconPosition="left" onClick={() => { setUI({ transfer: t.id }); scrollTo(0, 0); }} disabled={blocked}>Transfer tenancy</Btn>}
           {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="LogOut" iconPosition="left" onClick={() => endTenancyDialog(ctx, t)}>End tenancy</Btn>}
         </Row>
       </div>
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
+      <TransferBanner t={t} />
       <EndingBanner ctx={ctx} t={t} />
       {INSURANCE_ON && <InsuranceBanner t={t} />}
       <Figs items={[

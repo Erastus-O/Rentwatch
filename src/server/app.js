@@ -371,6 +371,12 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/ending', tcmd(C.endTenancy));
   route('POST', '/api/tenancies/:id/ending/cancel', tcmd(C.cancelEnding));
   route('POST', '/api/tenancies/:id/ending/complete', tcmd(C.completeEnding));
+  // Transfer tenancy agreement: the tenant moves to another of the landlord's homes.
+  route('POST', '/api/tenancies/:id/transfer', ({ user, params, body }) => {
+    access(user, params.id);
+    if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New tenancies are paused.');
+    return { ok: true, result: db.tx(() => C.transferTenancy(params.id, body, { db, repo, outbox, actor: user.name })) };
+  });
   route('POST', '/api/tenancies/:id/tenant/notice', tcmd(C.tenantGiveNotice, ['tenant']));
   route('POST', '/api/tenancies/:id/deposit/proposal', tcmd(C.proposeDepositReturn));
   route('POST', '/api/tenancies/:id/deposit/repaid', tcmd(C.recordDepositRepaid));

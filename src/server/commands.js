@@ -602,6 +602,88 @@ export function completeEnding(t, body, ctx) {
   tellTenantEnd(t, ctx, 'Your tenancy has ended', `Your landlord has recorded the keys back on ${fD(d)}. Your final statement is in RentWatch. ${bal(t) > 0 ? `${gbp(bal(t))} is still owed.` : bal(t) < 0 ? `You are ${gbp(-bal(t))} in credit, which your landlord will return.` : 'Nothing is owed.'} Your deposit is returned through your deposit protection scheme.`);
 }
 
+/* ---------------- transfer tenancy agreement ----------------
+   The tenant moves to another home of the same landlord. Once everything is agreed in writing, the landlord
+   transfers: the current tenancy ends on the move date (no rent from that date) with a final statement, and a new
+   tenancy starts on the same date for the new home, with the same tenant, their account login, Universal Credit
+   access and any paused contact. The balance can move with them, and the protected deposit can be carried over. */
+export function transferTenancy(aid, body, { db, repo, outbox, actor }) {
+  const A = repo.load(aid);
+  if (!A) throw bad('That tenancy was not found.');
+  const loadedRev = A.rev;
+  requireActive(A);
+  if (endingNow(A)) throw conflict(`This tenancy is already due to end on ${fD(A.ending.end)}. Cancel that ending first, then transfer.`);
+  // The new home: one of the landlord's properties, not the current home, and not already let.
+  const pr = db.get('SELECT * FROM properties WHERE id = ? AND org_id = ?', str(body.propertyId, 40), A.orgId);
+  if (!pr) throw bad('Choose the property the tenant is moving to.');
+  const P = { ...JSON.parse(pr.doc), id: pr.id }, unit = str(body.unit, 60);
+  if (multiUnit(P.kind) && !unit) throw bad('Enter the flat or room they are moving to, for example "Flat 2".');
+  if (P.id === A.propertyId && unit.toLowerCase() === String(A.unit || '').toLowerCase()) throw bad('Choose a different home from the one they live in now.');
+  const taken = db.all(`SELECT doc FROM tenancies WHERE org_id = ? AND status IN ('active','draft') AND id <> ?`, A.orgId, A.id)
+    .map(r => JSON.parse(r.doc)).some(x => x.propertyId === P.id && String(x.unit || '').toLowerCase() === unit.toLowerCase());
+  if (taken) throw bad(unit ? `${unit} at this property already has a tenancy.` : 'This property already has a tenancy.');
+  // The move date: the day the tenant moves. Confirm on the day, or up to 14 days after.
+  const move = date(body.moveDate, 'Enter the move date.');
+  if (move > T0()) throw bad(`Confirm the transfer on the day of the move (${fD(move)}) or after it. Until then, nothing changes.`);
+  if (move < addDays(T0(), -14)) throw bad('The move date must be within the last 14 days.');
+  if (move <= A.start) throw bad('The move date must be after the current tenancy started.');
+  // New terms.
+  const rent = money(body.rent, 'Enter the monthly rent for the new home.');
+  const firstDue = date(body.firstDue, 'Enter the first rent due date for the new home.');
+  if (firstDue < move) throw bad('The first rent due date must be on or after the move date.');
+  if (firstDue > addDays(move, 31)) throw bad('The first rent should fall due within a month of the move.');
+  const ref = need(body.ref, 'Enter the payment reference for the new home.', 40);
+  const depositWay = oneOf(body.deposit, ['carry', 'separate'], 'Choose what happens to the deposit.');
+  const deposit = depositWay === 'carry' ? A.deposit : money(body.depositAmount, 'Enter the deposit for the new home, or 0.', { min: 0, optional: true });
+  const cap = Math.floor(rent * 12 / 52 * 5);
+  if (deposit > cap) throw bad(`The deposit (${gbp(deposit)}) is above the 5-week cap of ${gbp(cap)} for the new rent.`);
+  const balanceWay = oneOf(body.balance, ['carry', 'keep'], 'Choose what happens to the balance.');
+  // Everything must be agreed in writing before the transfer.
+  if (!(body.agreed === true || body.agreed === '1')) throw bad('Confirm the tenant has agreed to the move and the new terms in writing.');
+  if (!(body.signed === true || body.signed === '1')) throw bad('Confirm the new tenancy agreement for the new home is signed.');
+  if (deposit > 0 && !(body.protected === true || body.protected === '1')) throw bad('Confirm the deposit is protected for the new home (carried over or registered with the scheme).');
+  const agreement = need(body.agreementRef, 'Say where the signed agreement is kept, for example "Signed 21 Dec, saved in Documents".', 200);
+  const toAddress = homeAddress(unit, P.address);
+
+  // 1. The current tenancy: rent up to the move date, then it ends.
+  repo.sync(A);
+  for (const e of A.entries.filter(x => x.type === 'charge' && x.d >= move && !A.entries.some(r => r.rev === x.id)))
+    repo.addEntry(A, { type: 'reversal', p: -e.p, d: move, rev: e.id, ref: 'No rent after the move', src: 'Transfer: rent stops on the move date', sourceEvent: `transfer-stop:${e.id}` }, actor);
+  const balance = bal(A), carry = balanceWay === 'carry' && balance !== 0;
+  const B = newTenancyDoc({ orgId: A.orgId, actorName: actor, propertyId: P.id });
+  if (carry) repo.addEntry(A, { type: 'reversal', p: -balance, d: move, ref: balance > 0 ? 'Arrears moved' : 'Credit moved', src: `Transfer: balance moved to ${toAddress}`, sourceEvent: `transfer-out:${A.id}` }, actor);
+  A.ending = { route: 'transfer', end: move, by: actor, t: now(), status: 'completed', completed: now(), toTid: B.id, toAddress, ev: agreement };
+  A.ret = { d: move, keys: str(body.keys, 200) || 'Tenant moved to another of your homes (transfer)', inventory: str(body.inventory, 200) || 'see check-out report, if one was done', belongings: 'moved with the tenant', meters: str(body.meters, 200) || 'not recorded', deposit: depositWay === 'carry' && A.deposit ? `carried over to ${toAddress}` : '', forwarding: toAddress };
+  if (depositWay === 'carry' && A.deposit) A.depositMoved = { to: B.id, toAddress, amount: A.deposit, t: now() };
+  A.transferTo = { tid: B.id, address: toAddress, date: move };
+  A.status = 'returned'; A.rev++;
+  outbox.cancelQueued(A, 'Tenancy transferred to another home');
+  repo.audit({ orgId: A.orgId, tid: A.id, actor, vis: 'shared', rev: A.rev, text: `Transfer tenancy agreement: ${A.tenant.name} moved to ${toAddress} on ${fD(move)}. No rent after that date. ${carry ? `${balance > 0 ? 'Arrears' : 'Credit'} of ${gbp(Math.abs(balance))} moved to the new tenancy.` : `Balance left here: ${gbp(balance)}.`} ${A.depositMoved ? 'Deposit carried over.' : ''} Agreement: ${agreement}.` });
+  repo.save(A, loadedRev);
+
+  // 2. The new tenancy, active from the move date.
+  Object.assign(B, { unit, address: toAddress, postcode: P.postcode, authority: P.authority, licensing: P.licensing, status: 'active', setupStep: 7, scope: { ...A.scope },
+    tenant: { ...A.tenant }, start: move, firstDue, dueDay: Number(firstDue.slice(8, 10)), shortMonth: 'last', rent, ref, deposit, termsGiven: true,
+    uc: JSON.parse(JSON.stringify(A.uc || {})), pause: A.pause ? { ...A.pause } : null, tenantUser: A.tenantUser || null,
+    opening: carry && balance > 0 ? { amt: balance, prov: `Moved from ${A.address} (transfer on ${fD(move)})` } : null,
+    transferFrom: { tid: A.id, address: A.address, date: move, agreement, deposit: depositWay } });
+  // Arrears moved from the old home weren't rent under this agreement, so they don't count towards possession grounds here.
+  if (carry && balance > 0) B.legal = { ...B.legal, excl: { amt: balance, ev: `Arrears moved from ${A.address} under the transfer tenancy agreement: not rent under this tenancy.` } };
+  const N = repo.create(B), nRev = N.rev;
+  if (carry) repo.addEntry(N, { type: 'opening', p: balance, d: move, ref: balance > 0 ? 'Arrears moved' : 'Credit moved', src: `Transfer: balance moved from ${A.address}`, sourceEvent: `transfer-in:${A.id}` }, actor);
+  repo.sync(N);
+  // The tenant keeps their RentWatch login, now on the new home.
+  db.run(`UPDATE users SET tenancy_id = ? WHERE tenancy_id = ? AND role = 'tenant'`, N.id, A.id);
+  db.run('UPDATE invites SET cancelled_at = ? WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL', now(), A.id);
+  const msg = `Your tenancy has moved to ${toAddress} from ${fD(move)}, as agreed. Your rent is now ${gbp(rent)} a month, first due ${fD(firstDue)}, reference ${ref}.${carry ? ` ${balance > 0 ? `The ${gbp(balance)} owed` : `Your ${gbp(-balance)} credit`} on your old home has moved to your new rent account.` : ''}${A.depositMoved ? ' Your deposit has been carried over and stays protected.' : ''} Your final statement for ${A.address} is kept with your landlord's records.`;
+  (N.notices = N.notices || []).push({ id: uid(), kind: 'ending', title: `Your tenancy has moved to ${toAddress}`, body: msg, t: now(), read: false });
+  if (N.tenant.email && !contactRestricted(N)) outbox.enqueue({ orgId: N.orgId, tid: N.id, kind: 'notice', channel: 'email', recipient: N.tenant.email, subject: `Your tenancy has moved to ${toAddress}`, body: msg, dedupe: 'transfer:' + A.id });
+  N.rev++;
+  repo.audit({ orgId: N.orgId, tid: N.id, actor, vis: 'shared', rev: N.rev, text: `Transfer tenancy agreement: started on ${fD(move)}, moved from ${A.address}. Rent ${gbp(rent)} a month, first due ${fD(firstDue)}. Agreement: ${agreement}.` });
+  repo.save(N, nRev);
+  return { id: N.id, address: toAddress, moved: carry ? balance : 0, left: carry ? 0 : balance };
+}
+
 /* ---------------- deposit return ---------------- */
 function tellTenantDeposit(t, ctx, title, body) {
   (t.notices = t.notices || []).push({ id: uid(), kind: 'deposit', title, body, t: now(), read: false });

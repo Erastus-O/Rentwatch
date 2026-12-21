@@ -56,6 +56,7 @@ function repaidDialog(ctx, t) {
 
 export function DepositPanel({ t }) {
   const ctx = useApp();
+  if (t.depositMoved) return <Panel title="Deposit"><Note>{gbp(t.depositMoved.amount)} carried over to {t.depositMoved.toAddress} under the transfer tenancy agreement. It stays protected with the scheme for the new tenancy.</Note></Panel>;
   if (!(t.deposit > 0) || (!depositCanStart(t) && !t.depositReturn)) return null;
   const s = depositSummary(t), co = currentInventory(t, 'checkout'), ready = co?.status === 'completed';
   return (
