@@ -291,7 +291,7 @@ export const NOTICE = {
 // Each has a default text built from the account; `why` says why it can't be sent right now (or is empty).
 export const TRIGGER_MESSAGES = [
   ['upcoming', 'Upcoming payment'], ['shortfall', 'Shortfall'], ['missed', 'Missed payment'],
-  ['plan', 'Payment plan instalment'], ['reminder', 'Formal reminder'], ['possession', 'Possession notice'],
+  ['reminder', 'Formal reminder'], ['possession', 'Possession notice'],
 ];
 export function triggerMessage(t, kind, today = T0()) {
   const b = bal(t), unpaid = unpaidCharges(t), missed = unpaid.filter(c => c.d < today), p = curPlan(t), j = journey(t);
@@ -317,13 +317,6 @@ export function triggerMessage(t, kind, today = T0()) {
         why: !missed.length ? 'No rent payment has been missed.' : '',
         title: c ? `We haven't received your rent due on ${fD(c.d)}` : 'Missed rent payment',
         body: c ? `We haven't received ${c.amt < t.rent ? `${gbp(c.amt)} of the rent` : `the ${gbp(c.amt)} rent`} that was due on ${fD(c.d)}${missed.length > 1 ? `, or ${missed.length - 1} later rent payment${missed.length > 2 ? 's' : ''}` : ''}. In total ${gbp(b)} is outstanding. If you've already paid, tell us and we'll check. If paying is hard, you can suggest a repayment plan you can afford. Free, independent advice is available from StepChange, National Debtline and Citizens Advice.` + sign : '' };
-    }
-    case 'plan': {
-      const ok = p && p.status === 'accepted';
-      return {
-        why: !ok ? 'There is no agreed payment plan.' : '',
-        title: ok ? `Your repayment plan: ${gbp(p.extra)} on top of your rent` : 'Payment plan instalment',
-        body: ok ? `As agreed in your repayment plan, please pay ${gbp(p.extra)} towards your arrears on top of your rent of ${gbp(t.rent)}${next ? `, due on ${fD(next)}` : ''}. ${gbp(Math.max(0, b))} is outstanding in total. If you can no longer keep to the plan, tell us in RentWatch so it can be reviewed.` + sign : '' };
     }
     case 'reminder': return {
       why: b <= 0 ? 'Nothing is owed.' : !j.reminderDue && j.nextReminder ? `A formal reminder was sent recently. The next one can go from ${fD(j.nextReminder)}.` : '',
