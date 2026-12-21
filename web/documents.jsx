@@ -11,13 +11,14 @@ import { Btn, Row, Note } from './ui.jsx';
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
 const PRIVATE = ['policy', 'insurer'];
-const MAX = 5 * 1024 * 1024;
-const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
+export const MAX_DOC = 5 * 1024 * 1024;
+const MAX = MAX_DOC;
+export const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
 const kb = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const typeLabel = m => (m === 'application/pdf' ? 'PDF' : m.replace('image/', '').toUpperCase());
 
 // Reads a file as base64 (a data: URL, which the app's security policy allows).
-const readFile = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That file could not be read.')); r.readAsDataURL(file); });
+export const readFile = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That file could not be read.')); r.readAsDataURL(file); });
 
 // Downloads the document with its own name. Works in the in-browser demo too, because it goes through the API.
 export async function downloadDocument(t, d) {
@@ -195,6 +196,21 @@ export function DocSlot({ t, kind, canEdit = false }) {
         <Btn kind="secondary" size="sm" onClick={() => viewDocument(ctx, t, cur).catch(e => ctx.toast(e.message))} aria-label={`View ${DOC_KINDS[kind].toLowerCase()}`}>View</Btn>
         {canEdit && <UploadButton t={t} kind={kind} label="Replace" />}
       </Row>
+    </div>
+  );
+}
+
+// A file chooser inside a form: it only remembers the file; the caller uploads it after saving.
+export function FilePick({ label, onPick }) {
+  const [name, setName] = useState('');
+  return (
+    <div className="filepick">
+      <span className="filepick-l">{label}</span>
+      <label className="file-btn">
+        <input type="file" accept={ACCEPT} aria-label={label} onChange={e => { const f = e.target.files[0] || null; setName(f ? f.name : ''); onPick(f); }} />
+        <span>{name ? 'Choose another file' : 'Choose file'}</span>
+      </label>
+      <small>{name || 'PDF, JPEG, PNG or WebP, up to 5 MB. Optional: you can add it later.'}</small>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { T0, fD, fT, gbp, invLabel, currentInventory, INV_TYPES, INV_PRICES, INV
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
-import { DocumentBlock } from './documents.jsx';
+import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
 
 const short = a => (a || 'New tenancy').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const ATT = { confirmed: ['Tenant confirmed', 't-ok'], change: ['Tenant asked to move it', 't-warn'] };
@@ -30,12 +30,16 @@ const TYPE_NOTE = {
 const tomorrow = () => { const d = new Date(T0() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 const defaultDate = (t, type) => (type === 'checkin' ? (t && t.start >= T0() ? t.start : '') : type === 'midterm' ? tomorrow() : '');
 function completeDialog(ctx, t, i) {
+  // The report document can be attached here; it uploads once the report is saved (the tenant is told about it).
+  let file = null;
+  const docKind = ['checkin', 'midterm', 'checkout'].includes(i.type) ? i.type : null;
   ctx.openDialog({
     title: `Record the ${invLabel(i.type).toLowerCase()} report`, ok: 'Save report',
-    intro: <><p><b>{t.address}</b> · booked for {fD(i.date)} at {i.time}</p><Note>Keep the full report with photos where you can find it, and note its reference here. The tenant sees this summary and can agree or comment.</Note></>,
+    intro: <><p><b>{t.address}</b> · booked for {fD(i.date)} at {i.time}</p><Note>Attach the full report with its photos, or note where it's kept. The tenant sees this summary and the report, and can agree or comment.</Note></>,
     fields: [
+      ...(docKind ? [{ node: <FilePick label="Report document" onPick={f => { file = f; }} /> }] : []),
       { name: 'completed', label: 'Date carried out', type: 'date', required: true, value: i.date <= T0() ? i.date : T0() },
-      { name: 'reportRef', label: 'Report reference or location', required: true, help: 'For example "INV-2026-014, PDF in Google Drive".' },
+      { name: 'reportRef', label: 'Report reference', help: 'For example "INV-2026-014". If you attach the document, its file name is used when this is empty.' },
       { name: 'summary', label: 'Condition summary', type: 'textarea', required: true, height: 110 },
       ...(i.type === 'checkout' ? [{ name: 'differences', label: 'Differences from the check-in', type: 'textarea', required: true, height: 90, help: 'Damage beyond fair wear and tear, missing items, cleaning. Write "None" if there are none.' }]
         : i.type === 'midterm' ? [{ name: 'differences', label: 'Repairs or issues found (optional)', type: 'textarea', height: 90, help: 'For example a leak, damp or a broken appliance, and who will fix it.' }] : []),
@@ -45,7 +49,16 @@ function completeDialog(ctx, t, i) {
       { name: 'keys', label: i.type === 'checkin' ? 'Keys handed over' : 'Keys returned', type: 'number' },
       { name: 'tenantPresent', label: 'The tenant was present', type: 'checkbox', value: false },
     ],
-    submit: v => ctx.run(() => api('POST', `/api/tenancies/${t.id}/inventories/${i.id}/complete`, v), 'Report saved. The tenant has been asked to review it.'),
+    submit: async v => {
+      if (file && file.size > MAX_DOC) return 'The file is larger than 5 MB. Save it as a smaller PDF, or upload the key pages.';
+      if (!file && !v.reportRef) return 'Attach the report document, or enter its reference.';
+      const data = file ? await readFile(file).catch(() => null) : null;
+      if (file && !data) return 'That file could not be read.';
+      return ctx.run(async () => {
+        await api('POST', `/api/tenancies/${t.id}/inventories/${i.id}/complete`, { ...v, reportRef: v.reportRef || file.name });
+        if (data) await api('POST', `/api/tenancies/${t.id}/documents`, { kind: docKind, name: file.name, data });
+      }, file ? 'Report and document saved. The tenant has been asked to review them.' : 'Report saved. The tenant has been asked to review it.');
+    },
   });
 }
 
