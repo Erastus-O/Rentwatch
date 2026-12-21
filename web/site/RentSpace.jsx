@@ -17,6 +17,7 @@ import {
   searchHomes, suggest, encodeSearch, decodeSearch, describeSearch, moreCount, weekly,
 } from '../../src/shared/homesearch.js';
 import { gbp, fDate } from './bits.jsx';
+import { slotText } from '../../src/shared/domain.js';
 
 const ANY = '';
 const typeLabel = t => (HOME_TYPES.find(x => x[0] === t) || [, t])[1];
@@ -264,7 +265,7 @@ function HomeCard({ h, saved, onSave, onAsk }) {
         {amen.length > 0 && <ul className="rs-amen" aria-label="What the home offers">{amen.map(([ic, t, k]) => <li key={k}><Icon name={ic} size="xs" aria-hidden="true" />{t}</li>)}</ul>}
         {h.description && <p className="rs-desc">{h.description}</p>}
         <div className="rs-foot">
-          <p className="rs-meta">{h.published ? `Listed ${fDate(h.published)}` : ''}{h.available ? ` · Available ${h.available <= new Date().toISOString().slice(0, 10) ? 'now' : 'from ' + fDate(h.available)}` : ''}{h.deposit ? ` · Deposit ${gbp(h.deposit)}` : ''}{h.epc ? ` · EPC ${h.epc}` : ''}{h.landlord ? ` · ${h.landlord}` : ''}</p>
+          <p className="rs-meta">{h.published ? `Listed ${fDate(h.published)}` : ''}{h.available ? ` · Available ${h.available <= new Date().toISOString().slice(0, 10) ? 'now' : 'from ' + fDate(h.available)}` : ''}{h.deposit ? ` · Deposit ${gbp(h.deposit)}` : ''}{h.openViewings ? ' · Viewing times open' : ''}{h.epc ? ` · EPC ${h.epc}` : ''}{h.landlord ? ` · ${h.landlord}` : ''}</p>
           <div className="rs-ask">
             <Button variant="tertiary" size="sm" icon="MessageCircle" iconPosition="left" onClick={() => onAsk('enquiry')}>Enquire</Button>
             <Button variant="secondary" size="sm" icon="CalendarCheck" iconPosition="left" onClick={() => onAsk('viewing')}>Book a viewing</Button>
@@ -369,9 +370,35 @@ export function AlertLanding({ hash }) {
 }
 
 // Enquiry or viewing request, sent to the landlord's RentWatch inbox; they reply by email.
+// Pick one free viewing slot: a day, then a time on it.
+export function SlotPicker({ slots, value, onChange }) {
+  const days = [...new Set(slots.map(s => s.start.slice(0, 10)))];
+  const [day, setDay] = useState(value ? value.slice(0, 10) : days[0]);
+  const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return (
+    <fieldset className="slots">
+      <legend>Choose a viewing time</legend>
+      <div className="slot-days" role="group" aria-label="Day">
+        {days.map(d => <button key={d} type="button" aria-pressed={d === day} onClick={() => { setDay(d); onChange(''); }}>{dayLabel(d)}</button>)}
+      </div>
+      <div className="slot-times" role="group" aria-label={`Times on ${dayLabel(day)}`}>
+        {slots.filter(x => x.start.startsWith(day)).map(x => <button key={x.start} type="button" aria-pressed={value === x.start} onClick={() => onChange(x.start)}>{x.start.slice(11)}</button>)}
+      </div>
+    </fieldset>
+  );
+}
+
 function AskDialog({ h, kind, onClose }) {
-  const [v, setV] = useState({ name: '', email: '', phone: '', message: '', preferred: '', consent: false });
+  const [v, setV] = useState({ name: '', email: '', phone: '', message: '', preferred: '', consent: false, start: '' });
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
+  // Viewings: if the landlord has opened times, the renter books one; otherwise they ask for a viewing.
+  const [slots, setSlots] = useState(null);
+  useEffect(() => {
+    if (kind !== 'viewing' || !h.openViewings) return setSlots([]);
+    if (window.__RW_SLOTS__) return setSlots(window.__RW_SLOTS__[h.id] || []);
+    fetch(`/api/public/homes/${h.id}/slots`, { headers: { 'X-RentWatch': '1' } }).then(r => r.json()).then(d => setSlots(d.slots || [])).catch(() => setSlots([]));
+  }, []);
+  const booking = kind === 'viewing' && slots?.length > 0;
   const ref = useRef(null), back = useRef(document.activeElement);
   useEffect(() => {
     setTimeout(() => ref.current?.querySelector('input')?.focus(), 20);
@@ -383,15 +410,18 @@ function AskDialog({ h, kind, onClose }) {
   const send = async e => {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
-      if (window.__RW_HOMES__) throw new Error('This is a preview of the website, so nothing is sent. On RentWatch your message goes straight to the landlord.');
-      const r = await fetch(`/api/public/homes/${h.id}/enquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ ...v, kind }) });
+      if (booking && !v.start) throw new Error('Choose a viewing time.');
+      if (window.__RW_HOMES__) throw new Error(booking ? 'This is a preview of the website, so nothing is booked. On RentWatch the time is yours and you get an email.' : 'This is a preview of the website, so nothing is sent. On RentWatch your message goes straight to the landlord.');
+      const r = booking
+        ? await fetch(`/api/public/homes/${h.id}/bookings`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ name: v.name, email: v.email, phone: v.phone, note: v.message, start: v.start, consent: v.consent }) })
+        : await fetch(`/api/public/homes/${h.id}/enquiries`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ ...v, kind }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Something went wrong. Try again.');
       setDone(true);
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };
-  const title = kind === 'viewing' ? 'Ask for a viewing' : 'Ask the landlord a question';
+  const title = booking ? 'Book a viewing' : kind === 'viewing' ? 'Ask for a viewing' : 'Ask the landlord a question';
   return (
     <div className="rs-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="rs-dlg" role="dialog" aria-modal="true" aria-labelledby="ask-title" ref={ref}>
@@ -402,7 +432,7 @@ function AskDialog({ h, kind, onClose }) {
         {done ? (
           <div className="rs-done" role="status">
             <Icon name="CircleCheck" size="lg" aria-hidden="true" />
-            <p><b>Sent to {h.landlord || 'the landlord'}.</b> They'll reply to {v.email}. Landlords can't ask you to pay more than the advertised rent, or charge a fee for a viewing.</p>
+            <p>{booking ? <><b>Viewing booked for {slotText(v.start, slots.find(x => x.start === v.start)?.mins || 30)}.</b> We've emailed {v.email}; {h.landlord || 'the landlord'} will send the address.</> : <><b>Sent to {h.landlord || 'the landlord'}.</b> They'll reply to {v.email}.</>} Landlords can't ask you to pay more than the advertised rent, or charge a fee for a viewing.</p>
             <Button variant="secondary" size="md" onClick={onClose}>Done</Button>
           </div>
         ) : (
@@ -412,13 +442,15 @@ function AskDialog({ h, kind, onClose }) {
               <Input label="Email" size="md" type="email" required value={v.email} onChange={set('email')} autoComplete="email" />
               <Input label="Phone (optional)" size="md" type="tel" value={v.phone} onChange={set('phone')} autoComplete="tel" />
             </div>
-            {kind === 'viewing' && <Input label="When could you view it?" size="md" required value={v.preferred} onChange={set('preferred')} placeholder="For example, weekday evenings or Saturday morning" />}
-            <Textarea leadingLabel="Message" required value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} />
+            {kind === 'viewing' && slots === null && <p className="rs-muted">Finding viewing times…</p>}
+            {booking && <SlotPicker slots={slots} value={v.start} onChange={x => setV(o => ({ ...o, start: x }))} />}
+            {kind === 'viewing' && slots && !booking && <Input label="When could you view it?" size="md" required value={v.preferred} onChange={set('preferred')} placeholder="For example, weekday evenings or Saturday morning" />}
+            <Textarea leadingLabel={booking ? 'Note to the landlord (optional)' : 'Message'} required={!booking} value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} />
             <Checkbox label={`Pass my details to ${h.landlord || 'the landlord'} so they can reply`} checked={v.consent} onChange={set('consent')} />
             {err && <p className="rs-err" role="alert">{err}</p>}
             <div className="rs-dlg-foot">
               <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>
-              <Button type="submit" variant="primary" size="md" disabled={busy}>{busy ? 'Sending…' : 'Send to the landlord'}</Button>
+              <Button type="submit" variant="primary" size="md" disabled={busy}>{busy ? 'Sending…' : booking ? 'Book this viewing' : 'Send to the landlord'}</Button>
             </div>
           </form>
         )}

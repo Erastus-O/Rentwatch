@@ -214,14 +214,17 @@ export async function seed({ db, repo, billing }) {
       return id;
     };
     const desc = s => s + ' Families, pets on request and people receiving benefits are welcome to apply.';
+    // Viewing times: blocks the landlord opened, split into slots that renters book.
+    const avail = (...bs) => ({ availability: bs.map(([d, from, to, slot]) => ({ id: uid(), date: addDays(t0, d), from, to, slot })) });
     const hp = L(orgId, 'live', { title: 'Two-bedroom terrace near Woodhouse Moor', type: 'house', area: 'Hyde Park, Leeds', district: 'LS6', bedrooms: 2, rent: 105000, deposit: 121100, holding: 24200,
+      ...avail([-3, '17:00', '18:00', 30], [2, '17:00', '19:00', 30], [5, '10:00', '12:00', 30]),
       available: addDays(t0, 21), epc: 'C', councilTax: 'B', features: ['Bus routes to the city centre'], amenities: { parking: 'permit', wifi: 'available', outdoor: 'yard', laundry: 'washer', heating: 'gas', extras: ['bikes'] },
       description: desc('A bright through-terrace with a south-facing yard, a modern kitchen and two double bedrooms. Five minutes\' walk from Woodhouse Moor and the shops on Hyde Park Corner.') }, 6);
     L(orgId, 'draft', { title: 'Studio flat in the city centre', type: 'studio', area: 'City Centre, Leeds', district: 'LS1', bedrooms: 0, rent: 72500, deposit: 83600, available: addDays(t0, 40), epc: '', furnished: 'furnished',
       amenities: { parking: 'none', wifi: 'included', outdoor: 'none', laundry: 'washerdryer', heating: 'electric', extras: ['lift'] }, description: 'A compact furnished studio close to the station.' }, 1);
     const canal = L(orgId, 'let', { title: 'One-bedroom flat by the canal', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 79500, deposit: 91700, available: addDays(t0, -30), epc: 'C', amenities: { parking: 'offstreet', wifi: 'available', outdoor: 'none', laundry: 'washer', heating: 'gas', extras: [] },
       description: desc('A first-floor flat overlooking the Leeds and Liverpool Canal, with allocated parking and a separate kitchen.') }, 45);
-    const balcony = L(otherOrg, 'live', { title: 'One-bedroom flat with a balcony', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 82500, deposit: 95100, available: addDays(t0, 14), epc: 'B', furnished: 'furnished',
+    const balcony = L(otherOrg, 'live', { ...avail([3, '10:00', '12:00', 30], [10, '17:00', '19:00', 30]), title: 'One-bedroom flat with a balcony', type: 'flat', area: 'Kirkstall, Leeds', district: 'LS5', bedrooms: 1, rent: 82500, deposit: 95100, available: addDays(t0, 14), epc: 'B', furnished: 'furnished',
       councilTax: 'A', features: [], amenities: { parking: 'onstreet', wifi: 'available', outdoor: 'balcony', laundry: 'washer', heating: 'electric', extras: ['lift', 'bikes', 'stepfree'] }, description: desc('A modern furnished flat in a small block with a lift, a west-facing balcony and secure bike storage.') }, 3);
     // Photos for two adverts, so the gallery can be tried in the demo.
     const addPhotos = (lid, list) => list.forEach((data, pos) => db.run('INSERT INTO listing_photos (id, listing_id, pos, data, created_at) VALUES (?,?,?,?,?)', uid(), lid, pos, data, ts));
@@ -235,15 +238,15 @@ export async function seed({ db, repo, billing }) {
     const fen = uid();
     db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', fen, 'Fenland & Ouse Lettings (fictional)', null, ts);
     const more = [
-      [{ title: 'Two-bedroom flat near the cathedral', type: 'flat', area: 'City Centre, Peterborough', district: 'PE1', bedrooms: 2, rent: 82500, deposit: 95100, available: addDays(t0, 10), epc: 'C', councilTax: 'B',
+      [{ ...avail([3, '10:00', '12:00', 30], [10, '17:00', '19:00', 30]), title: 'Two-bedroom flat near the cathedral', type: 'flat', area: 'City Centre, Peterborough', district: 'PE1', bedrooms: 2, rent: 82500, deposit: 95100, available: addDays(t0, 10), epc: 'C', councilTax: 'B',
         amenities: { parking: 'offstreet', wifi: 'available', outdoor: 'none', laundry: 'washer', heating: 'gas', extras: ['lift'] }, description: desc('A second-floor flat with a lift and an allocated parking space, a short walk from the station and Cathedral Square.') }, 2],
       [{ title: 'Three-bedroom semi with a garden', type: 'house', area: 'Werrington, Peterborough', district: 'PE4', bedrooms: 3, rent: 115000, deposit: 132600, available: addDays(t0, 28), epc: 'C', councilTax: 'C',
         amenities: { parking: 'driveway', wifi: 'available', outdoor: 'garden', laundry: 'washer', heating: 'gas', extras: [] }, description: desc('A semi-detached house with a driveway, an enclosed rear garden and a downstairs WC, close to Werrington schools.') }, 5],
-      [{ title: 'Room in a shared house, bills included', type: 'room', area: 'Millfield, Peterborough', district: 'PE1', bedrooms: 1, rent: 50000, deposit: 57600, available: addDays(t0, 4), epc: 'D', furnished: 'furnished', bills: true, councilTax: 'B',
+      [{ ...avail([3, '10:00', '12:00', 30], [10, '17:00', '19:00', 30]), title: 'Room in a shared house, bills included', type: 'room', area: 'Millfield, Peterborough', district: 'PE1', bedrooms: 1, rent: 50000, deposit: 57600, available: addDays(t0, 4), epc: 'D', furnished: 'furnished', bills: true, councilTax: 'B',
         amenities: { parking: 'onstreet', wifi: 'included', outdoor: 'shared', laundry: 'shared', heating: 'gas', extras: [] }, description: desc('A furnished double room in a three-person house. Bills and Wi-Fi are included.') }, 8],
       [{ title: 'Two-bedroom bungalow, step-free', type: 'bungalow', area: 'Orton, Peterborough', district: 'PE2', bedrooms: 2, rent: 95000, deposit: 109600, available: addDays(t0, 45), epc: 'C', councilTax: 'B',
         amenities: { parking: 'driveway', wifi: 'available', outdoor: 'garden', laundry: 'washer', heating: 'gas', extras: ['stepfree'] }, description: desc('A step-free bungalow with a level garden and a wet room.') }, 11],
-      [{ title: 'Three-bedroom terrace in Headingley', type: 'house', area: 'Headingley, Leeds', district: 'LS6', bedrooms: 3, rent: 135000, deposit: 155700, available: addDays(t0, 60), epc: 'D', councilTax: 'C',
+      [{ ...avail([3, '10:00', '12:00', 30], [10, '17:00', '19:00', 30]), title: 'Three-bedroom terrace in Headingley', type: 'house', area: 'Headingley, Leeds', district: 'LS6', bedrooms: 3, rent: 135000, deposit: 155700, available: addDays(t0, 60), epc: 'D', councilTax: 'C',
         amenities: { parking: 'permit', wifi: 'available', outdoor: 'yard', laundry: 'washer', heating: 'gas', extras: ['dishwasher'] }, description: desc('A through-terrace with three bedrooms, a cellar for storage and a rear yard, near the shops on Otley Road.') }, 4],
       [{ title: 'Two-bedroom flat in Chapel Allerton', type: 'flat', area: 'Chapel Allerton, Leeds', district: 'LS7', bedrooms: 2, rent: 99500, deposit: 114800, available: addDays(t0, 18), epc: 'B', furnished: 'part', councilTax: 'B',
         amenities: { parking: 'offstreet', wifi: 'available', outdoor: 'balcony', laundry: 'washerdryer', heating: 'electric', extras: ['bikes'] }, description: desc('A part-furnished flat with a balcony and a parking space, a few minutes from the cafés of Chapel Allerton.') }, 7],
@@ -256,6 +259,13 @@ export async function seed({ db, repo, billing }) {
     const enq = (listing, kind, name, email, message, preferred, status, reply, ago) => db.run(`INSERT INTO enquiries (id, listing_id, org_id, user_id, kind, name, email, phone, message, preferred, status, reply, replied_at, created_at)
       VALUES (?,?,?,NULL,?,?,?,'',?,?,?,?,?,?)`, uid(), listing, orgId, kind, name, email, message, preferred, status, reply, reply ? ts - (ago - 1) * 864e5 : null, ts - ago * 864e5);
     enq(hp, 'viewing', 'Priya Shah', 'priya.shah@example.com', 'Hello, I work at the hospital and would love to see the house. Is the yard private?', 'Weekday evenings after 6pm', 'new', null, 1);
+    // Viewings booked for the Hyde Park terrace: two last week (one came, one didn't) and two coming up.
+    const view = (d, time, mins, name, mail, phone, note, source, status) => db.run(`INSERT INTO viewing_bookings (id, listing_id, org_id, start_at, mins, name, email, phone, note, user_id, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`,
+      uid(), hp, orgId, `${addDays(t0, d)}T${time}`, mins, name, mail, phone, note, source, status, ts - 5 * 864e5, ts - 2 * 864e5);
+    view(-3, '17:00', 30, 'Sophie Turner', 'sophie.t@example.com', '07700 900321', 'Working nearby, can come straight from work.', 'website', 'attended');
+    view(-3, '17:30', 30, 'Daniel Ojo', 'd.ojo@example.com', '', '', 'website', 'no_show');
+    view(2, '17:30', 30, 'Priya Shah', 'priya.shah@example.com', '07700 900654', 'Is there space for a bike inside?', 'website', 'booked');
+    view(5, '10:00', 30, 'Marcus Lee', 'marcus.lee@example.com', '07700 900987', 'Looking for a February move.', 'app', 'booked');
     // On Premium, RentWatch covers the processing fee on the demo landlord's rent payments.
     db.run('UPDATE payments SET fee_covered = 1 WHERE org_id = ?', orgId);
     enq(hp, 'enquiry', 'Tom Bennett', 'tom.b@example.com', 'Is there space for a bike inside, and is the second bedroom a double?', '', 'replied', 'Hi Tom, yes to both: the hallway takes a bike and both bedrooms are doubles.', 3);

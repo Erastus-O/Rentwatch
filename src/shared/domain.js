@@ -97,6 +97,30 @@ export function london(ms) {
 }
 export const T0 = () => london(now()).date;
 export const hourNow = () => london(now()).hour;
+const LDN_MIN = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// Now in London as "YYYY-MM-DDTHH:MM", to compare with viewing slots.
+export function londonStamp(ms = now()) {
+  const p = Object.fromEntries(LDN_MIN.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/* ---------------- viewings ----------------
+   A landlord opens viewing times for a listing (a date, from and to, and how long each viewing is); RentWatch
+   splits them into slots. Renters book a free slot from the website or the tenant app. Times are London time. */
+export const VIEW_SLOT_MINS = [15, 20, 30, 45, 60];
+export const VIEW_STATUS = { booked: ['Booked', 't-info'], attended: ['Attended', 't-ok'], no_show: ['Did not come', 't-warn'], cancelled: ['Cancelled', 't-mute'] };
+const toMin = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+const toHM = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+// The slots in one block of availability, as "YYYY-MM-DDTHH:MM" starts.
+export const blockSlots = b => { const out = []; for (let m = toMin(b.from); m + b.slot <= toMin(b.to); m += b.slot) out.push(`${b.date}T${toHM(m)}`); return out; };
+// Future slots for a listing, each with whether it's taken.
+export function viewingSlots(availability = [], taken = [], at = londonStamp()) {
+  const busy = new Set(taken);
+  return availability.flatMap(b => blockSlots(b).map(start => ({ start, mins: b.slot, block: b.id, taken: busy.has(start) })))
+    .filter(s => s.start > at).sort((a, b) => (a.start < b.start ? -1 : 1));
+}
+export const slotEnd = (start, mins) => toHM(toMin(start.slice(11)) + mins);
+export const slotText = (start, mins) => `${fD(start.slice(0, 10))}, ${start.slice(11)} to ${slotEnd(start, mins)}`;
 
 /* ---------------- dates ---------------- */
 export const pad = n => String(n).padStart(2, '0');

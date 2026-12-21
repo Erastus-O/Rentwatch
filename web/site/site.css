@@ -404,3 +404,12 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
   .pn-menu { position: static; width: auto; box-shadow: none; border: 0; padding: 0 0 0 8px; }
   .pn-link.on { box-shadow: none; }
 }
+
+/* viewing slots */
+.slots { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.slots legend { font-size: 14px; font-weight: 500; margin-bottom: 6px; padding: 0; }
+.slot-days, .slot-times { display: flex; flex-wrap: wrap; gap: 6px; }
+.slots button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--nok-color-border-default); background: #fff; cursor: pointer; }
+.slots button:hover { border-color: var(--rw-pink); }
+.slots button[aria-pressed=true] { background: var(--rw-pink); border-color: var(--rw-pink); color: #fff; }
+.slot-times button { border-radius: 8px; min-width: 64px; }

@@ -180,6 +180,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
+  // Viewings: free slots for a live advert, and booking one (from the website, or the tenant app when signed in).
+  route('GET', '/api/public/homes/:id/slots', ({ params }) => ({ slots: market.freeSlots(params.id) }), { auth: false });
+  route('POST', '/api/public/homes/:id/bookings', ({ user, params, body }) => ({ ok: true, booking: market.bookViewing(params.id, body, user) }), { auth: false, bodyLimit: 8 * 1024 });
   route('POST', '/api/public/homes/:id/enquiries', ({ params, body }) => market.enquireGuest(params.id, body), { auth: false, bodyLimit: 8 * 1024 });
   // Email alerts for new homes: create (sends a confirmation email), confirm, and stop.
   route('POST', '/api/public/alerts', ({ body }) => alerts.create(body), { auth: false, bodyLimit: 4 * 1024 });
@@ -522,6 +525,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   });
   route('POST', '/api/listings/:id/enquiries', ({ user, params, body }) => ({ ok: true, ...market.enquire(user, params.id, body) }));
   route('PUT', '/api/enquiries/:id', ({ user, params, body }) => market.reply(user, params.id, body));
+  route('POST', '/api/listings/:id/availability', ({ user, params, body }) => ({ ok: true, ...market.addAvailability(user, params.id, body) }));
+  route('POST', '/api/listings/:id/availability/:bid/remove', ({ user, params }) => market.removeAvailability(user, params.id, params.bid));
+  route('PUT', '/api/viewings/:id', ({ user, params, body }) => market.updateBooking(user, params.id, body));
 
   // Billing
   route('POST', '/api/billing/checkout', async ({ user, body }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email, body?.plan || 'basic')) }; });

@@ -9,6 +9,7 @@ import { createApp } from '../src/server/app.js';
 const demoApp = createApp({ dispatchDelayMs: 60e3 });
 await demoApp.seed();
 const homes = demoApp.deps.market.publicHomes();
+const slots = Object.fromEntries(homes.filter(h => h.openViewings).map(h => [h.id, demoApp.deps.market.freeSlots(h.id)]));
 demoApp.close();
 
 const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
@@ -34,6 +35,7 @@ const html = `<!DOCTYPE html>
 <body id="top">
 <div id="root"></div>
 <script>window.__RW_HOMES__ = ${JSON.stringify(homes).replace(/</g, '\\u003c')};</script>
+<script>window.__RW_SLOTS__ = ${JSON.stringify(slots).replace(/</g, '\\u003c')};</script>
 <script>${js}</script>
 </body>
 </html>

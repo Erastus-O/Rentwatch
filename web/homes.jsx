@@ -1,5 +1,5 @@
 // Tenant: browse homes to rent from landlords on RentWatch, ask a question or request a viewing.
-import { gbp, fD, fT, PROPERTY_TYPES } from '../src/shared/domain.js';
+import { gbp, fD, fT, slotText, PROPERTY_TYPES } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues } from './ui.jsx';
@@ -24,6 +24,24 @@ function enquire(ctx, l, kind) {
       { name: 'phone', label: 'Phone number (optional)', type: 'tel' },
     ],
     submit: v => ctx.run(() => api('POST', `/api/listings/${l.id}/enquiries`, { ...v, kind }), kind === 'viewing' ? 'Viewing request sent' : 'Question sent'),
+  });
+}
+
+// Book one of the viewing times the landlord opened. Booked with the details on the tenant's account.
+async function bookViewing(ctx, l) {
+  let slots = [];
+  try { slots = (await api('GET', `/api/public/homes/${l.id}/slots`)).slots || []; } catch (e) { ctx.toast(e.message); return; }
+  if (!slots.length) return enquire(ctx, l, 'viewing');
+  const day = s => new Date(s.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  ctx.openDialog({
+    title: 'Book a viewing', ok: 'Book this viewing',
+    intro: <><p><b>{l.title}</b><br />{where(l)} · {gbp(l.rent)} a month</p><Note>{l.landlord} sees your name and email from your RentWatch account, and you're emailed to confirm. They'll send you the address.</Note></>,
+    fields: [
+      { name: 'start', label: 'Viewing time', type: 'select', required: true, value: slots[0].start, options: slots.map(s => [s.start, `${day(s.start)}, ${s.start.slice(11)} (${s.mins} min)`]) },
+      { name: 'note', label: 'Note to the landlord (optional)', type: 'textarea', height: 80 },
+      { name: 'phone', label: 'Phone number (optional)', type: 'tel' },
+    ],
+    submit: v => ctx.run(async () => { await api('POST', `/api/public/homes/${l.id}/bookings`, v); }, `Viewing booked for ${slotText(v.start, (slots.find(s => s.start === v.start) || {}).mins || 30)}. Check your email.`),
   });
 }
 
@@ -106,8 +124,8 @@ function Detail({ l, enq }) {
               </>
             ) : (
               <>
-                <p>Ask a question or arrange a viewing. You can't be asked to pay more than the advertised rent.</p>
-                <Row><Btn kind="primary" size="md" onClick={() => enquire(ctx, l, 'viewing')}>Request a viewing</Btn><Btn kind="secondary" size="md" onClick={() => enquire(ctx, l, 'enquiry')}>Ask a question</Btn></Row>
+                <p>{l.openViewings ? `${l.openViewings} viewing time${l.openViewings === 1 ? '' : 's'} open: book one, or ask a question.` : 'Ask a question or arrange a viewing.'} You can't be asked to pay more than the advertised rent.</p>
+                <Row>{l.openViewings ? <Btn kind="primary" size="md" onClick={() => bookViewing(ctx, l)}>Book a viewing</Btn> : <Btn kind="primary" size="md" onClick={() => enquire(ctx, l, 'viewing')}>Request a viewing</Btn>}<Btn kind="secondary" size="md" onClick={() => enquire(ctx, l, 'enquiry')}>Ask a question</Btn></Row>
                 {enq?.status === 'closed' && <Note>Your earlier enquiry was closed{enq.reply ? `: “${enq.reply}”` : '.'}</Note>}
               </>
             )}

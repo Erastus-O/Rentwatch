@@ -1,12 +1,16 @@
 // Landlord Marketplace: advertise homes to rent and answer enquiries from tenants.
 import { useMemo, useState } from 'react';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
 import { Chip } from '@nokgridcore/ui/chip';
-import { isPremium, gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../src/shared/domain.js';
+import { isPremium, londonStamp, slotText, blockSlots, VIEW_SLOT_MINS, VIEW_STATUS, T0, gbp, fD, fT, pence, listingProblems, depositCap, holdingCap, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, LISTING_STATUS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues, PremiumGate } from './ui.jsx';
 import { ListingCard, ListingPhoto, ListingFacts, Features, StatusTag, PhotoManager, where } from './listing.jsx';
 
+// Viewings still to come for a listing.
+const upcoming = l => (l.bookings || []).filter(b => b.status === 'booked' && b.start > londonStamp());
 const FILTERS = [['all', 'All'], ['live', 'Live'], ['draft', 'Drafts'], ['let', 'Let agreed'], ['withdrawn', 'Withdrawn']];
 const KIND = { enquiry: ['Question', 't-info'], viewing: ['Viewing', 't-warn'] };
 const ESTATUS = { new: ['New', 't-red'], replied: ['Replied', 't-ok'], closed: ['Closed', 't-mute'] };
@@ -17,10 +21,10 @@ function replyDialog(openDialog, run, e, l) {
     intro: <>
       <p className="quote">“{e.message}”</p>
       {e.preferred && <Note>Preferred viewing times: {e.preferred}</Note>}
-      <Note>Your reply appears in {e.name.split(' ')[0]}'s RentWatch account. You cannot ask for more than the advertised rent of {gbp(l.rent)}: rental bidding is banned.</Note>
+      <Note>Your reply is emailed to {e.email || e.name}, and shows in their RentWatch account if they have one. You cannot ask for more than the advertised rent of {gbp(l.rent)}: rental bidding is banned.</Note>
     </>,
     fields: [{ name: 'reply', label: 'Your reply', type: 'textarea', required: true, value: e.reply || '', height: 120 }],
-    submit: v => run(() => api('PUT', `/api/enquiries/${e.id}`, { reply: v.reply }), 'Reply sent'),
+    submit: v => run(() => api('PUT', `/api/enquiries/${e.id}`, { reply: v.reply }), `Reply emailed to ${e.email || e.name}`),
   });
 }
 
@@ -60,7 +64,7 @@ export function Marketplace() {
   return (
     <>
       <div className="top">
-        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where tenants can ask a question or request a viewing.</Note></div>
+        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where renters can ask a question or book a viewing in the times you open.</Note></div>
         <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
       {!premium && <PremiumGate what="Listing homes" go={go} />}
@@ -68,7 +72,7 @@ export function Marketplace() {
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
         [L.filter(l => l.status === 'draft').length, 'Drafts'],
         [all.filter(x => x.e.status === 'new').length, 'New enquiries', all.some(x => x.e.status === 'new')],
-        [all.filter(x => x.e.kind === 'viewing' && x.e.status !== 'closed').length, 'Viewing requests'],
+        [L.reduce((n, l) => n + upcoming(l).length, 0), 'Viewings booked'],
       ]} />
       <div className="chips" role="group" aria-label="Filter listings">
         {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${k === 'all' ? L.length : L.filter(x => x.status === k).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ mf: k })} />)}
@@ -76,9 +80,10 @@ export function Marketplace() {
       {shown.length ? (
         <div className="lgrid">
           {shown.map(l => {
-            const fresh = l.enquiries.filter(e => e.status === 'new').length;
-            return <ListingCard key={l.id} l={l} cta="Manage" onOpen={() => setUI({ lid: l.id })} status={<StatusTag s={l.status} map={LISTING_STATUS} />}
-              footer={<p className="lcard-enq">{l.enquiries.length ? `${l.enquiries.length} enquir${l.enquiries.length > 1 ? 'ies' : 'y'}` : 'No enquiries yet'}{fresh ? <Tag c="t-red">{fresh} new</Tag> : null}</p>} />;
+            const fresh = l.enquiries.filter(e => e.status === 'new').length, booked = upcoming(l).length;
+            return <ListingCard key={l.id} l={l} cta="Manage" onOpen={() => setUI({ lid: l.id, ltab: 'listing' })} status={<StatusTag s={l.status} map={LISTING_STATUS} />}
+              actions={<Btn kind="tertiary" size="sm" onClick={() => setUI({ lid: l.id, ltab: 'bookings' })} aria-label={`View bookings: ${l.title}`}>View bookings{booked ? ` (${booked})` : ''}</Btn>}
+              footer={<p className="lcard-enq">{l.enquiries.length ? `${l.enquiries.length} enquir${l.enquiries.length > 1 ? 'ies' : 'y'}` : 'No enquiries yet'}{fresh ? <Tag c="t-red">{fresh} new</Tag> : null}<span className="lcard-sep">·</span>{booked ? `${booked} viewing${booked === 1 ? '' : 's'} booked` : 'No viewings booked'}</p>} />;
           })}
         </div>
       ) : (
@@ -128,7 +133,8 @@ function asListing(v, base) {
 }
 
 function Editor({ l }) {
-  const { S, setUI, run, act, toast, blocked } = useApp();
+  const { S, ui, setUI, run, act, toast, blocked } = useApp();
+  const tab = MANAGE_TABS.some(x => x[0] === ui.ltab) ? ui.ltab : 'listing', ti = MANAGE_TABS.findIndex(x => x[0] === tab);
   const homes = S.tenancies.filter(t => t.status !== 'archived' && t.address);
   const fields = useMemo(() => fieldsFor(l, homes), [l.id, l.updated]);
   const [v, set, setAll] = useValues(fields);
@@ -174,6 +180,18 @@ function Editor({ l }) {
           {(l.status === 'let' || l.status === 'withdrawn') && <Btn kind="secondary" size="md" onClick={() => status('draft')}>Reopen as draft</Btn>}
         </Row>
       </div>
+      <div className="tabs">
+        <TabGroup activeIndex={ti} onActiveIndexChange={n => setUI({ ltab: MANAGE_TABS[n][0] })} role="tablist" aria-label="Manage this listing">
+          {MANAGE_TABS.map(([k, label], n) => <Tab key={k} role="tab" aria-selected={n === ti}
+            label={k === 'bookings' ? `${label} (${upcoming(l).length})` : k === 'enquiries' ? `${label} (${l.enquiries.length})` : label} />)}
+        </TabGroup>
+      </div>
+      <div role="tabpanel" aria-label={MANAGE_TABS[ti][1]}>
+      {tab === 'bookings' ? <Bookings l={l} /> : tab === 'enquiries' ? (
+        <Panel title="Enquiries" intro="Questions and viewing requests from renters. Your replies are emailed to them.">
+          <Enquiries compact list={l.enquiries.map(e => ({ e, l }))} />
+        </Panel>
+      ) : <>
       {blocked && l.status === 'draft' && <Gate tone="block" title="Your subscription is inactive">New adverts are paused until billing is sorted.</Gate>}
 
       <div className="ledit">
@@ -203,8 +221,77 @@ function Editor({ l }) {
         </div>
       </div>
 
-      <Panel title={`Enquiries (${l.enquiries.length})`}>
-        <Enquiries compact list={l.enquiries.map(e => ({ e, l }))} />
+      </>}
+      </div>
+    </>
+  );
+}
+
+/* ---------- viewings: availability and bookings for one listing ---------- */
+const MANAGE_TABS = [['listing', 'Listing'], ['bookings', 'Bookings'], ['enquiries', 'Enquiries']];
+const SOURCE = { website: 'RentWatch website', app: 'Tenant app' };
+const BOOK_FILTERS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['cancelled', 'Cancelled'], ['all', 'All']];
+function Bookings({ l }) {
+  const { ui, setUI, act, openDialog, run } = useApp();
+  const now = londonStamp(), av = l.availability || [], bookings = l.bookings || [];
+  const live = l.status === 'live', editable = l.status === 'draft' || l.status === 'live';
+  const taken = new Set(bookings.filter(b => b.status === 'booked').map(b => b.start));
+  const blocks = av.filter(b => b.date >= T0()).map(b => { const sl = blockSlots(b).filter(x => x > now); return { ...b, total: sl.length, booked: sl.filter(x => taken.has(x)).length }; }).filter(b => b.total > 0);
+  const free = blocks.reduce((n, b) => n + b.total - b.booked, 0);
+  const f = BOOK_FILTERS.some(x => x[0] === ui.bf) ? ui.bf : 'upcoming';
+  const shown = bookings.filter(b => f === 'all' || (f === 'cancelled' ? b.status === 'cancelled' : f === 'upcoming' ? b.status === 'booked' && b.start > now : b.status !== 'cancelled' && b.start <= now))
+    .sort((a, b) => (f === 'upcoming' ? (a.start < b.start ? -1 : 1) : (a.start < b.start ? 1 : -1)));
+  const addTimes = () => openDialog({
+    title: 'Open viewing times', ok: 'Open times',
+    intro: <Note>Renters book one slot each from the RentWatch website or the tenant app. You're emailed for every booking.</Note>,
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
+      { name: 'from', label: 'From', type: 'time', required: true, value: '17:00' },
+      { name: 'to', label: 'To', type: 'time', required: true, value: '19:00' },
+      { name: 'slot', label: 'Each viewing lasts', type: 'select', value: '30', options: VIEW_SLOT_MINS.map(m => [String(m), `${m} minutes`]) },
+      { name: 'weeks', label: 'Repeat', type: 'select', value: '1', options: [['1', 'Just this date'], ...[2, 3, 4, 6, 8].map(n => [String(n), `The same time for ${n} weeks`])] },
+    ],
+    submit: v => run(async () => { const r = await api('POST', `/api/listings/${l.id}/availability`, v); return r; }, 'Viewing times opened'),
+  });
+  const cancel = b => openDialog({
+    title: `Cancel ${b.name}'s viewing?`, ok: 'Cancel viewing',
+    intro: <p>{slotText(b.start, b.mins)}. {b.name} is emailed at {b.email} and can book another time.</p>,
+    fields: [{ name: 'reason', label: 'Message to them (optional)' }],
+    submit: v => run(() => api('PUT', `/api/viewings/${b.id}`, { status: 'cancelled', reason: v.reason }), 'Viewing cancelled. They have been emailed.'),
+  });
+  const mark = (b, status) => act(() => api('PUT', `/api/viewings/${b.id}`, { status }), status === 'attended' ? 'Marked as attended' : 'Marked as not attended');
+  return (
+    <>
+      <Figs items={[[bookings.filter(b => b.status === 'booked' && b.start > now).length, 'Viewings booked'], [free, 'Free slots'], [bookings.filter(b => b.status === 'attended').length, 'Viewings done']]} />
+      <Panel title="Your availability" intro="The times you can show the home. Each block is split into viewing slots that renters can book.">
+        {!live && <Note>{l.status === 'draft' ? 'Renters can book once the advert is live. You can open times now.' : 'This advert is not live, so no new viewings can be booked.'}</Note>}
+        <DataTable label="Viewing times" empty="No viewing times open. Add some so renters can book."
+          cols={[{ label: 'Date', grow: 1 }, { label: 'Times', grow: 1 }, { label: 'Each viewing', grow: 0.9 }, { label: 'Slots', grow: 1.2 }, { label: '', grow: 0.8 }]}
+          rows={blocks.map(b => ({ key: b.id, cells: [fD(b.date), `${b.from} to ${b.to}`, `${b.slot} minutes`,
+            <span className="cell2">{b.total - b.booked} free<small>{b.booked} booked</small></span>,
+            editable ? <Btn kind="tertiary" size="xs" onClick={() => act(() => api('POST', `/api/listings/${l.id}/availability/${b.id}/remove`), 'Viewing times removed')} aria-label={`Remove viewing times on ${fD(b.date)}`}>Remove</Btn> : ''] }))} />
+        {editable && <Row><Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" onClick={addTimes}>Add viewing times</Btn></Row>}
+      </Panel>
+      <Panel title="Bookings">
+        <div className="chips" role="group" aria-label="Show bookings">
+          {BOOK_FILTERS.map(([k, label]) => <Chip key={k} label={label} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ bf: k })} />)}
+        </div>
+        <DataTable label="Bookings" empty={bookings.length ? 'No bookings match.' : 'No viewings booked yet.'}
+          cols={[{ label: 'Viewing', grow: 1.3 }, { label: 'Renter', grow: 1.5 }, { label: 'Note', grow: 1.8 }, { label: 'Booked', grow: 1.1 }, { label: 'Status', grow: 0.9 }, { label: '', grow: 1.6 }]}
+          rows={shown.map(b => {
+            const done = b.start <= now;
+            return { key: b.id, cells: [
+              <span className="cell2">{fD(b.start.slice(0, 10))}<small>{b.start.slice(11)}, {b.mins} min</small></span>,
+              <span className="cell2">{b.name}<small>{b.email}{b.phone ? ' · ' + b.phone : ''}</small></span>,
+              b.note || <span className="note-i">—</span>,
+              <span className="cell2">{fT(b.t)}<small>{SOURCE[b.source] || b.source}</small></span>,
+              <span className="an-stack"><Tag c={VIEW_STATUS[b.status][1]}>{VIEW_STATUS[b.status][0]}</Tag>{b.cancelReason && <span className="note-i">{b.cancelReason}</span>}</span>,
+              b.status !== 'booked' ? '' : done
+                ? <Row className="tight"><Btn kind="secondary" size="xs" onClick={() => mark(b, 'attended')}>Attended</Btn><Btn kind="tertiary" size="xs" onClick={() => mark(b, 'no_show')}>Didn't come</Btn></Row>
+                : <Btn kind="tertiary" size="xs" onClick={() => cancel(b)}>Cancel</Btn>,
+            ] };
+          })} />
+        <Note>Renters are emailed when they book and if you cancel. Send them the full address before the viewing.</Note>
       </Panel>
     </>
   );

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
 import { gbp, fD, typeLabel, furnLabel, depositCap, holdingCap, AMENITIES, AMENITY_EXTRAS, amenitiesOf, amenityText, amenityList } from '../src/shared/domain.js';
 import { api } from './core.js';
-import { Tag, Btn, Note } from './ui.jsx';
+import { Tag, Btn, Note, Row } from './ui.jsx';
 
 export const MAX_PHOTOS = 12;
 
@@ -124,7 +124,7 @@ function PhotoTile({ l, pid, k, n, editable, move, remove }) {
 export const bedsText = l => l.bedrooms === 0 ? 'Studio' : l.bedrooms ? `${l.bedrooms} bed${l.bedrooms > 1 ? 's' : ''}` : '';
 export const where = l => [l.area, l.district].filter(Boolean).join(' · ');
 
-export function ListingCard({ l, onOpen, status, footer, cta = 'View' }) {
+export function ListingCard({ l, onOpen, status, footer, cta = 'View', actions }) {
   return (
     <article className="lcard">
       <ListingPhoto l={l} />
@@ -139,7 +139,9 @@ export function ListingCard({ l, onOpen, status, footer, cta = 'View' }) {
         <Amenities l={l} max={6} />
         {l.available && <p className="lcard-avail">Available from {fD(l.available)}</p>}
         {footer}
-        {onOpen && <Btn kind="secondary" size="sm" className="lcard-cta" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}</Btn>}
+        {onOpen && (actions
+          ? <Row className="lcard-cta tight"><Btn kind="secondary" size="sm" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}</Btn>{actions}</Row>
+          : <Btn kind="secondary" size="sm" className="lcard-cta" onClick={() => onOpen(l)} aria-label={`${cta}: ${l.title}`}>{cta}</Btn>)}
       </div>
     </article>
   );

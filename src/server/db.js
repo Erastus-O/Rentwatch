@@ -201,6 +201,18 @@ CREATE TABLE IF NOT EXISTS enquiries (
   reply TEXT, replied_at INTEGER, created_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS enquiries_once ON enquiries(listing_id, user_id) WHERE user_id IS NOT NULL AND status != 'closed';
+-- Viewings booked by renters in the slots a landlord opened for a listing.
+CREATE TABLE IF NOT EXISTS viewing_bookings (
+  id TEXT PRIMARY KEY,
+  listing_id TEXT NOT NULL REFERENCES listings(id),
+  org_id TEXT NOT NULL,
+  start_at TEXT NOT NULL, mins INTEGER NOT NULL,
+  name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT, note TEXT, user_id TEXT, source TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('booked','attended','no_show','cancelled')),
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, cancel_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS viewing_slot_once ON viewing_bookings(listing_id, start_at) WHERE status = 'booked';
+CREATE INDEX IF NOT EXISTS viewing_listing ON viewing_bookings(listing_id, start_at);
 -- Email alerts for new homes, from the website's search. Confirmed by email before anything is sent.
 CREATE TABLE IF NOT EXISTS search_alerts (
   id TEXT PRIMARY KEY,
@@ -317,6 +329,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM search_alerts; DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM viewing_bookings; DELETE FROM search_alerts; DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }
