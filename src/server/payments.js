@@ -2,10 +2,10 @@
 // with a signed event; only then is a receipt added to the rent account. RentWatch never holds the
 // money itself: the provider holds it for the landlord (their wallet, see wallet.js) until they withdraw it.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, curPlan, planTable, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
+import { now, T0, hourNow, pence, gbp, fD, bal, nextDue, dayDiff, payLabel, curPlan, planTable, ucAccess, maxPayment, MIN_PAYMENT, SAFE_HOURS, DISPUTE_FEE } from '../shared/domain.js';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
-import { noticeTenant } from './commands.js';
+import { noticeTenant, DWP_KINDS } from './commands.js';
 import { towards } from './receipts.js';
 
 const STALE_MS = 30 * 60e3; // an unfinished checkout older than this is treated as abandoned
@@ -94,6 +94,15 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
   function webhook(raw, header) {
     if (!verify(raw, header)) throw new HttpError(400, 'Invalid signature.');
     let ev; try { ev = JSON.parse(raw); } catch { throw bad('Invalid payload.'); }
+    if (ev.type === 'dwp') {
+      if (!ev.id || !ev.tenancy || !DWP_KINDS[ev.kind] || !(Number.isInteger(ev.amount) && ev.amount > 0) || !ev.ref) throw bad('Invalid event.');
+      return db.tx(() => {
+        if (db.get('SELECT id FROM payment_events WHERE id = ?', ev.id)) return { duplicate: true };
+        const r = receiveDwp(ev);
+        db.run('INSERT INTO payment_events (id, payment_id, received_at, outcome) VALUES (?,?,?,?)', ev.id, 'dwp:' + ev.tenancy, now(), r.status);
+        return r;
+      });
+    }
     const isDispute = ev.type === 'dispute';
     if (!ev.id || !ev.payment || (isDispute ? !['opened', 'won', 'lost'].includes(ev.status) : !['succeeded', 'failed'].includes(ev.outcome))) throw bad('Invalid event.');
     return db.tx(() => {
@@ -161,6 +170,37 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     return webhook(raw, sign(raw));
   }
 
+  // Universal Credit from the DWP: it arrives in the bank account connected to RentWatch, so the provider reports it
+  // with the DWP's reference. It's added to the rent account and the tenant gets a receipt, like any payment.
+  function receiveDwp(ev) {
+    let out = { status: 'ignored' };
+    repo.mutate(ev.tenancy, t => {
+      if (t.status !== 'active') return;
+      const toward = towards(t, ev.amount), d = T0();
+      const e = repo.addEntry(t, { type: 'receipt', p: -ev.amount, d, ref: ev.ref, src: DWP_KINDS[ev.kind], sourceEvent: 'dwp:' + ev.id }, 'DWP');
+      if (!e) return;
+      t.rev++;
+      const say = (text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
+      say(`Universal Credit: ${DWP_KINDS[ev.kind].replace('DWP ', '')} of ${gbp(ev.amount)} received from the DWP (reference ${ev.ref}).`);
+      receipts?.issue(t, { amount: ev.amount, method: `Universal Credit (${DWP_KINDS[ev.kind]})`, paidOn: d, entryId: e.id, toward },
+        { outbox, notice: n => noticeTenant(t, { outbox, audit: say }, n.kind, n, n.key, { force: true }) });
+      repo.sync(t);
+      notifyOwner(db, outbox, t.orgId, 'paymentReceived', { tid: t.id, subject: 'Universal Credit received', body: `${gbp(ev.amount)} from the DWP was paid into your account for ${t.address}.`, dedupe: 'dwp:' + ev.id });
+      out = { status: 'received', entry: e.id };
+    });
+    return out;
+  }
+  // Demo only: the landlord simulates the DWP paying Universal Credit into their account, through the same signed event.
+  function demoDwp(user, tid, kind) {
+    if (!demo) throw notFound();
+    const t = repo.load(tid);
+    if (!t || user.role !== 'owner' || t.orgId !== user.org_id) throw notFound();
+    if (ucAccess(t) !== 'shared') throw conflict("You do not have access to the tenant's Universal Credit.");
+    const amount = kind === 'deduction' ? Math.min(9000, Math.max(1000, Math.round(bal(t) * 0.05))) : (t.uc.expected || t.rent);
+    const raw = JSON.stringify({ id: 'evt_' + uid(), type: 'dwp', tenancy: tid, kind: kind === 'deduction' ? 'deduction' : 'managed', amount, ref: 'DWP-' + uid().slice(0, 8).toUpperCase() });
+    return webhook(raw, sign(raw));
+  }
+
   // Demo only: stands in for the provider's checkout page and its confirmation.
   function demoComplete(user, id, outcome) {
     if (!demo) throw notFound();
@@ -191,5 +231,5 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
     return n;
   }
 
-  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, sendReminders };
+  return { forTenancy, create, cancel, settle, webhook, sign, demoComplete, demoDispute, demoDwp, sendReminders };
 }

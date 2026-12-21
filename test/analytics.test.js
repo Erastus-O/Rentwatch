@@ -6,7 +6,7 @@ import { portfolioAnalytics, unpaidCharges, riskOf, possessionPosition } from '.
 const EVID_OK = Object.fromEntries(['terms', 'deposit', 'gas', 'eicr', 'epc', 'alarms'].map(k => [k, { applies: true, ref: 'x', verifier: 'v', review: '2027-12-01' }]).concat([['licence', { applies: false, basis: 'none' }]]));
 let n = 0;
 const T = (over = {}) => ({ id: 't' + (++n), address: 'Home ' + n, tenant: { name: 'Tenant ' + n }, status: 'active', rent: 95000, dueDay: 1, firstDue: '2026-10-01', shortMonth: 'last',
-  entries: [], holds: [], plans: [], rec: { state: 'none', msgs: [] }, evidence: EVID_OK, lastRecon: Date.parse('2026-12-18T09:00:00Z'), uc: { relevant: false },
+  entries: [], holds: [], plans: [], rec: { state: 'none', msgs: [] }, evidence: EVID_OK, lastRecon: Date.parse('2026-12-18T09:00:00Z'), uc: {},
   legal: { drafts: [], reviewer: { name: 'R' }, excl: null, benefitUnknown: false }, ...over });
 const ch = (d, p = 95000) => ({ id: 'c' + d, type: 'charge', p, d });
 const rc = (d, p) => ({ id: 'r' + d + p, type: 'receipt', p: -p, d });

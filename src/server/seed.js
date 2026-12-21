@@ -105,11 +105,11 @@ export async function seed({ db, repo, billing }) {
     audit(T1, 'Supportive message sent by email.', 'shared');
     audit(T1, 'Landlord proposed version 1: £200 a month extra towards arrears.', 'shared');
 
-    // 2. Partial payment, tenant says the rest was sent: the landlord is asked to review it. Universal Credit relevant.
+    // 2. Partial payment, tenant says the rest was sent: the landlord is asked to review it. Gets Universal Credit and gave the landlord access.
     const s2 = addMonths(addDays(t0, -4), -8);
     const T2 = make({ address: 'Flat 4, 88 Kirkstall Road, Leeds', postcode: 'LS3 1HS', tenant: { name: 'Morgan Reid', email: 'morgan.reid@example.com', phone: '07700 900456', channel: 'text', format: 'large print', safe: 'No calls before 10am' },
       start: s2, firstDue: s2, dueDay: Number(s2.slice(8)), shortMonth: 'last', rent: 115000, ref: 'KR88-REID', deposit: 132600, lastRecon: ts - 30 * 36e5,
-      evidence: full(i => addDays(t0, 60 + i * 90)), uc: { relevant: true, type: 'managed', decision: 'pending', submitted: addDays(t0, -20), ref: 'UC-LR-48213', further: 'A copy of the tenancy agreement and a rent statement', expected: 0,
+      evidence: full(i => addDays(t0, 60 + i * 90)), uc: { has: true, shared: true, sharedAt: ts - 25 * 864e5, type: 'managed', decision: 'pending', submitted: addDays(t0, -20), ref: 'UC-LR-48213', further: 'A copy of the tenancy agreement and a rent statement', expected: 0,
         requests: [{ id: uid(), type: 'managed', submitted: addDays(t0, -20), ref: 'UC-LR-48213', decision: 'further', decided: addDays(t0, -12), further: 'A copy of the tenancy agreement and a rent statement', expected: 0, t: ts - 20 * 864e5, by: 'Sam Patel',
           history: [{ decision: 'further', decided: addDays(t0, -12), at: ts - 12 * 864e5, by: 'Sam Patel' }] }] },
       inventories: [checkin(s2, 'INV-KR88-0412', 'agreed')] });

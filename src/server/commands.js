@@ -7,7 +7,7 @@ import {
   sendBlocks, supportiveMessage, evStatus, g8, legalBlocks, curDraft, approvedNow, expiry, enfReady, legalStage,
   canFile, enfSteps, enfLive, enfChecksOK, planProgress, INV_TYPES, INV_PRICES, INV_PAY, invLabel, currentInventory, homeAddress, multiUnit,
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
-  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, TRIGGER_MESSAGES, triggerMessage,
+  NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, triggerMessage,
 } from '../shared/domain.js';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
@@ -32,7 +32,7 @@ export function newTenancyDoc({ orgId, actorName, propertyId = null }) {
     id: uid(), orgId, propertyId, unit: '', status: 'draft', rev: 1, setupStep: 0, scope: {}, address: '', postcode: '', authority: '', licensing: 'none',
     tenant: { name: '', email: '', phone: '', channel: 'email', format: 'standard', safe: '' },
     start: T0(), firstDue: '', dueDay: 0, shortMonth: 'last', rent: 0, ref: '', deposit: 0, opening: null, lastRecon: null,
-    evidence: {}, rec: { state: 'none', msgs: [], allowRepeat: false }, uc: { relevant: false },
+    evidence: {}, rec: { state: 'none', msgs: [], allowRepeat: false }, uc: {},
     legal: { drafts: [], reviewer: null, excl: null, benefitUnknown: false }, ret: null, tenantUser: null, createdBy: actorName, inventories: [],
   };
 }
@@ -141,35 +141,12 @@ export function setupStep(t, body, ctx) {
 
 /* ---------------- ledger ---------------- */
 // Receipts are never entered by hand: rent is paid in RentWatch and the payment provider confirms it (payments.js).
-// The one exception is Universal Credit: the DWP pays housing costs (a managed payment) or an arrears deduction
-// straight to the landlord's bank, so it can never pass through RentWatch. Only those can be recorded, with
-// the DWP's reference, and only on a tenancy where Universal Credit is marked relevant.
+// Universal Credit paid by the DWP (a managed payment or an arrears deduction) goes into the bank account connected
+// to RentWatch, so the provider reports it too, with the DWP's reference (payments.js, receiveDwp).
 export const DWP_KINDS = { managed: 'DWP managed payment', deduction: 'DWP arrears deduction' };
-export function recordDwpPayment(t, body, ctx) {
-  requireActive(t);
-  if (!t.uc?.relevant) throw bad('Mark Universal Credit as relevant for this tenancy first.');
-  const kind = oneOf(body.kind, Object.keys(DWP_KINDS), 'Choose a managed payment or an arrears deduction.');
-  const p = money(body.amount, 'Enter the amount the DWP paid.');
-  const d = date(body.date, 'Enter the date the DWP payment arrived.');
-  if (d > T0()) throw bad('The date cannot be in the future.');
-  const ref = need(body.ref, 'Enter the DWP payment reference from the remittance.', 80);
-  if (t.entries.some(e => e.type === 'receipt' && e.d === d && e.p === -p && e.ref === ref && !t.entries.some(x => x.rev === e.id)))
-    throw conflict('This DWP payment is already recorded (same date, amount and reference).');
-  const toward = towards(t, p);
-  const e = ctx.repo.addEntry(t, { type: 'receipt', p: -p, d, ref, src: DWP_KINDS[kind], sourceEvent: ctx.idempotencyKey ? 'dwp:' + ctx.idempotencyKey : undefined }, ctx.actor);
-  if (!e) throw conflict('This DWP payment has already been recorded.');
-  ctx.receipts?.issue(t, { amount: p, method: `Universal Credit (${DWP_KINDS[kind]})`, paidOn: d, entryId: e.id, toward },
-    { outbox: ctx.outbox, notice: n => noticeTenant(t, ctx, n.kind, n, n.key, { force: true }) });
-  t.rev++;
-  ctx.audit(`Universal Credit: ${DWP_KINDS[kind].replace('DWP ', '')} of ${gbp(p)} from the DWP recorded (reference ${ref}).`, 'shared');
-  if (t.legal.reviewer) ctx.audit('Account changed during legal review. Reviewer alerted; earlier approvals lapse.');
-  ctx.repo.sync(t);
-  return { entry: e.id };
-}
-const isDwp = e => e?.type === 'receipt' && /^DWP /.test(e.src || '');
 export function reverseEntry(t, body, ctx) {
   const e = t.entries.find(x => x.id === body.entryId);
-  if (!e || !(['charge', 'opening'].includes(e.type) || isDwp(e))) throw bad(e?.type === 'receipt' ? 'Payments are confirmed by the payment provider and can only be reversed by it.' : 'That entry cannot be corrected.');
+  if (!e || !['charge', 'opening'].includes(e.type)) throw bad(e?.type === 'receipt' ? 'Payments are confirmed by the payment provider and can only be reversed by it.' : 'That entry cannot be corrected.');
   if (t.entries.some(x => x.rev === e.id)) throw conflict('That entry has already been corrected.');
   if (/^pay:/.test(e.sourceEvent || '')) throw conflict('This payment was confirmed by the payment provider. Only the provider can reverse it, for example if the tenant\'s bank disputes it.');
   const why = need(body.reason, 'Give a reason.', 300);
@@ -290,7 +267,7 @@ export function reviewPlan(t, body, ctx) {
 // record of what was asked, when, and what the DWP said. The tenancy's summary fields follow the latest request.
 const UC_TYPES = ['managed', 'deduction', 'both'], UC_DECISIONS = ['pending', 'approved', 'declined', 'further'];
 export function ucRequests(t) {
-  const u = t.uc || (t.uc = { relevant: false });
+  const u = t.uc || (t.uc = {});
   if (!u.requests) u.requests = u.submitted || (u.decision && u.decision !== 'none')
     ? [{ id: uid(), type: u.type || 'managed', submitted: u.submitted || '', ref: u.ref || '', further: u.further || '', decision: u.decision === 'none' || !u.decision ? 'pending' : u.decision, decided: '', expected: u.expected || 0, t: now(), by: '', history: [] }]
     : [];
@@ -310,16 +287,29 @@ function ucDecision(r, body) {
   const expected = decision === 'approved' ? money(body.expected, 'Enter a valid monthly amount.', { min: 0, optional: true }) || 0 : 0;
   return { decision, decided, expected, further: decision === 'further' ? need(body.further, 'Say what evidence the DWP asked for.', 300) : '' };
 }
-export function updateUC(t, body, ctx) {
-  if (!body.relevant) { t.uc = { ...(t.uc || {}), relevant: false }; ctx.audit('Universal Credit marked not relevant.'); return; }
-  const u = t.uc?.relevant ? t.uc : { ...(t.uc || {}), relevant: true, type: t.uc?.type || 'managed', decision: t.uc?.decision || 'none' };
-  t.uc = u;
-  ucRequests(t);
-  if (body.record) addUCRequest(t, body, ctx);
-  else ctx.audit('Universal Credit marked relevant.');
+// The tenant says whether they get Universal Credit and whether the landlord may see it and make requests.
+// The landlord is told when access is given or taken away.
+export function tenantSetUC(t, body, ctx) {
+  const has = body.has === true || body.has === '1', shared = has && (body.shared === true || body.shared === '1');
+  const was = ucAccess(t);
+  t.uc = { ...(t.uc || {}), has, shared, relevant: undefined };
+  if (has && !t.uc.type) Object.assign(t.uc, { type: 'managed', decision: t.uc.decision || 'none' });
+  const now2 = ucAccess(t);
+  if (was === now2) return { access: now2 };
+  if (now2 === 'shared') { t.uc.sharedAt = now(); ctx.audit(`${t.tenant.name} gave you access to their Universal Credit, so you can ask the DWP to pay housing costs to you.`, 'shared'); }
+  else if (was === 'shared') ctx.audit(`${t.tenant.name} took away your access to their Universal Credit.`, 'shared');
+  else ctx.audit(now2 === 'private' ? `${t.tenant.name} gets Universal Credit but hasn't given you access to it.` : `${t.tenant.name} says they don't get Universal Credit.`, 'shared');
+  if (now2 === 'shared' || was === 'shared') notifyOwner(ctx.db, ctx.outbox, t.orgId, 'shortfall', { tid: t.id, subject: now2 === 'shared' ? `${t.tenant.name} gave you access to their Universal Credit` : `${t.tenant.name} took away access to their Universal Credit`, body: now2 === 'shared' ? `You can now see their Universal Credit on the Recovery tab for ${t.address} and record requests to the DWP. ${t.tenant.name} is told about each request.` : `You can no longer see their Universal Credit or record requests for ${t.address}.`, dedupe: `ucaccess:${t.id}:${now()}` });
+  return { access: now2 };
 }
+// Each request and decision is shared with the tenant: in their notifications, and by email unless contact is restricted.
+function tellTenantUC(t, ctx, title, body) {
+  (t.notices = t.notices || []).push({ id: uid(), kind: 'uc', title, body, t: now(), read: false });
+  if (t.tenant.email && !contactRestricted(t)) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: 'email', recipient: t.tenant.email, subject: title, body, dedupe: `uc:${t.id}:${now()}:${title}` });
+}
+const ucNeedsAccess = t => { if (ucAccess(t) !== 'shared') throw new HttpError(403, ucAccess(t) === 'private' ? "You do not have access to the tenant's Universal Credit." : 'The tenant does not have Universal Credit.'); };
 export function addUCRequest(t, body, ctx) {
-  if (!t.uc?.relevant) throw bad('Mark Universal Credit as relevant for this tenancy first.');
+  ucNeedsAccess(t);
   const list = ucRequests(t);
   const submitted = optDate(body.submitted, 'Enter a valid submission date.');
   if (!submitted) throw bad('Enter the date the request was submitted.');
@@ -328,11 +318,13 @@ export function addUCRequest(t, body, ctx) {
   Object.assign(r, ucDecision(r, body));
   if (r.decision !== 'pending') r.history.push({ decision: r.decision, decided: r.decided, further: r.further, at: now(), by: ctx.actor });
   list.push(r); ucLatest(t.uc);
+  tellTenantUC(t, ctx, 'Your landlord made a Universal Credit request', `Your landlord has asked the DWP for ${r.type === 'both' ? 'a managed payment of your housing costs and a deduction for arrears' : r.type === 'deduction' ? 'a deduction from your Universal Credit towards rent arrears' : 'your housing costs to be paid to them directly (a managed payment)'}, submitted ${fD(submitted)}${r.ref ? `, DWP reference ${r.ref}` : ''}. Status: ${UC_DECISION_LABEL[r.decision].toLowerCase()}. You can see it in RentWatch, and take away your landlord's access to your Universal Credit at any time.`);
   if (r.decision === 'declined') t.rec.state = 'review';
   ctx.audit(`Universal Credit request recorded (${r.type === 'both' ? 'managed payment and deduction' : r.type === 'deduction' ? 'arrears deduction' : 'managed payment'}, submitted ${fD(submitted)}${r.ref ? ', ref ' + r.ref : ''}): ${UC_DECISION_LABEL[r.decision].toLowerCase()}.`);
   return { request: r.id };
 }
 export function decideUCRequest(t, body, ctx) {
+  ucNeedsAccess(t);
   const r = ucRequests(t).find(x => x.id === body.requestId);
   if (!r) throw bad('That request was not found.');
   const d = ucDecision(r, body);
@@ -342,6 +334,7 @@ export function decideUCRequest(t, body, ctx) {
   r.history.push({ decision: d.decision, decided: d.decided, further: d.further, at: now(), by: ctx.actor });
   ucLatest(t.uc);
   if (d.decision === 'declined') t.rec.state = 'review';
+  tellTenantUC(t, ctx, `Universal Credit request: ${UC_DECISION_LABEL[d.decision].toLowerCase()}`, `Your landlord has updated the Universal Credit request of ${fD(r.submitted)}: ${UC_DECISION_LABEL[d.decision].toLowerCase()}${d.decided ? ` on ${fD(d.decided)}` : ''}${d.expected ? `, ${gbp(d.expected)} a month to be paid to your landlord` : ''}${d.decision === 'further' ? `. The DWP asked for: ${d.further}` : ''}.`);
   ctx.audit(`Universal Credit request of ${fD(r.submitted)} updated: ${UC_DECISION_LABEL[d.decision].toLowerCase()}${d.decided ? ' on ' + fD(d.decided) : ''}${d.expected ? `, ${gbp(d.expected)} a month` : ''}.`);
 }
 
@@ -644,7 +637,7 @@ export function tenantHelp(t, body, ctx) {
   requireActive(t);
   const k = oneOf(body.kind, Object.keys(HELP), 'Choose what would help.'), msg = str(body.message, 1000);
   if (k === 'protect' || k === 'unsafe') pauseContact(t, { reason: k, note: msg || 'Asked for by the tenant.', by: t.tenant.name }, ctx);
-  if (k === 'uc') t.uc = { ...t.uc, relevant: true, type: t.uc.type || 'managed', decision: t.uc.decision || 'none' };
+  if (k === 'uc' && ucAccess(t) === 'none') t.uc = { ...(t.uc || {}), has: true, shared: false };
   ctx.audit('Tenant asked for help: ' + HELP[k] + '.' + (msg ? ` "${msg}"` : ''), 'shared');
 }
 export function tenantContact(t, body, ctx) {

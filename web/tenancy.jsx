@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   curPlan, schedule, planProgress, planTable, PLAN_ROW, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, ucAccess, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -126,7 +126,7 @@ function TenancyDetails({ t }) {
             ['Received to date', gbp(received(t))],
             ['Recovery stage', RECS[t.rec.state] || t.rec.state],
             ['Paid in RentWatch', paid.length ? `${paid.length} payment${paid.length > 1 ? 's' : ''}, last ${fT(paid[0].t)}` : 'None yet'],
-            ['Universal Credit', t.uc?.relevant ? 'Relevant' + (t.uc.decision && t.uc.decision !== 'none' ? `, direct payment ${t.uc.decision}` : '') : 'Not relevant'],
+            ['Universal Credit', { none: 'Tenant does not have Universal Credit', private: "You do not have access to the tenant's Universal Credit", shared: 'You have access' + (t.uc.decision && t.uc.decision !== 'none' ? `; request ${UC_DECISION_LABEL[t.uc.decision === 'pending' ? 'pending' : t.uc.decision]?.toLowerCase() || t.uc.decision}` : '') }[ucAccess(t)]],
           ]} />
           <Btn kind="link" onClick={() => setUI({ tab: 'account' })}>Open the rent account</Btn>
         </Panel>
@@ -172,7 +172,7 @@ function Account({ t }) {
     submit: v => run(() => api('POST', tPath(t, `/entries/${e.id}/reverse`), v), 'Correction added'),
   });
   const reversedIds = new Set(t.entries.filter(x => x.rev).map(x => x.rev));
-  const canCorrect = e => (['charge', 'opening'].includes(e.type) || /^DWP /.test(e.src || '')) && !reversedIds.has(e.id);
+  const canCorrect = e => ['charge', 'opening'].includes(e.type) && !reversedIds.has(e.id);
   const month = per => new Date(per + '-01T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const statusText = st => {
     if (!st) return '';
@@ -204,9 +204,8 @@ function Account({ t }) {
     return <div key={e.id} className="pay-block">
       <h4>Payment {i + 1}</h4>
       <KeyVals label={`Payment ${i + 1}`} items={items} />
-      {(r || (dwp && canCorrect(e))) && <Row>
+      {r && <Row>
         {r && <Btn icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(err => toast(err.message))} aria-label={`Download receipt ${r.number}`}>Download receipt {r.number}</Btn>}
-        {dwp && canCorrect(e) && <Btn kind="tertiary" onClick={() => reverse(e)}>Correct this DWP payment</Btn>}
       </Row>}
     </div>;
   };
@@ -268,7 +267,7 @@ function Account({ t }) {
         <Note>Confirmed by the payment provider and added to the account automatically. The provider fee is only what the payment provider charges to process each payment ({feeText}). RentWatch adds no fee of its own, and the tenant is never charged. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
       </>}
       <Note>Status of each rent charge: <b>Confirmed</b> paid in full and the money has settled · <b>Clearing</b> paid in full, but the payment is still clearing · <b>Part-payment</b> less than the full rent was paid, so the rest is a shortfall · <b>Declined</b> nothing was received, because a payment didn't go through or none was made, so all of it is a shortfall. Payments count against the oldest rent first. A shortfall alerts you and sends the tenant a notice straight away.</Note>
-      <Note>One charge per rental period, created from the agreement. If a DWP payment is wrong, correct it from View on the rent it went towards: the correction is added as a linked entry and the original stays visible. Payments made in RentWatch can only be reversed by the payment provider. Plan instalments are never added to the debt.</Note>
+      <Note>One charge per rental period, created from the agreement. Payments made in RentWatch and Universal Credit from the DWP are both confirmed by the payment provider, and only it can reverse them. Plan instalments are never added to the debt.</Note>
     </Panel>
   );
 }
@@ -283,7 +282,7 @@ function Recovery({ t }) {
         <PlanPanel t={t} side="owner" />
       </Panel>
       <div id="uc-panel" />
-      <Panel collapsible title="Universal Credit" intro="If the tenant can't pay, Universal Credit can cover the rent: the DWP pays housing costs, or a deduction for arrears, straight to you."><UCPanel t={t} /></Panel>
+      <Panel collapsible title="Universal Credit" intro="If the tenant gets Universal Credit and gives you access, you can ask the DWP to pay housing costs, or a deduction for arrears, straight to you. The tenant is told about every request."><UCPanel t={t} /></Panel>
     </>
   );
 }
@@ -359,7 +358,7 @@ export function PlanPanel({ t, side, readOnly = false }) {
 }
 
 function UCPanel({ t }) {
-  const { act, run, openDialog, toast, S, go } = useApp();
+  const { act, run, openDialog, toast, S, go, demo } = useApp();
   const u = t.uc || {}, b = bal(t), two = b >= t.rent * 2;
   // The DWP pays into the bank account the landlord gives on the request: it should be the one connected to RentWatch.
   const payout = S?.settings?.payments?.payout;
@@ -367,21 +366,12 @@ function UCPanel({ t }) {
     ? <Gate tone="info"><b>Use your RentWatch bank account on the request.</b> When you place a request, give the DWP the bank account connected to your RentWatch account: <b>{payout.holder}</b>, sort code ending {payout.sortEnd}, account ending {payout.last4}. Enter the full details of this account on the DWP form so their payments arrive where RentWatch expects them. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>View in Settings</Btn></Gate>
     : <Gate tone="wait"><b>Connect your bank account first.</b> When you place a request, the DWP needs the bank account connected to your RentWatch account. You haven't connected one yet. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Connect it in Settings</Btn></Gate>;
   const dwp = -t.entries.filter(e => e.type === 'receipt' && /DWP/i.test(e.src)).reduce((a, e) => a + e.p, 0);
-  const set = relevant => act(() => api('PUT', tPath(t, '/uc'), { relevant }));
-  // Universal Credit is paid by the DWP straight to the landlord's bank, so it's the one payment recorded by hand.
+  // The DWP pays into the bank account connected to RentWatch, so its payments arrive on their own, like rent paid in RentWatch.
   const dwpRows = ledgerRows(t).filter(e => e.type === 'receipt' && /^DWP /.test(e.src || ''));
-  const dwpPayment = () => { const key = newKey(); openDialog({
-    title: 'Record a DWP payment', ok: 'Record payment', k: key,
-    intro: <Note>Universal Credit is paid by the DWP straight to your bank, not through RentWatch. Record each payment from the DWP's remittance so it counts on {t.tenant.name}'s account.</Note>,
-    fields: [
-      { name: 'kind', label: 'Type', type: 'select', value: u.type === 'deduction' ? 'deduction' : 'managed', options: [['managed', 'Managed payment (housing costs)'], ['deduction', 'Deduction for arrears']] },
-      { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: u.expected ? String(u.expected / 100) : '', attrs: { min: 0.01, step: '0.01' } },
-      { name: 'date', label: 'Date it arrived', type: 'date', required: true, value: T0() },
-      { name: 'ref', label: 'DWP payment reference', required: true, help: 'From the DWP remittance advice.' },
-    ],
-    submit: v => run(() => api('POST', tPath(t, '/uc/payments'), v, { 'Idempotency-Key': key }), 'DWP payment recorded'),
-  }); };
-  if (!u.relevant) return <><p>Not marked as relevant. If the tenant claims Universal Credit, DWP can pay housing costs to you (managed payment) and deduct for existing arrears.</p><Row><Btn onClick={() => set(true)}>Mark Universal Credit as relevant</Btn></Row></>;
+  const access = ucAccess(t);
+  if (access === 'none') return <Gate tone="info" title="Tenant does not have Universal Credit">{t.tenant.name} hasn't said they get Universal Credit. If they do, they can add it in RentWatch and give you access.</Gate>;
+  if (access === 'private') return <Gate tone="wait" title="You do not have access to the tenant's Universal Credit">{t.tenant.name} gets Universal Credit but hasn't given you access to it. Only they can give access, from their RentWatch account.</Gate>;
+  const simulate = kind => act(() => api('POST', tPath(t, '/uc/demo-dwp-payment'), { kind }), 'DWP payment received');
   // Every request to the DWP and its decision, newest first.
   const reqs = (u.requests || (u.submitted ? [{ id: 'legacy', type: u.type, submitted: u.submitted, ref: u.ref, further: u.further, decision: u.decision === 'none' ? 'pending' : u.decision, decided: '', expected: u.expected }] : []))
     .slice().sort((x, y) => (x.submitted < y.submitted ? 1 : -1));
@@ -418,9 +408,7 @@ function UCPanel({ t }) {
       {accountNote}
       <Draft label="DWP worksheet" text={ucWorksheet(t, payout)} height={220} toast={toast} />
       <Row>
-        <Btn kind="primary" icon="Plus" iconPosition="left" onClick={dwpPayment} disabled={t.status !== 'active'}>Record a DWP payment</Btn>
-        <Btn onClick={record}>Record a request</Btn>
-        <Btn kind="tertiary" onClick={() => set(false)}>Not relevant</Btn>
+        <Btn kind="primary" onClick={record} disabled={t.status !== 'active'}>Record a request</Btn>
       </Row>
       <h3>Requests and decisions</h3>
       <DataTable label="Universal Credit requests and decisions" empty="No request recorded yet. Record each request you send to the DWP and its decision when it comes."
@@ -434,7 +422,9 @@ function UCPanel({ t }) {
       <h3>DWP payments</h3>
       {dwpRows.length > 0 && <DataTable label="DWP payments" cols={[{ label: 'Arrived' }, { label: 'Type', grow: 1.3 }, { label: 'DWP reference', grow: 1.3 }, { label: 'Amount', num: true }]}
         rows={dwpRows.map(e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), e.src.replace('DWP ', '').replace(/^./, c => c.toUpperCase()), e.ref, gbp(-e.p)] }))} />}
-      <p>DWP payments recorded: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>
+      <Note>The DWP pays into the bank account connected to your RentWatch account, so each payment is added to the rent account automatically, and {t.tenant.name} gets a receipt.</Note>
+      {demo && t.status === 'active' && <Row><span className="note-i">Demo:</span><Btn size="sm" onClick={() => simulate('managed')}>DWP pays a managed payment</Btn><Btn size="sm" onClick={() => simulate('deduction')}>DWP pays an arrears deduction</Btn></Row>}
+      <p>DWP payments received: <b>{gbp(dwp)}</b>.{u.decision === 'approved' && u.expected ? <> Remaining monthly rent shortfall after DWP: <b>{gbp(Math.max(0, t.rent - u.expected))}</b>.</> : null} Never assume the full contractual rent will be covered.</p>
       {u.decision === 'declined' && <Gate>DWP declined. Return to support: talk to the tenant about a plan and independent advice.</Gate>}
     </>
   );

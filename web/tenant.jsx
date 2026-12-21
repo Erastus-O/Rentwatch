@@ -1,6 +1,6 @@
 // The tenant's own view. The landlord's tenant preview renders the same component, read-only.
 import { useEffect } from 'react';
-import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue } from '../src/shared/domain.js';
+import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
@@ -85,6 +85,17 @@ export function TenantHome({ t, preview = false }) {
     ],
     submit: v => run(() => api('POST', tPath(t, '/tenant/help'), v), 'Sent'),
   });
+  // Universal Credit is the tenant's: they say whether they get it and whether their landlord may see it.
+  const uc = t.uc || {};
+  const ucSetup = () => openDialog({
+    title: 'Universal Credit', ok: 'Save',
+    intro: <Note>If you get Universal Credit, your landlord can ask the DWP to pay your housing costs straight to them (a managed payment), or to take a small amount towards rent arrears (a deduction). They can only do this if you give them access. You're told about every request they make, and you can take access away at any time.</Note>,
+    fields: [
+      { name: 'has', label: 'Do you get Universal Credit?', type: 'select', options: [['1', 'Yes, I get Universal Credit'], ['0', 'No']], value: uc.has ? '1' : '0' },
+      { name: 'shared', label: 'Let my landlord see my Universal Credit and make requests to the DWP for me', type: 'checkbox', value: !!uc.shared, when: v => v.has === '1' },
+    ],
+    submit: v => run(() => api('PUT', tPath(t, '/tenant/uc'), { has: v.has === '1', shared: v.has === '1' && !!v.shared }), 'Saved'),
+  });
   const contact = () => openDialog({
     title: 'Contact preferences',
     fields: [
@@ -162,8 +173,14 @@ export function TenantHome({ t, preview = false }) {
       {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
       <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
         <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>
-        <p>If you get Universal Credit, you can ask for your housing costs to be paid to your landlord. If you are in a debt respite scheme such as Breathing Space, tell us and contact will pause.</p>
+        <p>If you get Universal Credit, you can let your landlord ask for your housing costs to be paid to them: see Universal Credit below. If you are in a debt respite scheme such as Breathing Space, tell us and contact will pause.</p>
       </Panel>
+      {!ended && <Panel title="Universal Credit">
+        <p>{!uc.has ? "You haven't said you get Universal Credit." : uc.shared ? 'You get Universal Credit and your landlord has access to it.' : "You get Universal Credit. Your landlord doesn't have access to it."}</p>
+        {uc.shared && (uc.requests || []).length > 0 && <DataTable label="Universal Credit requests" cols={[{ label: 'Submitted', grow: 0.9 }, { label: 'Request', grow: 1.6 }, { label: 'DWP reference', grow: 1 }, { label: 'Decision', grow: 1.4 }]}
+          rows={uc.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : -1)).map(r => ({ key: r.id, cells: [fD(r.submitted), UC_TYPE_LABEL[r.type], r.ref || '—', <span className="an-stack"><span>{UC_DECISION_LABEL[r.decision]}{r.decision === 'approved' && r.expected ? `: ${gbp(r.expected)} a month` : ''}</span>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>] }))} />}
+        <Row><Btn onClick={ucSetup} disabled={preview}>{!uc.has ? 'I get Universal Credit' : uc.shared ? 'Change or take away access' : 'Give my landlord access'}</Btn></Row>
+      </Panel>}
       {!ended && <Panel title="How we contact you">
         <p>Channel: <b>{t.tenant.channel}</b> · format: <b>{t.tenant.format}</b></p>
         <Row><Btn onClick={contact} disabled={preview}>Change contact preferences</Btn></Row>

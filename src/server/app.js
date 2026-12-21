@@ -17,7 +17,7 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import * as C from './commands.js';
 import { seed } from './seed.js';
-import { now, T0, normPC, LIMIT, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
+import { now, T0, normPC, LIMIT, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -74,7 +74,9 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     if (!r) return { state: 'none' };
     return { state: r.expires_at > now() ? 'invited' : 'expired', expires: r.expires_at, channel: r.channel };
   }
-  const ownerView = t => ({ ...t, audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: documents.list(t.id) });
+  // The landlord only sees the tenant's Universal Credit while the tenant gives them access.
+  const ucForOwner = t => ucAccess(t) === 'shared' ? { ...t.uc, access: 'shared' } : { access: ucAccess(t) };
+  const ownerView = t => ({ ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: documents.list(t.id) });
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
@@ -82,6 +84,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
     tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
+    uc: { has: ucAccess(t) !== 'none', shared: ucAccess(t) === 'shared', requests: ucAccess(t) === 'shared' ? (t.uc.requests || []).map(r => ({ id: r.id, type: r.type, submitted: r.submitted, ref: r.ref, decision: r.decision, decided: r.decided, expected: r.expected, further: r.further })) : [] },
     contactPaused: !!t.pause, pause: null, pauses: [], queries: [], rec: { state: t.rec.state, msgs: [] },
     ret: t.ret, audit: repo.auditFor(t.id, { sharedOnly: true }),
     payments: payments.forTenancy(t.id), pay: settings.payConfig(t.orgId), documents: documents.list(t.id, { tenant: true }),
@@ -307,8 +310,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   route('POST', '/api/tenancies/:id/plans/:v/accept', ({ user, params, body }) => tcmd(C.acceptPlan, ['owner', 'tenant'])({ user, params, body: { ...body, version: params.v } }));
   route('POST', '/api/tenancies/:id/plans/:v/withdraw', ({ user, params, body }) => tcmd(C.withdrawPlan, ['owner', 'tenant'])({ user, params, body: { ...body, version: params.v } }));
   route('POST', '/api/tenancies/:id/plans/review', tcmd(C.reviewPlan));
-  route('PUT', '/api/tenancies/:id/uc', tcmd(C.updateUC));
-  route('POST', '/api/tenancies/:id/uc/payments', tcmd(C.recordDwpPayment), { idempotent: true });
+  route('PUT', '/api/tenancies/:id/tenant/uc', tcmd(C.tenantSetUC, ['tenant']));
+  route('POST', '/api/tenancies/:id/uc/demo-dwp-payment', ({ user, params, body }) => ({ ok: true, ...payments.demoDwp(user, params.id, body.kind) }));
   route('POST', '/api/tenancies/:id/messages/trigger', tcmd(C.sendTriggerMessage));
   route('POST', '/api/tenancies/:id/uc/requests', tcmd(C.addUCRequest));
   route('PUT', '/api/tenancies/:id/uc/requests/:rid', ({ user, params, body }) => tcmd(C.decideUCRequest)({ user, params, body: { ...body, requestId: params.rid } }));

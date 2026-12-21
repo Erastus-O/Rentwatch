@@ -447,6 +447,16 @@ No interest or fees are added.
 Confirmed by tenant: ${p.by === 'tenant' ? 'proposed in RentWatch' : 'accepted in RentWatch ' + fD(p.acceptedAt)}
 Confirmed by landlord: ${p.by === 'owner' ? 'proposed in RentWatch' : 'accepted in RentWatch ' + fD(p.acceptedAt)}`;
 }
+// Universal Credit belongs to the tenant. They say in RentWatch whether they get it, and choose whether to let the
+// landlord see it and make requests to the DWP for them. 'none': no Universal Credit (or not said); 'private': they
+// get it but haven't given access; 'shared': the landlord has access. (Older records marked it 'relevant'.)
+export const ucAccess = t => {
+  const u = t.uc || {};
+  if (u.access) return u.access; // the landlord's copy says only this when they don't have access
+  if (u.has === false) return 'none';
+  if (u.shared || (u.relevant && u.shared === undefined)) return 'shared';
+  return u.has ? 'private' : 'none';
+};
 // A Universal Credit request's decision, as the DWP gave it.
 export const UC_DECISION_LABEL = { pending: 'Waiting for the DWP', approved: 'Approved', declined: 'Declined', further: 'More evidence asked for' };
 export const UC_TYPE_LABEL = { managed: 'Managed payment of housing costs', deduction: 'Deduction for existing arrears', both: 'Managed payment and arrears deduction' };
@@ -652,7 +662,7 @@ export function portfolioAnalytics(tenancies, today = T0()) {
       stage: RECS[t.rec.state], paused: t.pause ? pauseLabel(t.pause.reason) : '',
       sent: t.rec.msgs.filter(m => m.status === 'sent').length, lastSent: t.rec.msgs.filter(m => m.status === 'sent').map(m => m.t).pop() || null,
       plan: p ? { status: p.status, by: p.by, baseline: p.baseline, extra: p.extra, repaid: prog?.toPlan || 0, behind: !!prog?.behind } : null,
-      uc: t.uc?.relevant ? (t.uc.decision && t.uc.decision !== 'none' ? 'UC direct payment: ' + t.uc.decision : 'UC direct payment: not requested yet') : '',
+      uc: ucAccess(t) === 'shared' ? (t.uc.decision && t.uc.decision !== 'none' ? 'UC direct payment: ' + t.uc.decision : 'UC direct payment: not requested yet') : '',
       next: nextAction(t), legalStage: legalStage(t), paper, g8: g, evidenceOK: EVID.length - evBad(t).length - EVID.filter(([k]) => evStatus(t, k) === 'n/a').length,
       evidenceDue: EVID.filter(([k]) => evStatus(t, k) !== 'n/a').length, reviewer: !!t.legal.reviewer,
       risk: riskOf(t, today), position: possessionPosition(t),

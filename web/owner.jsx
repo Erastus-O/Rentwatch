@@ -436,7 +436,7 @@ export function Guide() {
           <li><b>Assemble the record.</b> The agreement, rent schedule, statements, credits and payment references. Review every disputed entry and separate fees from rent.</li>
           <li><b>Check safety first.</b> Check safe contact arrangements and any debt protections. If contact is permitted, send one private balance enquiry with a statement and free independent advice.</li>
           <li><b>Agree what is affordable.</b> Ask what the tenant can sustain alongside rent. Write down dates, amounts, review points and how either side can ask for changes. Give both parties a copy.</li>
-          <li><b>Universal Credit.</b> If relevant, review the official managed payment criteria with the tenant. Track applications and actual receipts separately.</li>
+          <li><b>Universal Credit.</b> Only if the tenant gets it and gives you access from their RentWatch account. Review the official managed payment criteria, and record each request: the tenant is told about every one. DWP payments arrive on their own through your connected account.</li>
           <li><b>Fix the paperwork.</b> Written information, deposit records, certificates, licensing and delivery proofs. Arrange missing checks with competent professionals. Never backdate evidence.</li>
           <li><b>For serious arrears, get housing advice</b> on the current ground, benefit delays, notice and court route. Keep proof of service, keep the account up to date, and never change the locks to force someone out.</li>
         </ol>

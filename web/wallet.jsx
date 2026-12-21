@@ -28,7 +28,7 @@ export function Payments() {
   if (!w) return <p className="loading">Loading payments…</p>;
 
   const tab = ui.wtab === 'withdrawals' ? 1 : ui.wtab === 'uc' ? 2 : 0;
-  // Universal Credit: paid by the DWP straight to the landlord's bank, so it's recorded on the tenancy, not in the wallet.
+  // Universal Credit: the DWP pays into the bank account connected to RentWatch, and each payment is added automatically.
   const dwp = S.tenancies.flatMap(t => (t.entries || []).filter(e => e.type === 'receipt' && /^DWP /.test(e.src || '') && !t.entries.some(x => x.rev === e.id)).map(e => ({ ...e, t })))
     .sort((a, b) => (a.d < b.d ? 1 : -1));
   const f = FILTERS.some(([k]) => k === ui.wf) ? ui.wf : 'all';
@@ -87,13 +87,13 @@ export function Payments() {
 
       {tab === 2 ? <>
         <Panel>
-          <DataTable label="Universal Credit payments" empty="No Universal Credit payments recorded. Record them on a tenancy's Recovery tab, under Universal Credit."
+          <DataTable label="Universal Credit payments" empty="No Universal Credit received yet. Tenants who get it can give you access from their RentWatch account."
             cols={[{ label: 'Arrived', grow: 0.9 }, { label: 'Home', grow: 1.6 }, { label: 'Type', grow: 1.3 }, { label: 'DWP reference', grow: 1.3 }, { label: 'Amount', num: true, grow: 0.8 }]}
             rows={dwp.map(e => ({ key: e.id, onOpen: () => go('tenancy', { tid: e.t.id, tab: 'recovery', preview: false, step: null }), label: `${gbp(-e.p)} from the DWP for ${e.t.address}. Open the tenancy.`,
               cells: [fD(e.d), <span className="cell2"><button type="button" className="an-link" onClick={() => go('tenancy', { tid: e.t.id, tab: 'recovery', preview: false, step: null })}>{short(e.t.address)}</button><small>{e.t.tenant?.name}</small></span>,
                 e.src === 'DWP managed payment' ? 'Managed payment' : 'Arrears deduction', e.ref, gbp(-e.p)] }))} />
         </Panel>
-        <Note>Universal Credit is paid by the DWP straight to your bank account, not into this wallet. It counts on the tenant's rent account once recorded.</Note>
+        <Note>Universal Credit is paid by the DWP into the bank account connected to your RentWatch account, not into this wallet. Each payment is added to the tenant's rent account automatically, and the tenant gets a receipt.</Note>
       </> : tab === 0 ? <>
         <div className="tf-bar">
           <div className="tf-search"><SearchInput size="md" value={ui.wq || ''} placeholder="Search by home, tenant or method" aria-label="Search payments" onChange={e => setUI({ wq: e.target.value })} showClear={!!ui.wq} onClear={() => setUI({ wq: '' })} /></div>

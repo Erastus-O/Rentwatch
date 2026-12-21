@@ -38,9 +38,10 @@ test('every payment gets a numbered receipt the tenant is told about and can dow
 test('Universal Credit paid by the DWP gets a receipt too; tenants only see their own', async () => {
   const o = await env.client().owner(), t = await env.client().tenant();
   const f4 = await tenancyByAddress(o, 'Flat 4');
-  const r = await o.post(`/api/tenancies/${f4.id}/uc/payments`, { kind: 'managed', amount: '200', date: T0(), ref: 'DWP-UC-9' }, { 'Idempotency-Key': 'uc-r' });
-  assert.equal(r.status, 200);
-  const rc = (await tenancyByAddress(o, 'Flat 4')).receipts.find(x => x.entryId === r.data.result.entry);
+  const raw = JSON.stringify({ id: 'evt_uc_r', type: 'dwp', tenancy: f4.id, kind: 'managed', amount: 20000, ref: 'DWP-UC-9' });
+  const r = env.app.deps.payments.webhook(raw, env.app.deps.payments.sign(raw));
+  assert.equal(r.status, 'received');
+  const rc = (await tenancyByAddress(o, 'Flat 4')).receipts.find(x => x.entryId === r.entry);
   assert.ok(rc); assert.match(rc.method, /Universal Credit/);
   assert.equal((await t.get(`/api/receipts/${rc.id}`)).status, 404, "another tenant's receipt is hidden");
 });
