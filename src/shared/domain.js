@@ -851,8 +851,12 @@ export const coversLegal = p => ['rent_legal', 'legal'].includes(p.type);
 export const inForce = (p, d) => !!p.start && p.start <= d && (!p.end || d <= p.end);
 export const policyState = (p, d = T0()) => (d < p.start ? 'upcoming' : p.end && d > p.end ? 'expired' : 'active');
 
+// Insurance is switched off for now: no tab, deadlines, approval checks or reminders, and any recorded policies are
+// ignored. The records stay, so switching it back on restores everything.
+export let INSURANCE_ON = false;
+export const setInsuranceOn = on => { INSURANCE_ON = !!on; };
 export function insuranceView(t, today = T0()) {
-  const ins = t.insurance || {}, policies = ins.policies || [], claims = ins.claims || [];
+  const ins = INSURANCE_ON ? t.insurance || {} : {}, policies = ins.policies || [], claims = ins.claims || [];
   const b = t.status === 'active' ? bal(t) : 0;
   // One arrears episode at a time: an open claim keeps its own first-shortfall date even if later payments
   // move the oldest unpaid charge forward.

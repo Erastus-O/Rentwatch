@@ -4,7 +4,7 @@ import { Tab } from '@nokgridcore/ui/tab';
 import {
   EVID, RECS, pauseLabel, T0, addDays, addMonths, gbp, pence, fD, fT, bal, charges, received, nextDue, fresh,
   curPlan, schedule, planProgress, planTable, PLAN_ROW, ledgerRows, evStatus, evTag, sendBlocks, supportiveMessage, legalStage,
-  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, ucAccess, endingNow, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
+  nextAction, agreementText, ucWorksheet, UC_DECISION_LABEL, UC_TYPE_LABEL, ucAccess, endingNow, INSURANCE_ON, journey, JOURNEY, chargeStatuses, CHARGE_STATUS, kindLabel, currentInventory, evBad, payLabel, PAY_STATUS, PAY_FEES,
 } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
@@ -18,7 +18,7 @@ import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 import { endTenancyDialog, EndingBanner } from './ending.jsx';
 import { DepositPanel } from './deposit.jsx';
 
-const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ['insurance', 'Insurance'], ['activity', 'Activity']];
+const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ...(INSURANCE_ON ? [['insurance', 'Insurance']] : []), ['activity', 'Activity']];
 
 export function Tenancy() {
   const ctx = useApp();
@@ -34,7 +34,7 @@ export function Tenancy() {
       <TenantHome t={pv} preview />
     </>;
   }
-  const tab = ui.tab || 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
+  const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
   const prop = (S.properties || []).find(p => p.id === t.propertyId);
   const iv = t.inviteStatus || { state: 'none' };
   const invLabel = { joined: 'has joined', invited: 'invited', expired: 'invite expired', none: 'not invited' }[iv.state];
@@ -57,7 +57,7 @@ export function Tenancy() {
       </div>
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
       <EndingBanner ctx={ctx} t={t} />
-      <InsuranceBanner t={t} />
+      {INSURANCE_ON && <InsuranceBanner t={t} />}
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
         [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],

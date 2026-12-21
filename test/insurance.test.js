@@ -1,7 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, tenancyByAddress } from './helpers.js';
-import { insuranceView, notifyDue, bal, addDays, T0, tags, nextAction } from '../src/shared/domain.js';
+import { insuranceView, notifyDue, bal, addDays, T0, tags, nextAction, setInsuranceOn } from '../src/shared/domain.js';
+
+setInsuranceOn(true); // insurance is switched off in the app for now; these tests keep it working for when it returns
 
 let env;
 before(async () => { env = await start(); });

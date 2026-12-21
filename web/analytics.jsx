@@ -2,7 +2,7 @@
 import { ChartBar } from '@nokgridcore/ui/chart-bar';
 import { ChartFrame } from '@nokgridcore/ui/chart-frame';
 import { Chip } from '@nokgridcore/ui/chip';
-import { portfolioAnalytics, gbp, fD, T0, insuranceView, notifyDue, dueText, CLAIM_STATUS } from '../src/shared/domain.js';
+import { portfolioAnalytics, gbp, fD, T0, insuranceView, notifyDue, dueText, CLAIM_STATUS, INSURANCE_ON } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { useState } from 'react';
 import { Btn, Tag, Gate, Figs, Panel, Note, DataTable, Details } from './ui.jsx';
@@ -36,7 +36,7 @@ export function Analytics() {
     <button type="button" className="an-link" onClick={() => go('tenancy', { tid: r.id, tab: tab || 'account', preview: false, step: null })} aria-label={`Open ${r.address}`}>{short(r.address)}</button>
   );
   // Insurance: split what is owed into arrears with cover in force and arrears without.
-  const ins = S.tenancies.filter(t => t.status === 'active').map(t => ({ t, v: insuranceView(t) })).filter(x => x.v.first);
+  const ins = !INSURANCE_ON ? [] : S.tenancies.filter(t => t.status === 'active').map(t => ({ t, v: insuranceView(t) })).filter(x => x.v.first);
   const covered = ins.filter(x => x.v.policy && x.v.state !== 'declined');
   const insOwed = covered.reduce((a, x) => a + x.v.owed, 0), insPaid = covered.reduce((a, x) => a + x.v.received, 0);
   const pct = T.dueThisMonth ? Math.round(T.receivedThisMonth / T.dueThisMonth * 100) : null;
