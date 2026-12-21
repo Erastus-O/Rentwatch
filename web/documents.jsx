@@ -9,7 +9,7 @@ import { useApp } from './App.jsx';
 import { Btn, Row, Note } from './ui.jsx';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
-export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
+export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
 const PRIVATE = ['policy', 'insurer'];
 const MAX = 5 * 1024 * 1024;
 const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';

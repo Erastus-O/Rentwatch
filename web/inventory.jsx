@@ -61,7 +61,7 @@ function cancelDialog(ctx, t, i) {
 function Report({ i, t }) {
   return (
     <div className="inv-report">
-      {i.type !== 'midterm' && <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />}
+      <DocumentBlock t={t} kind={i.type} canEdit={['draft', 'active'].includes(t.status)} />
       <KeyVals label="Report" items={[
         ['Carried out', `${fD(i.completed)} by ${i.conductor === 'clerk' ? i.clerk?.name + (i.clerk?.company ? ', ' + i.clerk.company : '') : 'the landlord'}`],
         ['Report', i.reportRef],

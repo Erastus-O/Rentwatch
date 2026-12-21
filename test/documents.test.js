@@ -68,3 +68,14 @@ test('evidence documents: the tenant sees them and is told about every update; i
   assert.ok(!me.documents.some(d => d.kind === 'policy'), 'insurance papers are never shown to the tenant');
   assert.notEqual(me.notices.slice(-1)[0].title, 'Insurance policy schedule added');
 });
+
+test('a mid-tenancy check report can be added; the tenant can open it and is told', async () => {
+  const o = await env.client().owner(), t = await env.client().tenant();
+  const hg = (await t.get('/api/state')).data.tenancy;
+  const pdf = Buffer.from('%PDF-1.4 midterm').toString('base64');
+  assert.equal((await o.post(`/api/tenancies/${hg.id}/documents`, { kind: 'midterm', name: 'Mid-tenancy check.pdf', data: pdf })).status, 200);
+  const me = (await t.get('/api/state')).data.tenancy;
+  const d = me.documents.find(x => x.kind === 'midterm');
+  assert.ok(d); assert.equal((await t.get(`/api/tenancies/${hg.id}/documents/${d.id}`)).status, 200);
+  assert.equal(me.notices.slice(-1)[0].title, 'Mid-tenancy check report added');
+});

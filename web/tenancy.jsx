@@ -457,6 +457,8 @@ function EvidenceTab({ t }) {
     <Panel title="Inventory reports" intro="The tenant can open the current report, and is told each time one is added or replaced. Replacing a report keeps the earlier version for you.">
       <h3 className="doc-h">Check-in report</h3>
       <DocSlot t={t} kind="checkin" canEdit={editable} />
+      <h3 className="doc-h">Mid-tenancy check report</h3>
+      <DocSlot t={t} kind="midterm" canEdit={editable} />
       <h3 className="doc-h">Check-out report</h3>
       <DocSlot t={t} kind="checkout" canEdit={editable} />
     </Panel>

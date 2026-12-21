@@ -6,9 +6,9 @@ import { now, fD, contactRestricted } from '../shared/domain.js';
 import { uid, bad, notFound, conflict } from './repo.js';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
-export const DOC_KINDS = { checkin: 'Check-in report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Insurance policy schedule', insurer: 'Insurer notification evidence' };
+export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Insurance policy schedule', insurer: 'Insurer notification evidence' };
 // Tenants see their inventory reports and the tenancy's evidence, never the landlord's insurance papers.
-export const TENANT_KINDS = ['checkin', 'checkout', ...Object.keys(EVID_DOC_KINDS)];
+export const TENANT_KINDS = ['checkin', 'midterm', 'checkout', ...Object.keys(EVID_DOC_KINDS)];
 export const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const TYPES = [
   ['application/pdf', b => b.subarray(0, 5).toString('latin1') === '%PDF-'],
