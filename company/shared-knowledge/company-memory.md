@@ -20,6 +20,7 @@ The shared memory of the executive team. Search it before asking the Founder any
 |---|---|---|
 | 2026-12-23 | Implement working systems, not descriptions | Founder's specification |
 | 2026-12-23 | Currency GBP unless told otherwise | Founder's specification |
+| 2026-12-23 | Use rentwatch.org.uk as the host | Founder, onboarding |
 
 ## Company facts
 

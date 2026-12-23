@@ -16,18 +16,18 @@ Generated 2026-12-23 from the company registers. Figures appear only when record
 
 | Area | Health | Basis |
 |---|---|---|
-| Operations | ⚪ GREY | No tasks recorded yet |
+| Operations | 🟢 GREEN | 1 open tasks, 0 overdue, 0 blocked |
 | Risks | ⚪ GREY | 0 open risk(s) |
 | Finance | ⚪ GREY | No actual financial figures recorded |
 | Marketing | ⚪ GREY | No actual marketing figures recorded |
 | Product | ⚪ GREY | Product tasks: 0 open · 0 blocked · 0 overdue |
-| Engineering | ⚪ GREY | Engineering tasks: 0 open · 0 blocked · 0 overdue |
+| Engineering | ⚪ GREY | Engineering tasks: 1 open · 0 blocked · 0 overdue |
 
 **Pending Founder decisions:** 0 approval(s), 0 proposed decision(s). See `/decisions`.
 
 ## Strategic priorities and active projects
 
-See `executive/objectives/` and `projects/`. Active projects with open tasks: none recorded.
+See `executive/objectives/` and `projects/`. Active projects with open tasks: Launch.
 
 ## Major risks
 
@@ -78,17 +78,20 @@ See `executive/objectives/` and `projects/`. Active projects with open tasks: no
 
 | Measure | Count |
 |---|---|
-| Active tasks | 0 |
+| Active tasks | 1 |
 | Completed tasks | 0 |
 | Overdue tasks | 0 |
 | Blocked tasks | 0 |
 | Outstanding approvals | 0 |
 | Tasks waiting on a Founder approval | 0 |
-| Tasks that need a Founder approval but have no request raised | 0 |
+| Tasks that need a Founder approval but have no request raised | 1 |
 | Upcoming deadlines (14 days) | 0 |
 
 
 
+### Founder approval not yet requested
+
+- T-0001 Hosting proposal for the app under rentwatch.org.uk (cto): raise it with `approval add --task T-0001` before starting gated work
 
 
 ### By department
@@ -98,6 +101,6 @@ See `executive/objectives/` and `projects/`. Active projects with open tasks: no
 | Chief Executive Officer | 0 open · 0 blocked · 0 overdue |
 | Executive Assistant | 0 open · 0 blocked · 0 overdue |
 | Chief Product Officer | 0 open · 0 blocked · 0 overdue |
-| Chief Technology Officer | 0 open · 0 blocked · 0 overdue |
+| Chief Technology Officer | 1 open · 0 blocked · 0 overdue |
 | Chief Financial Officer | 0 open · 0 blocked · 0 overdue |
 | Chief Marketing Officer | 0 open · 0 blocked · 0 overdue |

@@ -1,4 +1,39 @@
 {
-  "next": 1,
-  "items": []
+  "next": 2,
+  "items": [
+    {
+      "id": "T-0001",
+      "title": "Hosting proposal for the app under rentwatch.org.uk",
+      "description": "",
+      "owner": "cto",
+      "support": [
+        "cfo"
+      ],
+      "priority": "P2",
+      "status": "Assigned",
+      "created": "2026-12-23",
+      "due": "2027-01-15",
+      "review": null,
+      "depends": [],
+      "deliverable": "engineering/deployment/2027-01-hosting-proposal.md",
+      "criteria": "Options with monthly cost (CFO reviewed), recommended subdomain, migration and backup plan, Founder approval raised",
+      "approval": "founder",
+      "approvalId": null,
+      "project": "Launch",
+      "evidence": [],
+      "blockedBy": [],
+      "blockedReason": "",
+      "version": 1,
+      "updated": "2026-12-23",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-23T02:57:25.741Z",
+          "by": "ea",
+          "changes": {},
+          "note": "Created"
+        }
+      ]
+    }
+  ]
 }

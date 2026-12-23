@@ -1,0 +1,7 @@
+# Activity log
+
+Append-only record of every change to the company registers. Written by `company/tools/exec.mjs`; do not edit by hand.
+
+| When (UTC) | By | Change |
+|---|---|---|
+| 2026-12-23 02:57 | ea | Task T-0001 created: "Hosting proposal for the app under rentwatch.org.uk" for cto (P2). |

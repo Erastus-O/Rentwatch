@@ -10,4 +10,6 @@ status: Live register
 
 Source of truth: `tasks.json`. Change tasks only with `node company/tools/exec.mjs task …` so every change is versioned and logged.
 
-_No tasks yet._
+| ID | Task | Owner | Support | Priority | Status | Due / review | Depends on | Deliverable | Approval | Evidence | v |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| T-0001 | Hosting proposal for the app under rentwatch.org.uk | cto | cfo | P2 | Assigned | 2027-01-15 | — | engineering/deployment/2027-01-hosting-proposal.md | founder | — | 1 |
