@@ -1,5 +1,5 @@
 {
-  "next": 2,
+  "next": 3,
   "items": [
     {
       "id": "T-0001",
@@ -29,6 +29,40 @@
         {
           "version": 1,
           "at": "2026-12-23T02:57:25.741Z",
+          "by": "ea",
+          "changes": {},
+          "note": "Created"
+        }
+      ]
+    },
+    {
+      "id": "T-0002",
+      "title": "Options for inventory partner fees",
+      "description": "",
+      "owner": "cfo",
+      "support": [
+        "cpo"
+      ],
+      "priority": "P2",
+      "status": "Assigned",
+      "created": "2026-12-23",
+      "due": "2027-01-22",
+      "review": null,
+      "depends": [],
+      "deliverable": "finance/revenue/2027-01-inventory-partner-fee-options.md",
+      "criteria": "2 to 3 fee structures with pros, cons and unit economics (labelled assumptions), recommendation; Founder approval raised before any price is set",
+      "approval": "none",
+      "approvalId": null,
+      "project": "Business model",
+      "evidence": [],
+      "blockedBy": [],
+      "blockedReason": "",
+      "version": 1,
+      "updated": "2026-12-23",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-23T03:02:16.733Z",
           "by": "ea",
           "changes": {},
           "note": "Created"

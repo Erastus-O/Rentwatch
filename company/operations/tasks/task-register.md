@@ -13,3 +13,4 @@ Source of truth: `tasks.json`. Change tasks only with `node company/tools/exec.m
 | ID | Task | Owner | Support | Priority | Status | Due / review | Depends on | Deliverable | Approval | Evidence | v |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | T-0001 | Hosting proposal for the app under rentwatch.org.uk | cto | cfo | P2 | Assigned | 2027-01-15 | — | engineering/deployment/2027-01-hosting-proposal.md | founder | — | 1 |
+| T-0002 | Options for inventory partner fees | cfo | cpo | P2 | Assigned | 2027-01-22 | — | finance/revenue/2027-01-inventory-partner-fee-options.md | none | — | 1 |

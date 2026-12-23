@@ -5,3 +5,4 @@ Append-only record of every change to the company registers. Written by `company
 | When (UTC) | By | Change |
 |---|---|---|
 | 2026-12-23 02:57 | ea | Task T-0001 created: "Hosting proposal for the app under rentwatch.org.uk" for cto (P2). |
+| 2026-12-23 03:02 | ea | Task T-0002 created: "Options for inventory partner fees" for cfo (P2). |

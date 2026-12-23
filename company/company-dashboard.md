@@ -16,7 +16,7 @@ Generated 2026-12-23 from the company registers. Figures appear only when record
 
 | Area | Health | Basis |
 |---|---|---|
-| Operations | 🟢 GREEN | 1 open tasks, 0 overdue, 0 blocked |
+| Operations | 🟢 GREEN | 2 open tasks, 0 overdue, 0 blocked |
 | Risks | ⚪ GREY | 0 open risk(s) |
 | Finance | ⚪ GREY | No actual financial figures recorded |
 | Marketing | ⚪ GREY | No actual marketing figures recorded |
@@ -27,7 +27,7 @@ Generated 2026-12-23 from the company registers. Figures appear only when record
 
 ## Strategic priorities and active projects
 
-See `executive/objectives/` and `projects/`. Active projects with open tasks: Launch.
+See `executive/objectives/` and `projects/`. Active projects with open tasks: Launch, Business model.
 
 ## Major risks
 
@@ -78,7 +78,7 @@ See `executive/objectives/` and `projects/`. Active projects with open tasks: La
 
 | Measure | Count |
 |---|---|
-| Active tasks | 1 |
+| Active tasks | 2 |
 | Completed tasks | 0 |
 | Overdue tasks | 0 |
 | Blocked tasks | 0 |
@@ -102,5 +102,5 @@ See `executive/objectives/` and `projects/`. Active projects with open tasks: La
 | Executive Assistant | 0 open · 0 blocked · 0 overdue |
 | Chief Product Officer | 0 open · 0 blocked · 0 overdue |
 | Chief Technology Officer | 1 open · 0 blocked · 0 overdue |
-| Chief Financial Officer | 0 open · 0 blocked · 0 overdue |
+| Chief Financial Officer | 1 open · 0 blocked · 0 overdue |
 | Chief Marketing Officer | 0 open · 0 blocked · 0 overdue |

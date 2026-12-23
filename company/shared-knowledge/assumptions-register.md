@@ -20,3 +20,4 @@ way to test it. When it's tested, move the result to the evidence register and u
 | AS-004 | Unknown: where and how the app server will be hosted under rentwatch.org.uk (the Founder chose that domain as the host) | Engineering | CTO | n/a | CTO hosting proposal (cost reviewed by the CFO), Founder approval | Open | 2026-12-23 |
 | AS-002 | Actual company finances (cash, revenue, costs) are unknown | Finance | CFO | n/a | Founder supplies figures or bank and accounting exports | Open | 2026-12-23 |
 | AS-003 | Customer numbers, traffic and marketing performance are unknown (no analytics configured) | Marketing | CMO | n/a | Configure analytics; Founder supplies data | Open | 2026-12-23 |
+| AS-005 | Unknown: how inventory partner fees work (who pays whom, per booking or subscription, how much); the app has no partner fee today | Finance | CFO | n/a | CFO and CPO propose options; Founder decides (pricing is Level 3) | Open | 2026-12-23 |
