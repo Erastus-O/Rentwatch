@@ -14,6 +14,7 @@
     "start": "node --disable-warning=ExperimentalWarning src/server/index.js",
     "dev": "node scripts/build.mjs --dev && (node scripts/build.mjs --dev --watch & node --disable-warning=ExperimentalWarning --watch src/server/index.js)",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test:company": "node --test company/tools/exec.test.mjs && python3 company/tools/build_financial_model.py company/finance/financial-models/example-inputs.json /tmp/rw-model-check.xlsx && python3 company/tools/check_model.py /tmp/rw-model-check.xlsx",
     "build:demo": "node scripts/build-demo.mjs",
     "build:site-preview": "node scripts/build-site-preview.mjs",
     "stripe:check": "NODE_USE_ENV_PROXY=1 node scripts/stripe-check.mjs"

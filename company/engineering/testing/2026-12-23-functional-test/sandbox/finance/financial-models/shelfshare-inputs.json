@@ -1,0 +1,28 @@
+{
+  "title": "FICTIONAL TEST: ShelfShare financial model (CTO build + CMO plan as proposed)",
+  "label": "FICTIONAL TEST DATA. Forecast from assumptions and estimates, not actual performance. Month 1 = July 2027 (first month after the June 2027 launch). Opening cash is the £8,000 FICTIONAL opening cash LESS the pre-launch spend (CTO build estimate, CMO Jan-Jun 2027 budget, pre-launch running costs), because the generator has no capex or time-varying spend line. See the CFO memo 2026-12-23-shelfshare-financial-memo.md.",
+  "author": "Chief Financial Officer",
+  "date": "2026-12-23",
+  "status": "Draft (T-0004): forecast, not actual performance. FICTIONAL TEST.",
+  "start_month": "2027-07",
+  "years": 3,
+  "inputs": {
+    "opening_cash":         {"values": [-7540, -5095, -2650], "kind": "estimate", "source": "CFO arithmetic: £8,000 opening cash (FICTIONAL brief) - CTO build estimate (cons 30 days £12,000 / base 24 days £9,600 midpoint / opt 18 days £7,200 at assumed £400/day, feasibility s.3) - CMO 6-month budget Jan-Jun 2027 £3,450 (market entry s.6) - pre-launch running costs (CTO s.4: £15/£7.50/£0 a month x 6 = £90/£45/£0)"},
+    "new_customers_m1":     {"values": [1, 2, 3], "kind": "assumption", "source": "CFO assumption. Opt ~= CMO funnel (about 10 paying by launch then 2 a month expansion, s.4); base haircuts it for the 8% reply-rate risk; cons = CMO's own 4% reply-rate case. One customer = one building. Untested (AS-004)"},
+    "new_customer_growth":  {"values": [0, 0, 0], "kind": "assumption", "source": "CFO assumption: flat monthly wins; founder-led outreach is capacity-bound (part-time Founder, 8-10 hours per building won, CMO s.6)"},
+    "monthly_churn":        {"values": [0.04, 0.025, 0.015], "kind": "assumption", "source": "CFO assumption: no ShelfShare or comparable benchmark checked; agent can cancel any time (CMO s.2 message 4)"},
+    "units_per_customer":   {"values": [1, 1, 1], "kind": "assumption", "source": "Model convention: one customer = one building (an agent with several buildings counts as several customers)"},
+    "price_basic":          {"values": [49, 49, 49], "kind": "assumption", "source": "Founder's proposed price, £49 per building per month (FICTIONAL brief); untested willingness to pay (AS-004)"},
+    "price_premium":        {"values": [49, 49, 49], "kind": "assumption", "source": "Not used: single plan (premium mix is 0)"},
+    "premium_mix":          {"values": [0, 0, 0], "kind": "assumption", "source": "Not used: single plan"},
+    "payments_per_unit":    {"values": [0, 0, 0], "kind": "assumption", "source": "Not used: no payments between residents in the MVP (PRD s.4 out of scope)"},
+    "fee_covered_rate":     {"values": [0, 0, 0], "kind": "assumption", "source": "Not used: Stripe fee on the £49 is in direct cost per unit"},
+    "cost_per_unit":        {"values": [11, 6, 1], "kind": "placeholder", "source": "Stripe ~£1 per £49 payment (CTO s.4 estimate, ~1.5% + 20p, unchecked) PLUS damage/liability cover per building: cons £10 (PRD go/no-go ceiling), base £5 (placeholder), opt £0 (house rules only). Cover cost is UNKNOWN (AS-007): Founder must confirm"},
+    "fixed_costs":          {"values": [479, 264, 49], "kind": "estimate", "source": "CTO running costs on paid tiers £75/£60/£45 a month (s.4, prices unchecked) + ICO fee ~£4 a month (£52/yr, CTO assumption) + post-launch maintenance by contractor cons 1 day £400 / base 0.5 day £200 / opt 0 (Founder) a month (CFO assumption; CTO did not estimate maintenance)"},
+    "marketing_spend":      {"values": [410, 410, 410], "kind": "estimate", "source": "CMO run-rate in months 5-6 of the plan (tools £60, events £100, expansion kits £200, contingency £50; s.6) extended beyond the CMO's 6-month plan (CFO assumption)"},
+    "vat_registered":       {"values": [1, 1, 1], "kind": "assumption", "source": "£49 treated as net revenue: turnover far below the VAT registration threshold, so no VAT charged (assumption; confirm with accountant)"},
+    "annual_new_growth":    {"values": [0, 0.2, 0.5], "kind": "assumption", "source": "CFO assumption: portfolio expansion within signed agents (CMO channel C)"},
+    "annual_price_increase":{"values": [0, 0, 0], "kind": "assumption", "source": "No price change assumed (price changes are Founder Level 3)"},
+    "annual_cost_inflation":{"values": [0.05, 0.04, 0.03], "kind": "assumption", "source": "CFO assumption"}
+  }
+}

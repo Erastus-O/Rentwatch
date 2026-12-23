@@ -1,0 +1,28 @@
+{
+  "title": "RentWatch financial model (template)",
+  "label": "PLACEHOLDER ASSUMPTIONS: not company data. Every yellow input must be confirmed or replaced by the Founder before this model is used for any decision.",
+  "author": "Chief Financial Officer",
+  "date": "2026-12-23",
+  "status": "Draft template: forecast from placeholder assumptions, not actual performance",
+  "start_month": "2027-01",
+  "years": 5,
+  "inputs": {
+    "opening_cash":         {"values": [0, 0, 0], "kind": "placeholder", "source": "Unknown: Founder to supply (onboarding questions 11 to 14)"},
+    "new_customers_m1":     {"values": [2, 5, 10], "kind": "placeholder", "source": "Placeholder: no customer data yet"},
+    "new_customer_growth":  {"values": [0.05, 0.10, 0.15], "kind": "placeholder", "source": "Placeholder"},
+    "monthly_churn":        {"values": [0.05, 0.03, 0.02], "kind": "placeholder", "source": "Placeholder"},
+    "units_per_customer":   {"values": [1.5, 2, 2.5], "kind": "placeholder", "source": "Placeholder: tenancies per landlord (product targets 1 to 5 homes, README)"},
+    "price_basic":          {"values": [15, 15, 15], "kind": "actual", "source": "Published price, src/shared/domain.js PRICE (£15 a tenancy a month)"},
+    "price_premium":        {"values": [25, 25, 25], "kind": "actual", "source": "Published price, src/shared/domain.js PREMIUM_PRICE (£25 a tenancy a month)"},
+    "premium_mix":          {"values": [0.2, 0.35, 0.5], "kind": "placeholder", "source": "Placeholder"},
+    "payments_per_unit":    {"values": [900, 900, 900], "kind": "placeholder", "source": "Placeholder: average monthly rent per tenancy paid in-app"},
+    "fee_covered_rate":     {"values": [0.015, 0.015, 0.015], "kind": "placeholder", "source": "Placeholder: card processing rate to be confirmed from the provider's current UK pricing"},
+    "cost_per_unit":        {"values": [1, 1, 1], "kind": "placeholder", "source": "Placeholder: hosting and support per tenancy"},
+    "fixed_costs":          {"values": [500, 500, 500], "kind": "placeholder", "source": "Placeholder: Founder to supply (onboarding questions 11 to 14)"},
+    "marketing_spend":      {"values": [200, 400, 800], "kind": "placeholder", "source": "Placeholder: Founder to supply (onboarding question 12)"},
+    "vat_registered":       {"values": [1, 1, 1], "kind": "assumption", "source": "Model is net of VAT"},
+    "annual_new_growth":    {"values": [0.2, 0.5, 1.0], "kind": "placeholder", "source": "Placeholder"},
+    "annual_price_increase":{"values": [0, 0.03, 0.05], "kind": "placeholder", "source": "Placeholder: price changes need Founder approval"},
+    "annual_cost_inflation":{"values": [0.05, 0.04, 0.03], "kind": "placeholder", "source": "Placeholder"}
+  }
+}

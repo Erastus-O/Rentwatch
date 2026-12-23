@@ -1,0 +1,164 @@
+{
+  "title": "FICTIONAL TEST: ShelfShare financial model (CFO counter-proposal: validate first, capped build, lean marketing)",
+  "label": "FICTIONAL TEST DATA. Forecast from assumptions and estimates, not actual performance. Month 1 = July 2027 (first month after the June 2027 launch). Opening cash is the \u00a38,000 FICTIONAL opening cash LESS the CFO counter-proposal's pre-launch spend (validation budget capped at \u00a31,000, fixed-price build capped at \u00a35,000), because the generator has no capex or time-varying spend line. See the CFO memo 2026-12-23-shelfshare-financial-memo.md.",
+  "author": "Chief Financial Officer",
+  "date": "2026-12-23",
+  "status": "Draft (T-0004): forecast, not actual performance. FICTIONAL TEST.",
+  "start_month": "2027-07",
+  "years": 3,
+  "inputs": {
+    "opening_cash": {
+      "values": [
+        1500,
+        2150,
+        3200
+      ],
+      "kind": "estimate",
+      "source": "CFO arithmetic: \u00a38,000 (FICTIONAL brief) - validation phase Jan-Mar 2027 (cap \u00a31,000: cons \u00a31,000 / base \u00a3850 / opt \u00a3800, incl. ICO fee and pilot running costs) - build (cap \u00a35,000 fixed price: cons \u00a35,500 overrun / base \u00a35,000 / opt \u00a34,000 no-code Option B low end, CTO s.2-3)"
+    },
+    "new_customers_m1": {
+      "values": [
+        1,
+        2,
+        3
+      ],
+      "kind": "assumption",
+      "source": "CFO assumption. Opt ~= CMO funnel (about 10 paying by launch then 2 a month expansion, s.4); base haircuts it for the 8% reply-rate risk; cons = CMO's own 4% reply-rate case. One customer = one building. Untested (AS-004); CFO assumes wins are driven by founder-led outreach (CMO main channel), so unchanged by the lower events/ads budget (assumption, risk)"
+    },
+    "new_customer_growth": {
+      "values": [
+        0,
+        0,
+        0
+      ],
+      "kind": "assumption",
+      "source": "CFO assumption: flat monthly wins; founder-led outreach is capacity-bound (part-time Founder, 8-10 hours per building won, CMO s.6)"
+    },
+    "monthly_churn": {
+      "values": [
+        0.04,
+        0.025,
+        0.015
+      ],
+      "kind": "assumption",
+      "source": "CFO assumption: no ShelfShare or comparable benchmark checked; agent can cancel any time (CMO s.2 message 4)"
+    },
+    "units_per_customer": {
+      "values": [
+        1,
+        1,
+        1
+      ],
+      "kind": "assumption",
+      "source": "Model convention: one customer = one building (an agent with several buildings counts as several customers)"
+    },
+    "price_basic": {
+      "values": [
+        49,
+        49,
+        49
+      ],
+      "kind": "assumption",
+      "source": "Founder's proposed price, \u00a349 per building per month (FICTIONAL brief); untested willingness to pay (AS-004)"
+    },
+    "price_premium": {
+      "values": [
+        49,
+        49,
+        49
+      ],
+      "kind": "assumption",
+      "source": "Not used: single plan (premium mix is 0)"
+    },
+    "premium_mix": {
+      "values": [
+        0,
+        0,
+        0
+      ],
+      "kind": "assumption",
+      "source": "Not used: single plan"
+    },
+    "payments_per_unit": {
+      "values": [
+        0,
+        0,
+        0
+      ],
+      "kind": "assumption",
+      "source": "Not used: no payments between residents in the MVP (PRD s.4 out of scope)"
+    },
+    "fee_covered_rate": {
+      "values": [
+        0,
+        0,
+        0
+      ],
+      "kind": "assumption",
+      "source": "Not used: Stripe fee on the \u00a349 is in direct cost per unit"
+    },
+    "cost_per_unit": {
+      "values": [
+        11,
+        6,
+        1
+      ],
+      "kind": "placeholder",
+      "source": "Stripe ~\u00a31 per \u00a349 payment (CTO s.4 estimate, ~1.5% + 20p, unchecked) PLUS damage/liability cover per building: cons \u00a310 (PRD go/no-go ceiling), base \u00a35 (placeholder), opt \u00a30 (house rules only). Cover cost is UNKNOWN (AS-007): Founder must confirm"
+    },
+    "fixed_costs": {
+      "values": [
+        479,
+        264,
+        49
+      ],
+      "kind": "estimate",
+      "source": "CTO running costs on paid tiers \u00a375/\u00a360/\u00a345 a month (s.4, prices unchecked) + ICO fee ~\u00a34 a month (\u00a352/yr, CTO assumption) + post-launch maintenance by contractor cons 1 day \u00a3400 / base 0.5 day \u00a3200 / opt 0 (Founder) a month (CFO assumption; CTO did not estimate maintenance)"
+    },
+    "marketing_spend": {
+      "values": [
+        250,
+        250,
+        250
+      ],
+      "kind": "assumption",
+      "source": "CFO counter-proposal cap: tools \u00a360 + events \u00a350 + 1 expansion kit \u00a3100 + contingency \u00a340 a month, until MRR covers running costs"
+    },
+    "vat_registered": {
+      "values": [
+        1,
+        1,
+        1
+      ],
+      "kind": "assumption",
+      "source": "\u00a349 treated as net revenue: turnover far below the VAT registration threshold, so no VAT charged (assumption; confirm with accountant)"
+    },
+    "annual_new_growth": {
+      "values": [
+        0,
+        0.2,
+        0.5
+      ],
+      "kind": "assumption",
+      "source": "CFO assumption: portfolio expansion within signed agents (CMO channel C)"
+    },
+    "annual_price_increase": {
+      "values": [
+        0,
+        0,
+        0
+      ],
+      "kind": "assumption",
+      "source": "No price change assumed (price changes are Founder Level 3)"
+    },
+    "annual_cost_inflation": {
+      "values": [
+        0.05,
+        0.04,
+        0.03
+      ],
+      "kind": "assumption",
+      "source": "CFO assumption"
+    }
+  }
+}

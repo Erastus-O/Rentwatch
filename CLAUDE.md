@@ -20,3 +20,9 @@ Vercel project ID: `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw`. DNS for rentwatch.org.uk 
 
 The landlord and tenant app is a long-running Node server (SQLite, background jobs) and is not on Vercel. Until it has
 a host, the website's sign-in, sign-up and demo buttons open the clickable demo (`RW_APP_URL` sets where they go).
+
+## AI executive team
+
+The company also runs an AI executive team (CEO, Executive Assistant, CPO, CTO, CFO, CMO) from `company/`. When a message
+starts with `@CEO`, `@EA`, `@CPO`, `@CTO`, `@CFO`, `@CMO` or `@TEAM`, or uses one of its slash commands, read and follow
+`company/CLAUDE.md`. How to use it: `company/README.md`.
