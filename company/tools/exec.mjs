@@ -687,12 +687,15 @@ export function recommendRefund(tid, o) {
     if (!['support', 'cfo'].includes(as)) fail('Customer Support or the CFO recommends refunds. Nobody issues one without Founder approval.');
     const { db, t } = getTicket(tid, as, 'recommend refund', 'refund');
     const amount = need(o.amount, '--amount');
+    // --recommend decline records a customer's refund request that Support recommends refusing; the Founder still decides.
+    const rec = String(o.recommend || 'approve').toLowerCase();
+    if (!['approve', 'decline'].includes(rec)) fail('--recommend is approve or decline.');
     const adb = load('approval');
-    const a = { id: id('approval', adb.next), title: `Refund recommendation for ${t.id}: ${amount}`, requestedBy: as, level: 'founder', reason: need(o.reason, '--reason'), cost: `${amount} refund`, recurring: 'none',
+    const a = { id: id('approval', adb.next), title: `Refund request for ${t.id}: ${amount} (${as} recommends ${rec === 'decline' ? 'declining' : 'approving'})`, requestedBy: as, level: 'founder', reason: need(o.reason, '--reason'), cost: `${amount} refund`, recurring: 'none',
       alternatives: o.alternatives || '', runway: 'CFO to review before the Founder decides', task: '', status: 'Pending', decidedBy: null, decided: null, note: '', created: TODAY(), version: 1, updated: TODAY(),
       history: [{ version: 1, at: NOW(), by: as, changes: {}, note: 'Requested' }] };
     adb.items.push(a); adb.next += 1; save('approval', adb);
-    change(t, as, { refund: { amount, approvalId: a.id, issued: false } }, `Refund recommended (${a.id})`);
+    change(t, as, { refund: { amount, approvalId: a.id, recommendation: rec, issued: false } }, `Refund request raised for the Founder (${a.id}, recommend ${rec})`);
     rsave('ticket', db);
     log(as, `Refund for ticket ${t.id} recommended to the Founder as ${a.id}; CFO review first.`);
     return { ticket: t, approval: a };
@@ -900,7 +903,7 @@ const HELP = `Executive operating system registers
   ticket escalate TK-0001 --as support --to cto|cfo|cpo|cmo|clo|chro|ceo --summary S --expect-version N
            (to cto also: --expected --actual --steps --environment --frequency --workarounds)
   ticket finding TK-0001 --as ROLE --text T [--root-cause R]
-  ticket refund TK-0001 --as support --amount "£15" --reason R          (raises a Founder approval; issues nothing)
+  ticket refund TK-0001 --as support --amount "£15" --reason R [--recommend approve|decline]   (raises a Founder approval; issues nothing)
   ticket resolve TK-0001 --as support --expect-version N --resolution R --evidence E [--refund-issued]
   ticket stats                                            (aggregates only, for anyone)
   record add --domain hr|legal --as ROLE --type T --subject-ref REF --summary S [--details D] [--due DATE]

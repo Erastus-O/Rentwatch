@@ -1,5 +1,5 @@
 ---
-description: Hold an executive meeting with the standard 10-item agenda
+description: Hold an executive meeting with the standard 11-item agenda (all nine agents)
 ---
 
 Read `company/CLAUDE.md` first and follow it.

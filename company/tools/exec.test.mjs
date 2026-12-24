@@ -203,6 +203,10 @@ test('refunds: Support recommends, only the Founder approves, and a refund canno
   assert.throws(() => X.recommendRefund(t.id, { as: 'cmo', amount: '£15', reason: 'x' }), /recommends refunds/);
   const { approval } = X.recommendRefund(t.id, { as: 'support', amount: '£15', reason: 'FICTIONAL duplicate charge' });
   assert.equal(approval.level, 'founder');
+  const tDecline = tk({ category: 'refund', customerRef: 'CUST-FICTIONAL-9' });
+  const d = X.recommendRefund(tDecline.id, { as: 'support', amount: '£75', reason: 'Outside policy', recommend: 'decline' });
+  assert.match(d.approval.title, /recommends declining/);
+  assert.equal(X.ticketStats().refundsPending, 2); // both refund decisions are counted
   assert.throws(() => X.resolveTicket(t.id, { as: 'support', expectVersion: 2, resolution: 'Refunded', evidence: 'x', refundIssued: true }), /refund decision pending/);
   assert.throws(() => X.decideApproval(approval.id, { by: 'support', decision: 'approved', expectVersion: 1 }), /Founder's decision/);
   X.decideApproval(approval.id, { by: 'founder', decision: 'rejected', expectVersion: 1, note: 'Outside policy' });

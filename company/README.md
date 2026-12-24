@@ -33,7 +33,7 @@ to the team:
 | `@CPO …` `@CTO …` `@CFO …` `@CMO …` `@EA …` `@HR …` `@LEGAL …` `@SUPPORT …` | That executive answers directly |
 | `@TEAM …` | A CEO-led run: parallel work by the executives, then one consolidated recommendation |
 | `/new-idea …` `/validate …` | Business validation workflow |
-| `/board-meeting` | Executive meeting with the 10-item agenda; the EA writes minutes |
+| `/board-meeting` | Executive meeting with the 11-item agenda and all nine agents; the EA writes minutes |
 | `/business-plan` `/product` `/build` `/finance` `/financial-model` `/pricing` `/marketing` `/launch` | Area workflows |
 | `/dashboard` `/status` `/daily-brief` `/weekly-review` `/monthly-review` | Reports |
 | `/tasks` `/risks` `/decisions` `/memory` | Registers and memory |
@@ -166,6 +166,10 @@ helpdesk, an HR system, a document vault), and keep only references here.
 - **A hosting provider for the app**, to get uptime and deployment metrics.
 - **A new Claude Code session**, so `@ROLE` routing uses the named agents. Until then, the main session plays each role from its agent file.
 - **Scheduled briefs** (for example a daily brief at 8am). Claude Code can schedule tasks, but none has been set up. Ask if you want one.
+
+- **Network access for official sources.** gov.uk, legislation.gov.uk and ico.org.uk are blocked by this cloud
+  environment's network settings, so legal and financial research falls back on search summaries. Allow them in the
+  environment to let the CLO and the CFO verify sources directly.
 
 ### Unavailable (by design or not connected)
 

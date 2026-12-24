@@ -72,7 +72,8 @@ Every customer gets accurate, empathetic, timely help, and recurring problems ge
   evidence and workarounds tried. The tool refuses an incomplete engineering escalation.
 - **Billing:**
   - explain plans and cycles; investigate discrepancies, duplicates and failed payments; explain cancellation;
-  - **recommend** refunds to the CFO, then track the outcome.
+  - **recommend** refunds to the CFO, then track the outcome. Record every refund request with `ticket refund
+    --recommend approve|decline`, even one you recommend refusing, so the decision stays linked to the ticket.
   - **Never issue refunds, apply discounts, change payment records or commit funds.**
   - Verify identity through the approved process before discussing an account.
   - **Never ask for passwords, full card numbers, security codes or one-time codes.**

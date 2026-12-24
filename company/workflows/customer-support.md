@@ -21,7 +21,7 @@ Every customer issue follows these 10 steps. **Customer Support coordinates cust
 | 4 | Support | Route to the specialist (`customer-support/escalations/escalation-matrix.md`) | `ticket escalate --to <dept>` (grants access to this ticket; opens a task) |
 | 5 | Receiving department | Investigate and record findings | `ticket finding --as <dept> --text …` |
 | 6 | Support | Consolidate the findings; draft the reply (`templates/support-reply.md`) | Draft file |
-| 7 | Support | Get any approval needed: every external reply until a communication policy is approved; refunds always | `approval add` / `ticket refund` |
+| 7 | Support | Get any approval needed: every external reply until a communication policy is approved; refunds always: every refund request, recommended or not, goes through `ticket refund --recommend approve\|decline` so it stays linked to the ticket | `approval add` / `ticket refund` |
 | 8 | Founder or Support | Send through an **authorised, configured** channel (none today: the Founder sends) | — |
 | 9 | Support | Confirm the outcome; record the resolution and evidence | `ticket resolve --resolution … --evidence …` |
 | 10 | Support | Prevent recurrence: root cause, Voice of Customer, task for the owning department | `ticket update --root-cause …`; `/customer-feedback` |
