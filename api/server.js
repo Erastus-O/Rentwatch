@@ -1,0 +1,56 @@
+// Vercel entry for the RentWatch server. One codebase, three Vercel projects, chosen by RW_SURFACE:
+//   site  → the public website (static; this function answers 404)
+//   app   → app.rentwatch.org.uk, the landlord and tenant app
+//   admin → admin.rentwatch.org.uk, the staff platform (ADMIN_HOST makes the server serve only the console there)
+// The server keeps its synchronous database interface; on Vercel it talks to Supabase Postgres (DATABASE_URL) through
+// the worker in src/server/pg.js. Deploy functions in Dublin (dub1), next to the Supabase project in eu-west-1.
+import pg from 'pg'; // traced into the bundle for the database worker
+import { createApp } from '../src/server/app.js';
+
+void pg;
+const env = process.env;
+let app, lastJobs = 0;
+
+// Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.
+const derived = name => (env.APP_SECRET ? `${env.APP_SECRET}:${name}` : null);
+
+function make() {
+  return createApp({
+    database: env.RW_DB === 'pglite' ? { driver: 'pglite' } : { driver: 'pg', url: env.DATABASE_URL }, // pglite: local smoke tests only
+    demo: env.DEMO_MODE === 'true', // off unless explicitly on: never a demo by accident in production
+    webhookSecret: env.WEBHOOK_SECRET || derived('billing'),
+    paymentsSecret: env.PAYMENTS_WEBHOOK_SECRET || derived('payments'),
+    secureCookies: true,
+    publicUrl: env.PUBLIC_URL || '',
+    dispatchDelayMs: Number(env.DISPATCH_DELAY_MS ?? 30000),
+    adminHost: env.ADMIN_HOST || 'admin.rentwatch.org.uk', // staff API only on the admin host, whichever project serves it
+    paymentEnv: env.PAYMENT_ENV || 'test',
+    stripe: env.STRIPE_SECRET_KEY ? { secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, priceId: env.STRIPE_PRICE_ID, premiumPriceId: env.STRIPE_PREMIUM_PRICE_ID, publicUrl: env.PUBLIC_URL || '' } : null,
+    log: (level, e) => console.error(new Date().toISOString(), level, e?.stack || e),
+  });
+}
+
+// Light background work after a request, at most once a minute per instance (the daily cron does the rest).
+function jobs() {
+  if (Date.now() - lastJobs < 60e3) return;
+  lastJobs = Date.now();
+  setImmediate(() => {
+    try { app.deps.outbox.process(); app.deps.collections.processInbox().catch(e => console.error(e)); } catch (e) { console.error(e); }
+  });
+}
+
+export default function handler(req, res) {
+  if (!['app', 'admin'].includes(env.RW_SURFACE)) { res.statusCode = 404; return res.end('Not found'); }
+  if (!env.DATABASE_URL || !(env.WEBHOOK_SECRET || env.APP_SECRET)) {
+    res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.end('RentWatch is being set up. The database connection or application secret is not configured yet.');
+  }
+  // vercel.json rewrites every path to this function and passes the original path as __p.
+  const u = new URL(req.url, 'http://local');
+  const p = u.searchParams.get('__p');
+  if (p !== null) { u.searchParams.delete('__p'); req.url = (p.startsWith('/') ? p : '/' + p) + (u.search || ''); }
+  if (env.RW_SURFACE === 'app' && (req.url === '/' || req.url.startsWith('/?'))) req.url = '/app' + req.url.slice(1); // the app's home is the app, not the website
+  app ||= make();
+  res.on('finish', jobs);
+  app.server.emit('request', req, res);
+}

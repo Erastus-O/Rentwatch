@@ -2,6 +2,24 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npm run build:site-preview",
-  "outputDirectory": "dist/site"
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "outputDirectory": "dist/vercel",
+  "regions": ["dub1"],
+  "functions": {
+    "api/server.js": { "includeFiles": "{public/**,src/**}", "maxDuration": 60 },
+    "api/cron.js": { "includeFiles": "{public/**,src/**}", "maxDuration": 300 }
+  },
+  "crons": [{ "path": "/api/cron", "schedule": "17 6 * * *" }],
+  "rewrites": [
+    {
+      "source": "/((?!api/cron$).*)",
+      "has": [{ "type": "host", "value": "^(app|admin)\\.rentwatch\\.org\\.uk$" }],
+      "destination": "/api/server?__p=/$1"
+    },
+    {
+      "source": "/((?!api/cron$).*)",
+      "has": [{ "type": "host", "value": "^rentwatch-(app|admin)[a-z0-9-]*\\.vercel\\.app$" }],
+      "destination": "/api/server?__p=/$1"
+    }
+  ]
 }
