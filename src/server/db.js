@@ -96,7 +96,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   status TEXT NOT NULL CHECK (status IN ('queued','sent','delivered','failed','cancelled')),
   dedupe_key TEXT NOT NULL UNIQUE,
   attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, available_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  provider_id TEXT
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
   org_id TEXT PRIMARY KEY REFERENCES orgs(id),
@@ -248,6 +249,7 @@ export function openDb(file = ':memory:', { driver = null, url = null } = {}) {
   if (driver === 'pg' || driver === 'pglite') {
     const db = openPg({ driver, url });
     db.exec(SCHEMA);
+    db.exec('ALTER TABLE outbox ADD COLUMN IF NOT EXISTS provider_id TEXT'); // added after the first Supabase schema
     return db;
   }
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -282,6 +284,8 @@ function migrate(db) {
   if (wd && !String(wd.sql).includes('provider_ref')) db.exec('ALTER TABLE withdrawals ADD COLUMN provider_ref TEXT');
   // Plans: Basic or Premium once paid (the trial has none), the plan chosen at checkout, and the fee RentWatch covers.
   const subCols = db.prepare(`PRAGMA table_info(subscriptions)`).all().map(c => c.name);
+  const obCols = db.prepare(`PRAGMA table_info(outbox)`).all().map(c => c.name);
+  if (!obCols.includes('provider_id')) db.exec('ALTER TABLE outbox ADD COLUMN provider_id TEXT');
   if (!subCols.includes('plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN plan TEXT');
   if (!subCols.includes('pending_plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN pending_plan TEXT');
   const payCols = db.prepare(`PRAGMA table_info(payments)`).all().map(c => c.name);

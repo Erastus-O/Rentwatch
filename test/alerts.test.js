@@ -7,7 +7,7 @@ before(async () => { env = await start(); });
 after(() => env.close());
 const post = (path, body) => fetch(env.base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify(body) })
   .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }));
-const mail = to => env.app.deps.db.all(`SELECT subject, body FROM outbox WHERE kind = 'alert' AND recipient = ? ORDER BY created_at, rowid`, to);
+const mail = to => env.app.deps.db.all(`SELECT id FROM outbox WHERE kind = 'alert' AND recipient = ? ORDER BY created_at, rowid`, to).map(r => env.app.deps.outbox.read(r.id));
 const tokenIn = (body, kind) => body.match(new RegExp(`alerts\\?${kind}=([\\w.-]+)`))[1];
 const GOOD = { title: 'Garden flat in Headingley', type: 'flat', area: 'Headingley, Leeds', district: 'LS6', bedrooms: 2, rent: '950', deposit: '1096', holding: '219',
   available: '2027-02-01', epc: 'C', councilTax: 'B', furnished: 'unfurnished', description: 'A bright flat near the park with a modern kitchen and good transport links.' };

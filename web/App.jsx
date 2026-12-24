@@ -5,7 +5,7 @@ import { Toast } from '@nokgridcore/ui/toast';
 import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
 import { Btn, Banner, Dialog } from './ui.jsx';
-import { Access, AccessSwitch } from './access.jsx';
+import { Access, AccessSwitch, takeEmailLink } from './access.jsx';
 import { Payments } from './wallet.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
@@ -88,6 +88,8 @@ export function App() {
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
       // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
+      const link = await takeEmailLink(v);
+      if (link) { setUI({ access: link.access }); if (link.message) toast(link.message); }
       // From the website's pricing: /app#subscribe-basic or #subscribe-premium. Sign up (or in) first, then pay.
       const plan = (v.match(/^subscribe-(basic|premium)$/) || [])[1];
       if (plan) { try { sessionStorage.setItem('rw_plan', plan); } catch { /* private mode */ } setUI({ access: 'signup', view: 'settings', stab: 'subscription' }); history.replaceState(null, '', location.pathname); }

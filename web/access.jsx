@@ -11,6 +11,17 @@ const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', rese
 // Working data for the access flow lives in memory only, never in storage.
 const A_ = {};
 
+// Links in RentWatch emails: /app#verify=TOKEN confirms the email address; /app#reset=TOKEN opens the new-password form.
+// The token is taken out of the address bar straight away.
+export async function takeEmailLink(v) {
+  const m = v.match(/^(verify|reset)=([A-Za-z0-9_-]{16,})$/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname);
+  if (m[1] === 'reset') { A_.resetToken = m[2]; return { access: 'reset' }; }
+  try { await api('POST', '/api/auth/verify', { token: m[2] }); return { access: 'signin', message: 'Email verified. Sign in to continue.' }; }
+  catch (e) { return { access: 'signin', message: e.message }; }
+}
+
 // Password strength. Only the length is required (the server checks it too); the rest is advice.
 const PW_TIPS = [
   [p => p.length >= 10, 'Use at least 10 characters.'],

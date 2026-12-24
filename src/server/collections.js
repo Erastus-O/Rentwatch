@@ -455,7 +455,7 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
         if (!e) return { state: 'succeeded', duplicate: true };
         t.rev++;
         audit(t.id, t.orgId, `Rent of ${gbp(pi.amount_received)} collected by Direct Debit. Balance now ${gbp(Math.max(0, bal(t)))}.`, 'shared');
-        outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'receipt', dedupe: 'receipt:' + pi.id, subject: 'Rent received', body: `${gbp(pi.amount_received)} received.` });
+        outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'receipt', channel: 'email', recipient: t.tenant?.email || null, dedupe: 'receipt:' + pi.id, subject: 'Rent received', body: `${gbp(pi.amount_received)} received for ${t.address}. Thank you. Your statement in RentWatch shows the updated balance.` });
         const ucase = db.get(`SELECT id FROM cases WHERE key = ? AND status NOT IN ('resolved','closed')`, 'collect-unknown:' + a.id);
         if (ucase) ops.setProviderPending(ucase.id, false);
         return { state: 'succeeded', credited: pi.amount_received };

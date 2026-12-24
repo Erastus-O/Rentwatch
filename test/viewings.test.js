@@ -13,7 +13,7 @@ const pub = (path, body) => fetch(env.base + path, { method: body ? 'POST' : 'GE
   .then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }));
 const day = addDays(T0(), 20);
 const mine = async () => (await o.get('/api/state')).data.listings.find(l => l.id === live.id);
-const mails = to => env.app.deps.db.all(`SELECT subject, body FROM outbox WHERE recipient = ? ORDER BY created_at, rowid`, to);
+const mails = to => env.app.deps.db.all(`SELECT id FROM outbox WHERE recipient = ? ORDER BY created_at, rowid`, to).map(r => env.app.deps.outbox.read(r.id));
 
 test('the landlord opens viewing times; they split into slots; overlaps and bad times are refused', async () => {
   const add = b => o.post(`/api/listings/${live.id}/availability`, b);

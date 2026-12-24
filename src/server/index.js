@@ -27,7 +27,7 @@ if (demo && !db.get('SELECT id FROM orgs LIMIT 1')) {
 }
 
 // Background work: dispatch the outbox every few seconds; post due charges and reconcile hourly.
-setInterval(() => { try { outbox.process(); } catch (e) { console.error(e); } }, 3000).unref();
+setInterval(() => { try { outbox.process().catch(e => console.error(e)); } catch (e) { console.error(e); } }, 3000).unref();
 setInterval(() => { try { repo.syncAll(); app.deps.payments.sendReminders(); app.deps.insurance.sendReminders(); app.deps.alerts.run(); app.deps.payments.retryFeeCovers().catch(() => {}); for (const o of db.all('SELECT org_id FROM subscriptions')) app.deps.billing.syncQuantity(o.org_id).catch(() => {}); } catch (e) { console.error(e); } }, 36e5).unref();
 
 app.server.listen(port, () => console.log(`RentWatch on http://localhost:${port}${demo ? ' (demo mode)' : ''}`));

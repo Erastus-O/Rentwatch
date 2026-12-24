@@ -6,6 +6,7 @@ import { openDb, wipe } from './db.js';
 import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
+import { makeMailer } from './mailer.js';
 import { makeMarket } from './market.js';
 import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
@@ -56,11 +57,15 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
-  const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });
+  const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs, sealSecret, log, mailer: mailer || makeMailer({
+    apiKey: process.env.BREVO_API_KEY, from: process.env.EMAIL_FROM || undefined, fromName: process.env.EMAIL_FROM_NAME || undefined,
+    replyTo: process.env.EMAIL_REPLY_TO, mode: process.env.EMAIL_MODE, allowlist: process.env.EMAIL_ALLOWLIST, demo }) });
+  const appLink = hash => `${publicUrl || ''}/app#${hash}`;
+  const sendNow = () => outbox.process().catch(e => log('error', e)); // codes and links should not wait for the worker
   // Stripe processes every payment once configured; without a secret key the simulated provider stands in.
   const stripe = makeStripe(stripeOpts || {});
   const billing = makeBilling(db, { secret: webhookSecret, stripe });
@@ -230,9 +235,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'owner', ?,?,?,0,?,?,?)`, userId, orgId, name, email, hash, TERMS_VERSION, now(), now());
       billing.ensure(orgId);
       const token = auth.issueToken('verify', userId, 864e5);
-      outbox.enqueue({ orgId, kind: 'verify', channel: 'email', recipient: email, subject: 'Verify your RentWatch email', body: 'Open your verification link. It works once and expires in 24 hours.', dedupe: 'verify:' + sha256(token) });
+      outbox.enqueue({ orgId, kind: 'verify', channel: 'email', recipient: email, subject: 'Verify your RentWatch email', body: `Confirm your email address to finish setting up RentWatch:\n${appLink('verify=' + token)}\n\nThe link works once and expires in 24 hours. If you didn't sign up, ignore this email.`, dedupe: 'verify:' + sha256(token) });
       return token;
     });
+    await sendNow();
     return { ok: true, email, demo: demo ? { verifyToken: r } : undefined };
   }, { auth: false });
   route('POST', '/api/auth/verify', ({ body }) => {
@@ -241,11 +247,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     db.run('UPDATE users SET verified = 1 WHERE id = ?', userId);
     return { ok: true };
   }, { auth: false });
-  route('POST', '/api/auth/resend-verification', ({ user }) => {
+  route('POST', '/api/auth/resend-verification', async ({ user }) => {
     ownerOnly(user);
     if (user.verified) return { ok: true };
     const token = auth.issueToken('verify', user.id, 864e5);
-    outbox.enqueue({ orgId: user.org_id, kind: 'verify', channel: 'email', recipient: user.email, subject: 'Verify your RentWatch email', body: 'Your new verification link. Earlier links no longer work.', dedupe: 'verify:' + sha256(token) });
+    outbox.enqueue({ orgId: user.org_id, kind: 'verify', channel: 'email', recipient: user.email, subject: 'Verify your RentWatch email', body: `Your new verification link:\n${appLink('verify=' + token)}\n\nEarlier links no longer work. This one expires in 24 hours.`, dedupe: 'verify:' + sha256(token) });
+    await sendNow();
     return { ok: true, demo: demo ? { verifyToken: token } : undefined };
   });
   route('POST', '/api/auth/signin', async ({ body, res }) => {
@@ -257,7 +264,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     auth.clearFails('signin:' + email);
     if (u.role === 'tenant') { setCookie(res, auth.createSession(u.id)); return { ok: true }; }
     const { pending, code } = auth.issueMfa(u.id);
-    outbox.enqueue({ orgId: u.org_id, kind: 'mfa', channel: 'email', recipient: u.email, subject: 'Your RentWatch sign-in code', body: 'Your sign-in code expires in 5 minutes.', dedupe: 'mfa:' + pending });
+    outbox.enqueue({ orgId: u.org_id, kind: 'mfa', channel: 'email', recipient: u.email, subject: 'Your RentWatch sign-in code', body: `Your RentWatch sign-in code is ${code}.\n\nIt expires in 5 minutes. If you didn't try to sign in, change your password.`, dedupe: 'mfa:' + pending });
+    await sendNow();
     return { ok: true, mfa: true, pending, demo: demo ? { code } : undefined };
   }, { auth: false });
   route('POST', '/api/auth/mfa', ({ body, res }) => {
@@ -265,14 +273,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     setCookie(res, auth.createSession(userId));
     return { ok: true };
   }, { auth: false });
-  route('POST', '/api/auth/recover', ({ body }) => {
+  route('POST', '/api/auth/recover', async ({ body }) => {
     const email = String(body.email || '').trim().toLowerCase();
     const u = db.get('SELECT * FROM users WHERE email = ?', email);
     let token;
     if (u) {
       token = auth.issueToken('reset', u.id, 36e5);
-      outbox.enqueue({ orgId: u.org_id, kind: 'reset', channel: 'email', recipient: email, subject: 'Reset your RentWatch password', body: 'Your reset link expires in 1 hour.', dedupe: 'reset:' + sha256(token) });
+      outbox.enqueue({ orgId: u.org_id, kind: 'reset', channel: 'email', recipient: email, subject: 'Reset your RentWatch password', body: `Reset your password with this link:\n${appLink('reset=' + token)}\n\nIt works once and expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.`, dedupe: 'reset:' + sha256(token) });
     }
+    await sendNow();
     return { ok: true, demo: demo && token ? { resetToken: token } : undefined };
   }, { auth: false });
   route('POST', '/api/auth/reset', async ({ body }) => {
