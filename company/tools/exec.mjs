@@ -96,9 +96,10 @@ function checkVersion(rec, expect) {
   if (expect === undefined) fail(`${rec.id} is at version ${rec.version}. Read it first, then pass --expect-version ${rec.version} so a newer change by someone else isn't overwritten.`);
   if (Number(expect) !== rec.version) fail(`Conflict: ${rec.id} is now at version ${rec.version}, not ${expect}. Someone changed it since you read it (last change by ${rec.history.at(-1)?.by || 'unknown'}). Read it again and reapply your change.`);
 }
-function change(rec, by, fields, note) {
+function change(rec, by, fields, note, redact = []) {
   const diff = {};
-  for (const [k, v] of Object.entries(fields)) if (v !== undefined && JSON.stringify(rec[k]) !== JSON.stringify(v)) { diff[k] = { from: rec[k] ?? null, to: v }; rec[k] = v; }
+  // Redacted fields (personal pay, for example) are changed but never copied into the history.
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && JSON.stringify(rec[k]) !== JSON.stringify(v)) { diff[k] = redact.includes(k) ? { from: '[redacted]', to: '[redacted]' } : { from: rec[k] ?? null, to: v }; rec[k] = v; }
   if (!Object.keys(diff).length && !note) fail('Nothing to change.');
   rec.version += 1; rec.updated = TODAY();
   rec.history.push({ version: rec.version, at: NOW(), by, changes: diff, note: note || '' });
@@ -109,7 +110,7 @@ function change(rec, by, fields, note) {
 export function addTask(o) {
   return withLock(() => {
     const db = load('task');
-    const by = agent(o.by || 'ea', 'author');
+    const by = agent(need(o.by, '--by (who is creating the task)'), 'author');
     const status = o.status || 'Assigned';
     if (!STATUSES.includes(status)) fail(`Status must be one of: ${STATUSES.join(', ')}.`);
     if (!['Backlog', 'Assigned', 'In Progress'].includes(status)) fail('A new task starts as Backlog, Assigned or In Progress.');
@@ -141,6 +142,10 @@ export function updateTask(tid, o) {
     if (o.status) {
       if (!STATUSES.includes(o.status)) fail(`Status must be one of: ${STATUSES.join(', ')}.`);
       if (['Completed', 'Cancelled'].includes(t.status)) fail(`${t.id} is ${t.status}. Create a new task instead of reopening it.`);
+      // A task waiting on the Founder stays there until the Founder decides (or the CEO or Founder cancels it).
+      const pend = t.approvalId && load('approval').items.find(x => x.id === t.approvalId);
+      if (t.status === 'Awaiting Founder Approval' && pend?.status === 'Pending' && !(o.status === 'Cancelled' && ['ceo', 'founder'].includes(by)))
+        fail(`${t.id} is waiting on the Founder's decision on ${pend.id}. Add your review with --evidence or --note; the status changes when the Founder decides.`);
       fields.status = o.status;
     }
     if (o.priority) { const p = o.priority.toUpperCase(); if (!PRIORITIES.includes(p)) fail(`Priority must be one of: ${PRIORITIES.join(', ')}.`); if (p !== t.priority && !['ceo', 'founder'].includes(by)) fail('Only the CEO or the Founder sets priorities.'); fields.priority = p; }
@@ -622,6 +627,7 @@ export function updateTicket(id, o) {
     if (o.firstResponse) f.firstResponse = NOW();
     if (o.evidence) f.evidence = [...t.evidence, ...list(o.evidence)];
     if (o.rootCause) f.rootCause = o.rootCause;
+    if (o.related) { const rel = list(o.related); const all = rload('ticket').items; for (const r of rel) if (!all.some(x => x.id === r)) fail(`Ticket ${r} doesn't exist.`); f.related = [...new Set([...(t.related || []), ...rel])]; }
     if (o.csat) { const c = Number(o.csat); if (!(c >= 1 && c <= 5)) fail('CSAT is 1 to 5, and only as the customer gave it.'); f.csat = c; }
     if (o.action) f.actions = [...t.actions, { at: NOW(), by: as, text: o.action }];
     change(t, as, f, o.note); rsave('ticket', db);
@@ -648,6 +654,8 @@ export function escalateTicket(tid, o) {
     const access = t.access.includes(to) ? t.access : [...t.access, to];
     const esc = [...t.escalations, { at: NOW(), by: as, to, summary, details }];
     change(t, as, { status: 'Escalated', access, escalations: esc }, `Escalated to ${to}`);
+    // tickets linked to this one (the same issue from other customers) are shared with the department too
+    for (const r of t.related || []) { const rt = db.items.find(x => x.id === r); if (rt && !rt.access.includes(to)) { change(rt, as, { access: [...rt.access, to] }, `Shared with ${to} as related to ${t.id}`); rlog(as, `grant ${to}`, rt.id, true, `related to ${t.id}`); } }
     rsave('ticket', db);
     rlog(as, `grant ${to}`, t.id, true, 'escalation');
     // the department's task (no customer details)
@@ -823,6 +831,9 @@ export function addContract(o) {
     const by = agent(need(o.by, '--by'), 'author');
     const status = o.status || 'Draft';
     if (!['Draft', 'Under review', 'Awaiting Founder approval'].includes(status)) fail('A new contract starts as Draft, Under review or Awaiting Founder approval. Only the Founder makes one Active (signing is Level 3).');
+    // Employment contracts concern an identifiable person: no pay and no names in this shared register. The signed
+    // contract and its terms go in the restricted store (record add --domain hr --type contract).
+    if (String(o.type).toLowerCase() === 'employment' && o.value) fail('Employment contracts carry no pay in the shared contract register. Keep the draft with its pay in the restricted store (record add --domain legal --type employment-contract, then record grant --to chro), and refer to the record ID here.');
     const db = load('contract');
     const c = { id: id('contract', db.next), title: need(o.title, '--title'), counterparty: need(o.counterparty, '--counterparty'), type: need(o.type, '--type'), value: o.value || '',
       start: isoDate(o.start, '--start'), renewal: isoDate(o.renewal, '--renewal'), noticeDays: o.notice ? Number(o.notice) : null, owner: agent(o.owner || 'clo', 'owner'), status,
@@ -837,11 +848,14 @@ export function setContract(cid, o) {
     const db = load('contract'), c = db.items.find(x => x.id === cid);
     if (!c) fail(`Contract ${cid} doesn't exist.`);
     const by = agent(need(o.by, '--by'), 'author');
-    if (!CONTRACT_STATUSES.includes(o.status)) fail(`Status must be one of: ${CONTRACT_STATUSES.join(', ')}.`);
+    if (o.status && !CONTRACT_STATUSES.includes(o.status)) fail(`Status must be one of: ${CONTRACT_STATUSES.join(', ')}.`);
     if (['Active', 'Terminated'].includes(o.status) && by !== 'founder') fail(`Only the Founder signs or terminates a contract (${o.status}).`);
+    const value = o.value === undefined ? undefined : o.value === true ? '' : String(o.value);
+    if (value && c.type === 'employment') fail('Employment contracts carry no pay in the shared contract register.');
     checkVersion(c, o.expectVersion);
-    change(c, by, { status: o.status, renewal: o.renewal ? isoDate(o.renewal, '--renewal') : undefined }, o.note);
-    save('contract', db); log(by, `Contract ${c.id} is now ${o.status}.`);
+    change(c, by, { status: o.status, value, counterparty: o.counterparty, renewal: o.renewal ? isoDate(o.renewal, '--renewal') : undefined }, o.note, c.type === 'employment' ? ['value', 'counterparty'] : []);
+    if (c.type === 'employment' && value !== undefined) for (const h of c.history) for (const k of ['value', 'counterparty']) if (h.changes?.[k]) h.changes[k] = { from: '[redacted]', to: '[redacted]' };
+    save('contract', db); log(by, `Contract ${c.id} updated${o.status ? ` to ${o.status}` : ''}.`);
     return c;
   });
 }
@@ -866,7 +880,7 @@ function args(argv) {
 }
 const HELP = `Executive operating system registers
 
-  task add --title T --owner cfo --deliverable D --criteria C (--due 2027-01-31 | --review DATE)
+  task add --by ROLE --title T --owner cfo --deliverable D --criteria C (--due 2027-01-31 | --review DATE)
            [--priority P0-P3] [--support cto,cmo] [--depends T-0001] [--approval none|ceo|founder] [--project P] [--by ea]
   task update T-0001 --by cfo --expect-version N [--status S] [--evidence E] [--reason R --blocked-by T-0002] [--due D] [--priority P] [--owner A] [--note N]
   task show T-0001 | task list [--status S] [--owner A] [--overdue] [--open]
@@ -882,7 +896,7 @@ const HELP = `Executive operating system registers
   metric set --area finance --key mrr --value 0 --unit GBP --period 2026-12 --source "where it came from" --kind actual|forecast|estimate|assumption|benchmark --by cfo
   ticket add --as support --customer-ref REF --channel email --category C --description D --impact I [--priority P0-P3] [--evidence E]
   ticket show|list TK-0001 --as ROLE --reason R          (access-checked and logged)
-  ticket update TK-0001 --as ROLE --expect-version N [--status S] [--action A] [--first-response] [--evidence E] [--csat 1-5] [--root-cause R]
+  ticket update TK-0001 --as ROLE --expect-version N [--status S] [--action A] [--first-response] [--evidence E] [--csat 1-5] [--root-cause R] [--related TK-0004]
   ticket escalate TK-0001 --as support --to cto|cfo|cpo|cmo|clo|chro|ceo --summary S --expect-version N
            (to cto also: --expected --actual --steps --environment --frequency --workarounds)
   ticket finding TK-0001 --as ROLE --text T [--root-cause R]
@@ -899,7 +913,7 @@ const HELP = `Executive operating system registers
   legalrisk update LR-0001 --by clo --expect-version N [--status Open|Mitigating|Closed|Accepted] [--severity S] [--review DATE]
   legalrisk list
   contract add --by clo --title T --counterparty C --type T [--value V] [--start D] [--renewal D] [--notice DAYS] [--status Draft|Under review|Awaiting Founder approval]
-  contract set C-0001 --by founder --status Active|... --expect-version N
+  contract set C-0001 --by founder|clo --expect-version N [--status Active|...] [--value V | --value (clears)] [--counterparty C]
   contract list
   init                      create any missing register and the dashboard
   dashboard                 regenerate company-dashboard.md and print a summary

@@ -34,6 +34,7 @@ test('rejects invalid status, priority, agent, missing fields and unknown depend
   assert.throws(() => X.addTask(base({ criteria: '' })), /criteria/);
   assert.throws(() => X.addTask(base({ due: undefined })), /due/);
   assert.throws(() => X.addTask(base({ depends: 'T-0099' })), /Dependency/);
+  assert.throws(() => X.addTask(base({ by: undefined })), /--by/);
   const t = X.addTask(base());
   assert.throws(() => X.updateTask(t.id, { by: 'cfo', expectVersion: 1, status: 'Done' }), /Status must be/);
 });
@@ -82,10 +83,12 @@ test('Founder approval gate: agents cannot approve; task cannot complete until t
   const t = X.addTask(base({ owner: 'cto', title: 'FICTIONAL production deploy', approval: 'founder' }));
   const a = X.addApproval({ title: 'Deploy to production', by: 'cto', reason: 'Release 1.0', task: t.id, cost: '£0' });
   assert.equal(X.tasks()[0].status, 'Awaiting Founder Approval');
-  assert.throws(() => X.updateTask(t.id, { by: 'cto', expectVersion: 2, status: 'Completed', evidence: 'url' }), /needs Founder approval/);
+  assert.throws(() => X.updateTask(t.id, { by: 'cto', expectVersion: 2, status: 'Completed', evidence: 'url' }), /needs Founder approval|waiting on the Founder's decision/);
   assert.throws(() => X.decideApproval(a.id, { by: 'ceo', decision: 'approved', expectVersion: 1 }), /Founder's decision/);
+  assert.throws(() => X.updateTask(t.id, { by: 'cto', expectVersion: 2, status: 'Under Review' }), /waiting on the Founder's decision/);
+  assert.equal(X.updateTask(t.id, { by: 'cto', expectVersion: 2, evidence: 'review.md' }).status, 'Awaiting Founder Approval');
   X.decideApproval(a.id, { by: 'founder', decision: 'approved', expectVersion: 1, note: 'Go' });
-  const t2 = X.tasks()[0];
+  const t2 = X.tasks().find(x => x.id === t.id);
   assert.equal(t2.status, 'In Progress');
   assert.equal(X.updateTask(t.id, { by: 'cto', expectVersion: t2.version, status: 'Completed', evidence: 'https://example.test/deploy' }).status, 'Completed');
   assert.throws(() => X.decideApproval(a.id, { by: 'founder', decision: 'rejected', expectVersion: 2 }), /already Approved/);
@@ -150,7 +153,7 @@ test('recall finds earlier work in the knowledge base', () => {
 
 test('CLI exits with code 2 and a plain refusal on a rule breach', () => {
   const env = { ...process.env };
-  const r = spawnSync(process.execPath, [CLI, 'task', 'add', '--title', 'x', '--owner', 'cfo', '--deliverable', 'd', '--criteria', 'c', '--due', '2027-01-20', '--priority', 'P7'], { env, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, 'task', 'add', '--by', 'ceo', '--title', 'x', '--owner', 'cfo', '--deliverable', 'd', '--criteria', 'c', '--due', '2027-01-20', '--priority', 'P7'], { env, encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /Refused: Priority must be one of/);
   const ok = spawnSync(process.execPath, [CLI, 'dashboard'], { env, encoding: 'utf8' });
@@ -211,6 +214,11 @@ test('refunds: Support recommends, only the Founder approves, and a refund canno
 test('privacy requests get the one-month statutory deadline and route to Legal', () => {
   const t = tk({ category: 'privacy', description: 'FICTIONAL erasure request', priority: 'P2' });
   assert.equal(t.legalDeadline, '2027-02-10');
+  const t2 = tk({ category: 'usability' });
+  assert.deepEqual(X.updateTicket(t2.id, { as: 'support', expectVersion: 1, related: t.id }).related, [t.id]);
+  assert.throws(() => X.updateTicket(t2.id, { as: 'support', expectVersion: 2, related: 'TK-0099' }), /doesn't exist/);
+  X.escalateTicket(t2.id, { as: 'support', to: 'cpo', summary: 'Findability', expectVersion: 2 });
+  assert.equal(X.showTicket(t.id, { as: 'cpo', reason: 'related ticket' }).id, t.id); // linked ticket shared on escalation
   assert.equal(X.ROUTES.privacy, 'clo');
 });
 
@@ -234,8 +242,12 @@ test('legal risks: severity enforced, critical escalated, only the Founder accep
   assert.equal(X.dashboard().legalHealth, 'RED');
   assert.throws(() => X.updateLegalRisk(r.id, { by: 'ceo', expectVersion: 1, status: 'Accepted' }), /Only the Founder accepts/);
   assert.throws(() => X.addContract({ by: 'clo', title: 'FICTIONAL employment contract', counterparty: 'Candidate', type: 'employment', status: 'Active' }), /Only the Founder makes one Active/);
+  assert.throws(() => X.addContract({ by: 'clo', title: 'FICTIONAL employment contract', counterparty: 'RR-0001', type: 'employment', value: '£55,000', status: 'Under review' }), /no pay in the shared contract register/);
   const c = X.addContract({ by: 'clo', title: 'FICTIONAL employment contract', counterparty: 'FICTIONAL candidate', type: 'employment', status: 'Under review' });
   assert.throws(() => X.setContract(c.id, { by: 'ceo', status: 'Active', expectVersion: 1 }), /Only the Founder signs/);
+  assert.throws(() => X.setContract(c.id, { by: 'clo', value: '£55,000', expectVersion: 1 }), /no pay/);
+  const c2 = X.setContract(c.id, { by: 'clo', counterparty: 'RR-0001', expectVersion: 1 });
+  assert.doesNotMatch(JSON.stringify(c2.history), /FICTIONAL candidate/); // names on employment contracts never kept in history
 });
 
 test('dashboard shows the HR, legal and support sections with GREY where nothing is recorded', () => {

@@ -2,11 +2,11 @@
 title: Company profile
 author: Chief Executive Officer
 created: 2026-12-23
-last_updated: 2026-12-23
-version: 0.3
-status: Draft (onboarding in progress: sections A and B answered)
+last_updated: 2026-12-24
+version: 0.4
+status: Draft (onboarding in progress: sections A to C answered)
 project: Founder onboarding
-sources: Founder, onboarding, 2026-12-23 (sections A and B); repository README.md, CLAUDE.md, src/shared/domain.js (read 2026-12-23)
+sources: Founder, onboarding, 2026-12-23 (sections A to C); repository README.md, CLAUDE.md, src/shared/domain.js (read 2026-12-23)
 ---
 
 # Company profile
@@ -32,12 +32,13 @@ Facts marked **[Founder]** were confirmed by the Founder in onboarding. Facts ma
 | Mission, vision, values | Unknown | Unknown |
 | Legal entity | Unknown | Unknown |
 | Team and contractors | Unknown | Unknown |
-| Funding, cash, revenue, costs | Unknown | Unknown |
+| Startup capital, monthly budget, revenue, expenses (questions 11 to 14) | The Founder has no figures for these (2026-12-24). Not recorded as zero: the CFO treats them as unknown, keeps the financial model on placeholders, and can't state runway for spending requests | [Founder] 2026-12-24 |
 | Customers today | Unknown | Unknown |
 | Goals (12 months) | Unknown | Unknown |
 
 ## Change history
 
 - 0.1 (2026-12-23): drafted from the repository before onboarding.
+- 0.4 (2026-12-24): section C answered by the Founder: no figures for capital, budget, revenue or expenses.
 - 0.3 (2026-12-23): section B answered by the Founder (idea, problem, customers, products, business model incl. inventory partner fees).
 - 0.2 (2026-12-23): section A answered by the Founder (name, description, industry, country, stage, host).

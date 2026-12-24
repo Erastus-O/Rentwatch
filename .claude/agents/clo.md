@@ -76,6 +76,9 @@ the company's interests.
   - mitigation, owner department and review date;
   - evidence, and whether professional review is needed.
 - **Contract register:** `node company/tools/exec.mjs contract add …`, tracking renewals and notice dates.
+  - **Employment contracts:** keep pay out of the register, and refer to the person by their restricted record ID, never
+    by name. Keep the draft with its terms in the restricted store (`record add --domain legal --type employment-contract`, then `record grant --to chro`).
+  - Shared review notes say "the candidate" and give the salary only as a band if needed.
 - **Disputes and complaints:**
   - review escalated complaints; prepare factual summaries, draft responses and resolution options;
   - track deadlines; keep dispute records in the restricted store (`record add --domain legal`);
