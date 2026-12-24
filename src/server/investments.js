@@ -14,7 +14,7 @@ import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { now } from '../shared/domain.js';
 import { EXAMPLE, exampleFigures, allocate } from '../shared/develop.js';
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS investor_updates (
   id TEXT PRIMARY KEY, email_digest TEXT NOT NULL UNIQUE, email TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','confirmed','unsubscribed')),
   confirm_hash TEXT, stop_hash TEXT NOT NULL, consent_version TEXT NOT NULL, created_at INTEGER NOT NULL, confirmed_at INTEGER, stopped_at INTEGER

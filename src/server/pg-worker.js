@@ -26,6 +26,11 @@ async function open() {
   const ssl = /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false };
   db = new pg.Client({ connectionString: url, ssl, application_name: 'rentwatch' });
   await db.connect();
+  // RentWatch's tables live in their own schema, which Supabase's public API (PostgREST) does not expose.
+  const schema = (workerData.schema || 'rentwatch').replace(/[^a-z_]/g, '');
+  await db.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+  await db.query(`CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA extensions`).catch(() => db.query('CREATE EXTENSION IF NOT EXISTS citext'));
+  await db.query(`SET search_path TO ${schema}, extensions, public`);
   return {
     query: async (sql, params) => { const r = await db.query(sql, params); return { rows: r.rows, rowCount: r.rowCount ?? 0 }; },
     exec: async sql => { await db.query(sql); },

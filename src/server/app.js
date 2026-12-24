@@ -35,7 +35,14 @@ const STATIC = {
   '/build/site.css': ['public/build/site.css', 'text/css; charset=utf-8'],
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
+  '/admin': ['public/admin.html', 'text/html; charset=utf-8'],
+  '/build/admin.js': ['public/build/admin.js', 'text/javascript; charset=utf-8'],
+  '/build/admin.css': ['public/build/admin.css', 'text/css; charset=utf-8'],
 };
+// The admin platform (staff console) is separate from the app: on its own host it serves only the console and the
+// staff API; every other host refuses the staff API.
+const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
+const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect'];
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -49,7 +56,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET } } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -462,6 +469,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const sroute = (m, p, fn, opts) => route(m, p, ...S(fn, opts));
   sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true }; });
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, demo ? /^\d{6}$/.test(String(body.code || '')) : false));
+  sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles }; });
   sroute('GET', '/api/v1/ops/queue', ({ staff: s, url }) => ops.queue(s, Object.fromEntries(url.searchParams)));
   sroute('GET', '/api/v1/ops/scorecard', ({ staff: s }) => ops.scorecard(s));
@@ -619,6 +627,17 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   async function handle(req, res) {
     const url = new URL(req.url, 'http://local');
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    // Host separation. With ADMIN_HOST set (production: admin.rentwatch.org.uk), the admin host serves only the
+    // console and the staff API, and no other host serves the staff API. Without it (local runs, tests) both work.
+    if (adminHost) {
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0].toLowerCase();
+      const onAdmin = host === adminHost;
+      if (onAdmin) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        if (req.method === 'GET' && url.pathname === '/') url.pathname = '/admin';
+        if (!ADMIN_FILES.has(url.pathname) && !STAFF_API.test(url.pathname)) return send(res, 404, { error: 'Not found.' });
+      } else if (STAFF_API.test(url.pathname) || ADMIN_FILES.has(url.pathname)) return send(res, 404, { error: 'Not found.' });
+    }
     if (req.method === 'GET' && STATIC[url.pathname]) {
       const [file, type] = STATIC[url.pathname];
       let data;
@@ -691,7 +710,18 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }
 
   const server = createServer((req, res) => { handle(req, res).catch(e => { log('error', e); if (!res.headersSent) send(res, 500, { error: 'Server error.' }); }); });
-  return { server, deps, seed: async () => { await seed(deps); properties.migrate(); }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
+  return { server, deps, seed: async () => { await seed(deps); properties.migrate(); if (demo) await seedStaff(ops); }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
+}
+
+// Demo staff for the admin console (demo mode only). Two people, so the two-person rule can be tried.
+export const DEMO_STAFF = [
+  { name: 'Morgan Hale', email: 'ops@rentwatch.example', password: 'admin-demo-2026-ops', roles: ['manager', 'rent', 'support'] },
+  { name: 'Priya Shah', email: 'finance@rentwatch.example', password: 'admin-demo-2026-fin', roles: ['finance', 'reviewer', 'engineering'] },
+];
+async function seedStaff(ops) {
+  for (const s of DEMO_STAFF) { try { await ops.addStaff(s, 'seed'); } catch { /* already there */ } }
+  ops.openCase({ key: 'demo:report', type: 'payment_report', team: 'rent', priority: 'P1', title: 'Tenant reports a payment (FICTIONAL)', reason: 'Reported £350 paid on 17 December. Match independently verified funds before any credit.' });
+  ops.openCase({ key: 'demo:dev', type: 'developer_access', team: 'developers', priority: 'P2', title: 'Developer access request (FICTIONAL)', reason: 'Fictional Homes Ltd (Director), planning granted. Verify incorporation and authority.' });
 }
 
 function publicUser(u) { return { id: u.id, name: u.name, email: u.email, role: u.role, verified: !!u.verified, tenancyId: u.tenancy_id || null }; }

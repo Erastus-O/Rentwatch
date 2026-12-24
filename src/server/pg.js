@@ -42,11 +42,11 @@ export function translateDdl(sql) {
 }
 const SQLITE_WORDING = { 23505: 'UNIQUE constraint failed', 23514: 'CHECK constraint failed', 23502: 'NOT NULL constraint failed', 23503: 'FOREIGN KEY constraint failed' };
 
-export function openPg({ driver = 'pg', url } = {}) {
+export function openPg({ driver = 'pg', url, schema = process.env.RW_PG_SCHEMA || 'rentwatch' } = {}) {
   if (driver === 'pg' && !url) throw new Error('DATABASE_URL is required for Postgres.');
   const signal = new SharedArrayBuffer(4), flag = new Int32Array(signal);
   const { port1, port2 } = new MessageChannel();
-  const worker = new Worker(WORKER, { workerData: { driver, url, signal, port: port2 }, transferList: [port2] });
+  const worker = new Worker(WORKER, { workerData: { driver, url, schema, signal, port: port2 }, transferList: [port2] });
   worker.unref();
   function call(msg) {
     Atomics.store(flag, 0, 0);
@@ -93,6 +93,6 @@ export function openPg({ driver = 'pg', url } = {}) {
     },
     close: () => { try { call({ op: 'close' }); } finally { worker.terminate(); } },
   };
-  call({ op: 'exec', sql: 'CREATE EXTENSION IF NOT EXISTS citext' });
+  if (driver === 'pglite') call({ op: 'exec', sql: 'CREATE EXTENSION IF NOT EXISTS citext' });
   return wrapper;
 }

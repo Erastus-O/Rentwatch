@@ -18,7 +18,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { now, T0, bal, gbp } from '../shared/domain.js';
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS receiving_accounts (
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL, env TEXT NOT NULL, stripe_account TEXT NOT NULL, state TEXT NOT NULL,
   capabilities TEXT, requirements TEXT, effective_from INTEGER NOT NULL, effective_to INTEGER, last_verified INTEGER,

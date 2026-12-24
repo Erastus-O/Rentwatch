@@ -18,7 +18,7 @@ import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { now } from '../shared/domain.js';
 import { hashPassword, verifyPassword } from './auth.js';
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS staff (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, pw_hash TEXT NOT NULL,
   roles TEXT NOT NULL, mfa INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
@@ -132,6 +132,7 @@ export function makeOps(db, { clock = now, demo = false } = {}) {
     db.run('UPDATE staff SET mfa = 1 WHERE id = ?', row.staff_id);
     return { ok: true };
   }
+  const signOut = token => { if (token) db.run('DELETE FROM staff_sessions WHERE token_hash = ?', sha(token)); };
   function session(token) {
     const row = token && db.get('SELECT * FROM staff_sessions WHERE token_hash = ?', sha(token));
     if (!row || row.expires_at < clock()) return null;
@@ -180,7 +181,8 @@ export function makeOps(db, { clock = now, demo = false } = {}) {
     const r = getCase(id);
     if (!canSeeTeam(s, r.team)) { audit(s.id, 'case.read.denied', id); throw notFound(); }
     audit(s.id, 'case.read', id);
-    return { ...caseRow(r), events: db.all('SELECT at, actor, kind, text, vis FROM case_events WHERE case_id = ? ORDER BY at, rowid', id) };
+    const names = Object.fromEntries(db.all('SELECT id, name FROM staff').map(x => [x.id, x.name]));
+    return { ...caseRow(r), ownerName: names[r.owner] || null, events: db.all('SELECT at, actor, kind, text, vis FROM case_events WHERE case_id = ? ORDER BY at, rowid', id).map(e => ({ ...e, actor: names[e.actor] || e.actor })) };
   }
   // The queue: permissions are applied before counting, so totals never reveal other teams' work.
   function queue(s, { team, owner, priority, status } = {}) {
@@ -325,6 +327,6 @@ export function makeOps(db, { clock = now, demo = false } = {}) {
     };
   }
 
-  return { demo, addStaff, signIn, confirmMfa, session, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
+  return { demo, addStaff, signIn, confirmMfa, session, signOut, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
     setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }

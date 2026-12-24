@@ -67,7 +67,7 @@ test('developer access request: neutral receipt, no duplicate open case, a case 
   const r2 = await c.post('/api/v1/access-requests', { ...body, privacy: PRIVACY_VERSION });
   assert.deepEqual(r1.data, r2.data, 'same neutral receipt');
   assert.equal(D.db.get(`SELECT COUNT(*) AS n FROM developer_requests`).n, 1);
-  assert.equal(D.db.get(`SELECT COUNT(*) AS n FROM cases WHERE type = 'developer_access' AND team = 'developers'`).n, 1);
+  assert.equal(D.db.get(`SELECT COUNT(*) AS n FROM cases WHERE type = 'developer_access' AND team = 'developers' AND key LIKE 'dev-access:%'`).n, 1);
 });
 
 test('investment flow is off by default; with switches on, orders are atomic and holdings need a matching partner issue', async () => {

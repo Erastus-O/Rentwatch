@@ -50,3 +50,17 @@ test('Stripe webhook endpoints verify the signature before storing anything', as
   assert.ok(env.app.deps.db.get(`SELECT id FROM stripe_inbox WHERE event_id = 'evt_x' AND scope = 'connect'`));
   assert.ok(c);
 });
+
+test('admin platform separation: with ADMIN_HOST set, only the admin host serves the console and the staff API', async () => {
+  const { start: st } = await import('./helpers.js');
+  const env2 = await st({ adminHost: 'admin.rentwatch.test' });
+  try {
+    const get = (path, host) => fetch(env2.base + path, { headers: { 'X-Forwarded-Host': host } });
+    assert.equal((await get('/api/v1/ops/me', 'app.rentwatch.test')).status, 404, 'staff API refused on the app host');
+    assert.equal((await get('/admin', 'app.rentwatch.test')).status, 404, 'console refused on the app host');
+    assert.equal((await get('/api/v1/ops/me', 'admin.rentwatch.test')).status, 401, 'staff API answers on the admin host');
+    assert.equal((await get('/api/state', 'admin.rentwatch.test')).status, 404, 'app API refused on the admin host');
+    const root = await get('/', 'admin.rentwatch.test');
+    assert.match(root.headers.get('x-robots-tag') || '', /noindex/);
+  } finally { env2.close(); }
+});

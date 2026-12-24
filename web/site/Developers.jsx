@@ -62,7 +62,7 @@ function Request() {
             <Input label="Your role" value={v.role} onChange={set('role')} placeholder="For example, director" required />
             <Input label="Company" autoComplete="organization" value={v.company} onChange={set('company')} required />
             <Input label="Company number (optional)" value={v.companyNumber} onChange={set('companyNumber')} />
-            <Select label="Project stage" value={v.stage} onChange={set('stage')} placeholder="Choose a stage">
+            <Select label="Project stage" value={v.stage} onValueChange={set('stage')} placeholder="Choose a stage">
               {STAGES.map(s => <Option key={s} value={s}>{s}</Option>)}
             </Select>
             <Checkbox label="I've read how RentWatch uses these details to review my request." checked={v.privacy} onChange={set('privacy')} />
