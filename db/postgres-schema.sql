@@ -106,7 +106,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   status TEXT NOT NULL CHECK (status IN ('queued','sent','delivered','failed','cancelled')),
   dedupe_key TEXT NOT NULL UNIQUE,
   attempts BIGINT NOT NULL DEFAULT 0, last_error TEXT, available_at BIGINT NOT NULL,
-  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  provider_id TEXT
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
   _rid BIGSERIAL,

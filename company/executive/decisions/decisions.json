@@ -1,5 +1,5 @@
 {
-  "next": 3,
+  "next": 4,
   "items": [
     {
       "id": "D-0001",
@@ -41,6 +41,29 @@
         {
           "version": 1,
           "at": "2026-12-24T20:56:43.182Z",
+          "by": "founder",
+          "changes": {},
+          "note": "Recorded"
+        }
+      ]
+    },
+    {
+      "id": "D-0003",
+      "title": "Brevo is the email provider",
+      "decision": "Approve Brevo (Founder's existing account) for transactional email. CTO to build the fail-closed Brevo adapter. Free plan; any paid plan needs Founder approval with CFO costing.",
+      "rationale": "Founder instruction in chat, 2026-12-24: 'Approve Brevo'.",
+      "level": "founder",
+      "by": "founder",
+      "status": "Approved",
+      "project": "Launch",
+      "supersedes": "",
+      "created": "2026-12-24",
+      "version": 1,
+      "updated": "2026-12-24",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T21:00:56.065Z",
           "by": "founder",
           "changes": {},
           "note": "Recorded"
