@@ -5,21 +5,35 @@ server, the tests and the build scripts.
 
 ## Environment
 
-The public website (not the landlord or tenant app) is hosted on Vercel, in the team "Rentwatch", project
-"rentwatch", linked to the GitHub repository erastus-o/rentwatch. Vercel builds it with
-`npm run build:site-preview` and serves `dist/site` (see vercel.json).
+Three Vercel projects in the team "Rentwatch" (`team_BKBB7e1LkQlgVSAGYLBDT77f`), all linked to the GitHub repository
+erastus-o/rentwatch and deploying production from the branch `claude/sweet-ritchie-netawp`. One `vercel.json` serves
+all three; the environment variable `RW_SURFACE` picks what each builds (`scripts/vercel-build.mjs`) and serves
+(`api/server.js`). Functions run in Dublin (`dub1`), next to the Supabase database.
 
-| Environment | Address | Deploys from |
-|---|---|---|
-| Production | https://rentwatch.org.uk | the production branch, `claude/sweet-ritchie-netawp` |
-| Preview (staging) | https://staging.rentwatch.org.uk | the `stage-3` branch |
+| Project | `RW_SURFACE` | Address | Project ID |
+|---|---|---|---|
+| rentwatch (website, static) | site | https://rentwatch.org.uk (production), https://staging.rentwatch.org.uk (preview, branch `stage-3`) | `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw` |
+| rentwatch-app (landlord and tenant app) | app | https://app.rentwatch.org.uk | `prj_Ur9ydeTgDMzDELxhzNsD036B881l` |
+| rentwatch-admin (staff platform) | admin | https://admin.rentwatch.org.uk | `prj_CXGsklhE5N2Q1yh4IWp1xqvxMMsj` |
 
-Vercel project ID: `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw`. DNS for rentwatch.org.uk is at GoDaddy (nameservers
-`ns25/ns26.domaincontrol.com`): the root needs an A record to Vercel (216.198.79.1) and `staging` a CNAME to
-`5b0d9ffa46a20552.vercel-dns-017.com`.
+The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
+console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
 
-The landlord and tenant app is a long-running Node server (SQLite, background jobs) and is not on Vercel. Until it has
-a host, the website's sign-in, sign-up and demo buttons open the clickable demo (`RW_APP_URL` sets where they go).
+**Database:** Supabase project `oalqpwcolhyflgvbfmzd` (organisation "Rentwatch", eu-west-1, free plan). Tables are in the
+private schema `rentwatch` (not exposed by Supabase's API), generated from the app's SQLite definitions
+(`db/postgres-schema.sql`, `scripts/pg-schema.mjs`). Locally the app still uses SQLite; `DATABASE_URL` switches it to
+Postgres, and `npm run test:pg` runs the suite on in-memory Postgres.
+
+**Secrets the Founder sets in Vercel (never in git or chat):** `DATABASE_URL` (Supabase connection string, session
+pooler), `APP_SECRET`, `CRON_SECRET`, and Stripe test keys (`STRIPE_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`,
+`STRIPE_CONNECT_WEBHOOK_SECRET`). Until `DATABASE_URL` and `APP_SECRET` are set the app and admin answer 503.
+
+**DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `staging` →
+`5b0d9ffa46a20552.vercel-dns-017.com`, `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
+`cfa82b6fcf9bd117.vercel-dns-017.com`.
+
+Until the app is live, the website's sign-in, sign-up and demo buttons open the clickable demo (`RW_APP_URL` sets where
+they go).
 
 ## AI executive team
 
