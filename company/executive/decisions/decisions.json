@@ -1,5 +1,5 @@
 {
-  "next": 2,
+  "next": 3,
   "items": [
     {
       "id": "D-0001",
@@ -18,6 +18,29 @@
         {
           "version": 1,
           "at": "2026-12-24T20:53:00.270Z",
+          "by": "founder",
+          "changes": {},
+          "note": "Recorded"
+        }
+      ]
+    },
+    {
+      "id": "D-0002",
+      "title": "Keep the app closed until launch is approved",
+      "decision": "Supersedes D-0001. app.rentwatch.org.uk stays closed (Vercel Authentication on all deployments, team members only) until the Founder approves launch, even once the database and app secret are set.",
+      "rationale": "Founder instruction in chat, 2026-12-24: 'let's keep it closed, if there's risk' (risk R-0001).",
+      "level": "founder",
+      "by": "founder",
+      "status": "Approved",
+      "project": "Launch",
+      "supersedes": "",
+      "created": "2026-12-24",
+      "version": 1,
+      "updated": "2026-12-24",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T20:56:43.182Z",
           "by": "founder",
           "changes": {},
           "note": "Recorded"

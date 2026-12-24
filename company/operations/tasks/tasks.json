@@ -1,5 +1,5 @@
 {
-  "next": 3,
+  "next": 4,
   "items": [
     {
       "id": "T-0001",
@@ -64,6 +64,38 @@
           "version": 1,
           "at": "2026-12-23T03:02:16.733Z",
           "by": "ea",
+          "changes": {},
+          "note": "Created"
+        }
+      ]
+    },
+    {
+      "id": "T-0003",
+      "title": "Email delivery through Brevo",
+      "description": "",
+      "owner": "cto",
+      "support": [],
+      "priority": "P1",
+      "status": "Assigned",
+      "created": "2026-12-24",
+      "due": "2026-12-31",
+      "review": null,
+      "depends": [],
+      "deliverable": "company/engineering/email-brevo-plan.md",
+      "criteria": "Founder has numbered Brevo, GoDaddy and Vercel steps; build plan for a fail-closed Brevo adapter agreed",
+      "approval": "none",
+      "approvalId": null,
+      "project": "Launch",
+      "evidence": [],
+      "blockedBy": [],
+      "blockedReason": "",
+      "version": 1,
+      "updated": "2026-12-24",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T20:59:02.930Z",
+          "by": "ceo",
           "changes": {},
           "note": "Created"
         }
