@@ -35,7 +35,7 @@ const STATIC = {
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
 };
-const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook'];
+const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect'];
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -430,6 +430,49 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
   route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });
   // Every Stripe event (the landlords' Connect accounts and RentWatch's own account) arrives here, signed.
+  /* ---------- v1: rent collection (Stripe brief) and operations ---------- */
+  // ops and collections are created above with the other modules.
+  const tenOnly = (user, id) => { if (user.role !== 'tenant' || user.tenancy_id !== id) throw notFound(); };
+  route('POST', '/api/v1/landlords/me/connect-link', ({ user }) => collections.onboard(user), { async: true });
+  route('POST', '/api/v1/landlords/me/connect-refresh', ({ user }) => { if (user.role !== 'owner') throw notFound(); return collections.refreshAccount(user.org_id); }, { async: true });
+  route('POST', '/api/v1/tenancies/:id/mandate-session', ({ user, params, body }) => collections.startMandate(user, params.id, body), { async: true });
+  route('POST', '/api/v1/tenancies/:id/mandate/cancel', ({ user, params }) => collections.cancelMandate(user, params.id));
+  route('GET', '/api/v1/tenancies/:id/statement', ({ user, params }) => collections.statement(user, params.id));
+  route('POST', '/api/v1/obligations/:id/checkout', async ({ user, params }) => {
+    const ob = db.get('SELECT * FROM obligations WHERE id = ?', params.id);
+    if (!ob) throw notFound(); tenOnly(user, ob.tenancy_id);
+    return collections.payNow(user, ob.tenancy_id, ob.id);
+  }, { idempotent: true, async: true });
+  route('POST', '/api/v1/tenancies/:id/payment-reports', ({ user, params, body }) => collections.reportPayment(user, params.id, body), { idempotent: true });
+  // Stripe: separate endpoints and signing secrets for platform and connected-account events. Verified, stored, acknowledged.
+  route('POST', '/api/v1/webhooks/stripe/platform', ({ rawBody, req }) => collections.receive('platform', rawBody, req.headers['stripe-signature']), { auth: false });
+  route('POST', '/api/v1/webhooks/stripe/connect', ({ rawBody, req }) => collections.receive('connect', rawBody, req.headers['stripe-signature']), { auth: false });
+  // Staff console API. Staff sign in separately (rw_staff cookie) and must confirm MFA.
+  const staff = req => ops.session(cookies(req).rw_staff);
+  const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];
+  const sroute = (m, p, fn, opts) => route(m, p, ...S(fn, opts));
+  sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true }; });
+  sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, demo ? /^\d{6}$/.test(String(body.code || '')) : false));
+  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles }; });
+  sroute('GET', '/api/v1/ops/queue', ({ staff: s, url }) => ops.queue(s, Object.fromEntries(url.searchParams)));
+  sroute('GET', '/api/v1/ops/scorecard', ({ staff: s }) => ops.scorecard(s));
+  sroute('GET', '/api/v1/cases/:id', ({ staff: s, params }) => ops.viewCase(s, params.id));
+  sroute('POST', '/api/v1/cases/:id/claim', ({ staff: s, params }) => ops.claim(s, params.id));
+  sroute('POST', '/api/v1/cases/:id/review', ({ staff: s, params, body }) => ops.review(s, params.id, body.rev));
+  sroute('POST', '/api/v1/cases/:id/handoff', ({ staff: s, params, body }) => ops.handoff(s, params.id, body.to, body.reason, body.rev));
+  sroute('POST', '/api/v1/cases/:id/accept', ({ staff: s, params }) => ops.acceptHandoff(s, params.id));
+  sroute('POST', '/api/v1/cases/:id/wait', ({ staff: s, params, body }) => ops.wait(s, params.id, body, body.rev));
+  sroute('POST', '/api/v1/cases/:id/notes', ({ staff: s, params, body }) => ops.note(s, params.id, body.text, body.vis));
+  sroute('POST', '/api/v1/cases/:id/resolve', ({ staff: s, params, body }) => ops.resolve(s, params.id, body, body.rev));
+  sroute('POST', '/api/v1/cases/:id/close', ({ staff: s, params, body }) => ops.close(s, params.id, body.rev));
+  sroute('GET', '/api/v1/ops/switches', ({ staff: s }) => { ops.requireStaff(s); return { switches: ops.switches() }; });
+  sroute('POST', '/api/v1/ops/switches/:key/pause', ({ staff: s, params, body }) => ops.pause(s, params.key, body.reason));
+  sroute('POST', '/api/v1/ops/switches/:key/enable', ({ staff: s, params, body }) => ops.request(s, 'switch_on', { key: params.key }, body.reason));
+  sroute('GET', '/api/v1/ops/actions', ({ staff: s, url }) => ({ actions: ops.actions(s, { status: url.searchParams.get('status') || 'pending' }) }));
+  sroute('POST', '/api/v1/ops/actions/:id/decide', ({ staff: s, params, body }) => ops.approve(s, params.id, body.decision));
+  sroute('POST', '/api/v1/ops/refunds', ({ staff: s, body }) => collections.requestRefund(s, body.attemptId, body));
+  sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
+
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
   route('POST', '/api/settings/payments/disconnect', ({ user }) => { ownerOnly(user); settings.disconnectPayout(user); return { ok: true }; });
