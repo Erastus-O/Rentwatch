@@ -76,7 +76,7 @@
       "owner": "cto",
       "support": [],
       "priority": "P1",
-      "status": "Assigned",
+      "status": "Awaiting Founder Approval",
       "created": "2026-12-24",
       "due": "2026-12-31",
       "review": null,
@@ -86,10 +86,12 @@
       "approval": "none",
       "approvalId": null,
       "project": "Launch",
-      "evidence": [],
+      "evidence": [
+        "company/engineering/2026-12-24-email-brevo-plan.md"
+      ],
       "blockedBy": [],
       "blockedReason": "",
-      "version": 1,
+      "version": 2,
       "updated": "2026-12-24",
       "history": [
         {
@@ -98,6 +100,24 @@
           "by": "ceo",
           "changes": {},
           "note": "Created"
+        },
+        {
+          "version": 2,
+          "at": "2026-12-24T20:59:23.895Z",
+          "by": "cto",
+          "changes": {
+            "status": {
+              "from": "Assigned",
+              "to": "Awaiting Founder Approval"
+            },
+            "evidence": {
+              "from": [],
+              "to": [
+                "company/engineering/2026-12-24-email-brevo-plan.md"
+              ]
+            }
+          },
+          "note": ""
         }
       ]
     }

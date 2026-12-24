@@ -14,4 +14,4 @@ Source of truth: `tasks.json`. Change tasks only with `node company/tools/exec.m
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | T-0001 | Hosting proposal for the app under rentwatch.org.uk | cto | cfo | P2 | Assigned | 2027-01-15 | — | engineering/deployment/2027-01-hosting-proposal.md | founder | — | 1 |
 | T-0002 | Options for inventory partner fees | cfo | cpo | P2 | Assigned | 2027-01-22 | — | finance/revenue/2027-01-inventory-partner-fee-options.md | none | — | 1 |
-| T-0003 | Email delivery through Brevo | cto | — | P1 | Assigned | 2026-12-31 | — | company/engineering/email-brevo-plan.md | none | — | 1 |
+| T-0003 | Email delivery through Brevo | cto | — | P1 | Awaiting Founder Approval | 2026-12-31 | — | company/engineering/email-brevo-plan.md | none | company/engineering/2026-12-24-email-brevo-plan.md | 2 |

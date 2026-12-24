@@ -10,3 +10,4 @@ Append-only record of every change to the company registers. Written by `company
 | 2026-12-24 20:53 | ceo | Risk R-0001 raised: "App open to the public before terms, privacy notice, email delivery and support are in place" (score 16). |
 | 2026-12-24 20:56 | founder | Decision D-0002 recorded (Approved): "Keep the app closed until launch is approved". |
 | 2026-12-24 20:59 | ceo | Task T-0003 created: "Email delivery through Brevo" for cto (P1). |
+| 2026-12-24 20:59 | cto | Task T-0003 updated: status Assigned → Awaiting Founder Approval; evidence [] → [company/engineering/2026-12-24-email-brevo-plan.md]. |
