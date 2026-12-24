@@ -48,7 +48,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test' } = {}) {
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET } } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -67,7 +67,7 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo });
-  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
+  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({

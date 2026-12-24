@@ -3,7 +3,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './helpers.js';
-import { fakeAdapter, TERMS_VERSION } from '../src/server/collections.js';
+import { createHmac } from 'node:crypto';
+import { fakeAdapter, TERMS_VERSION, verifyStripeSignature } from '../src/server/collections.js';
 import { bal } from '../src/shared/domain.js';
 
 let env, D, fake, owner, tenant, tid, S = {};
@@ -262,4 +263,13 @@ test('operations: atomic claim, handoff needs acceptance, waiting needs a depend
   const q = D.ops.queue(S.sup);
   assert.ok(q.cases.every(x => ['support', 'investors'].includes(x.team)), 'queue filtered by role before counting');
   assert.ok(D.ops.queue(S.mgr).summary, 'managers see a workload summary');
+});
+
+test('real webhook signature check: per-endpoint secret, timestamp tolerance', () => {
+  const raw = '{"id":"evt_1","type":"invoice.paid"}', ts = Math.floor(Date.now() / 1000);
+  const sig = s => `t=${ts},v1=${createHmac('sha256', s).update(`${ts}.${raw}`).digest('hex')}`;
+  assert.equal(verifyStripeSignature(raw, sig('whsec_platform'), 'whsec_platform').id, 'evt_1');
+  assert.throws(() => verifyStripeSignature(raw, sig('whsec_platform'), 'whsec_connect'), /Invalid signature/, 'the other endpoint\'s secret fails');
+  assert.throws(() => verifyStripeSignature(raw, `t=${ts - 3600},v1=00`, 'whsec_platform'), /Invalid signature/, 'stale timestamp');
+  assert.throws(() => verifyStripeSignature(raw, sig('x'), undefined), /not configured/);
 });

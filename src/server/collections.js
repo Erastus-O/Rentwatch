@@ -14,6 +14,7 @@
 // Switches (all off by default): rent_collection, recovery_send, refunds (ops switches); and PAYMENT_ENV must be 'test'
 // unless production is explicitly approved. A live key outside production is refused.
 // Excluded: investor funds, deposits, insurance and distributions have no route here.
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { now, T0, bal, gbp } from '../shared/domain.js';
 
@@ -70,7 +71,17 @@ const DAY = 86400e3;
 /* ---------- Stripe adapters ---------- */
 // The real adapter on top of the existing Stripe client (src/server/stripe.js). Platform-account calls only: no
 // Stripe-Account header except for connected-account reads.
-export function realAdapter(stripe, { publicUrl }) {
+// Each endpoint has its own signing secret (platform, connect). Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256>.
+export function verifyStripeSignature(raw, header, secret, tolerance = 300, clock = Date.now) {
+  if (!secret) throw new HttpError(503, 'This Stripe webhook endpoint is not configured.');
+  const parts = String(header || '').split(','), t = parts.find(p => p.startsWith('t='))?.slice(2), sigs = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
+  if (!t || !sigs.length || Math.abs(clock() / 1000 - Number(t)) > tolerance) throw new HttpError(400, 'Invalid signature.');
+  const want = Buffer.from(createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex'));
+  if (!sigs.some(x => { const got = Buffer.from(x); return got.length === want.length && timingSafeEqual(got, want); })) throw new HttpError(400, 'Invalid signature.');
+  try { return JSON.parse(raw); } catch { throw new HttpError(400, 'Invalid payload.'); }
+}
+
+export function realAdapter(stripe, { publicUrl, secrets = {} }) {
   const c = (m, p, params, opt) => stripe.call(m, p, params, opt);
   return {
     live: stripe.enabled,
@@ -85,7 +96,7 @@ export function realAdapter(stripe, { publicUrl }) {
     getIntent: id => c('GET', `/payment_intents/${id}`, { expand: ['latest_charge'] }),
     findIntent: attempt => c('GET', '/payment_intents/search', { query: `metadata['attempt_id']:'${attempt}'` }).then(r => r.data?.[0] || null),
     refund: (p, key) => c('POST', '/refunds', { payment_intent: p.intent, amount: p.amount, reverse_transfer: p.reverseTransfer ? 'true' : undefined, metadata: { refund_request: p.ref } }, { idempotencyKey: key }),
-    verify: (raw, sig) => stripe.verifyEvent(raw, sig),
+    verify: (raw, sig, scope) => verifyStripeSignature(raw, sig, secrets[scope]),
   };
 }
 
