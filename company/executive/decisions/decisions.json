@@ -1,4 +1,28 @@
 {
-  "next": 1,
-  "items": []
+  "next": 2,
+  "items": [
+    {
+      "id": "D-0001",
+      "title": "Open the app to the public",
+      "decision": "app.rentwatch.org.uk opens to the public as soon as DATABASE_URL and APP_SECRET are set in Vercel. No password protection before that.",
+      "rationale": "Founder instruction in chat, 2026-12-24. Accepted with the launch review's open gaps known: no published terms or privacy notice, no real email or SMS delivery, no support channel, no housing-solicitor check of the possession wording. Rent collection, recovery messages, refunds and all investment features stay switched off; payments in Stripe test mode.",
+      "level": "founder",
+      "by": "founder",
+      "status": "Approved",
+      "project": "Launch",
+      "supersedes": "",
+      "created": "2026-12-24",
+      "version": 1,
+      "updated": "2026-12-24",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T20:53:00.270Z",
+          "by": "founder",
+          "changes": {},
+          "note": "Recorded"
+        }
+      ]
+    }
+  ]
 }

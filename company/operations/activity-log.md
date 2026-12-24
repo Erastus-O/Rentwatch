@@ -6,3 +6,5 @@ Append-only record of every change to the company registers. Written by `company
 |---|---|---|
 | 2026-12-23 02:57 | ea | Task T-0001 created: "Hosting proposal for the app under rentwatch.org.uk" for cto (P2). |
 | 2026-12-23 03:02 | ea | Task T-0002 created: "Options for inventory partner fees" for cfo (P2). |
+| 2026-12-24 20:53 | founder | Decision D-0001 recorded (Approved): "Open the app to the public". |
+| 2026-12-24 20:53 | ceo | Risk R-0001 raised: "App open to the public before terms, privacy notice, email delivery and support are in place" (score 16). |

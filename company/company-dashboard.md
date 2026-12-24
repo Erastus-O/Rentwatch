@@ -17,7 +17,7 @@ Generated 2026-12-24 from the company registers. Figures appear only when record
 | Area | Health | Basis |
 |---|---|---|
 | Operations | 🟢 GREEN | 2 open tasks, 0 overdue, 0 blocked |
-| Risks | ⚪ GREY | 0 open risk(s) |
+| Risks | 🔴 RED | 1 open risk(s), highest score 16 (R-0001) |
 | Finance | ⚪ GREY | No actual financial figures recorded |
 | Marketing | ⚪ GREY | No actual marketing figures recorded |
 | Product | ⚪ GREY | Product tasks: 0 open · 0 blocked · 0 overdue |
@@ -34,7 +34,9 @@ See `executive/objectives/` and `projects/`. Active projects with open tasks: La
 
 ## Major risks
 
-⚪ GREY No risks recorded.
+| ID | Risk | Owner | Score | Mitigation |
+|---|---|---|---|---|
+| R-0001 | App open to the public before terms, privacy notice, email delivery and support are in place | ceo | 16 | Publish terms and privacy notice (CLO), connect an email provider (CTO), open a support channel (Support) before inviting users; keep live payments and investment features off |
 
 ## Finance
 

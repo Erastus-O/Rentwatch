@@ -1,4 +1,28 @@
 {
-  "next": 1,
-  "items": []
+  "next": 2,
+  "items": [
+    {
+      "id": "R-0001",
+      "title": "App open to the public before terms, privacy notice, email delivery and support are in place",
+      "owner": "ceo",
+      "likelihood": 4,
+      "impact": 4,
+      "score": 16,
+      "mitigation": "Publish terms and privacy notice (CLO), connect an email provider (CTO), open a support channel (Support) before inviting users; keep live payments and investment features off",
+      "status": "Open",
+      "project": "Launch",
+      "created": "2026-12-24",
+      "version": 1,
+      "updated": "2026-12-24",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T20:53:00.311Z",
+          "by": "ceo",
+          "changes": {},
+          "note": "Raised"
+        }
+      ]
+    }
+  ]
 }
