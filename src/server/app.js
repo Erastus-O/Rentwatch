@@ -49,8 +49,8 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET } } = {}) {
-  const db = openDb(dbFile);
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET } } = {}) {
+  const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
   const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs });

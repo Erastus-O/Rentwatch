@@ -59,7 +59,7 @@ export async function tenancyByAddress(c, prefix) {
 export function onPlan(env, plan) {
   const db = env.app.deps.db;
   if (plan === 'trial') {
-    db.run(`UPDATE subscriptions SET state = 'trial', plan = NULL, pending_plan = NULL, period_end = NULL, last_event_at = NULL, trial_ends = date('now', '+9 days')`);
+    db.run(`UPDATE subscriptions SET state = 'trial', plan = NULL, pending_plan = NULL, period_end = NULL, last_event_at = NULL, trial_ends = ?`, new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10));
     db.run('DELETE FROM invoices');
   } else db.run(`UPDATE subscriptions SET state = 'active', plan = ?`, plan);
 }

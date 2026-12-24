@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { openPg } from './pg.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   state TEXT NOT NULL,
   trial_ends TEXT, period_end TEXT, grace_ends TEXT,
   price_version TEXT, provider_customer TEXT, provider_subscription TEXT, checkout_session TEXT,
-  last_event_at INTEGER, last_event_id TEXT
+  last_event_at INTEGER, last_event_id TEXT, plan TEXT, pending_plan TEXT
 );
 CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY, org_id TEXT NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL, provider_event TEXT
@@ -131,7 +132,7 @@ CREATE TABLE IF NOT EXISTS payments (
   status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed','cancelled')),
   provider TEXT NOT NULL, provider_ref TEXT, failure TEXT, entry_id TEXT,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  provider_intent TEXT, fee INTEGER, checkout_url TEXT
+  provider_intent TEXT, fee INTEGER, checkout_url TEXT, fee_covered INTEGER, fee_transfer TEXT
 );
 CREATE INDEX IF NOT EXISTS payments_tenancy ON payments(tenancy_id, created_at);
 -- A numbered receipt for every payment the tenant makes (in RentWatch or by the DWP).
@@ -241,7 +242,14 @@ CREATE TABLE IF NOT EXISTS idempotency (
 );
 `;
 
-export function openDb(file = ':memory:') {
+// SQLite by default (local runs, the demo build). Postgres when a driver is given: 'pg' with a DATABASE_URL (Supabase in
+// production) or 'pglite' (in-memory Postgres, for running the test suite against the production dialect).
+export function openDb(file = ':memory:', { driver = null, url = null } = {}) {
+  if (driver === 'pg' || driver === 'pglite') {
+    const db = openPg({ driver, url });
+    db.exec(SCHEMA);
+    return db;
+  }
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL;');
