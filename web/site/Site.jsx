@@ -8,6 +8,8 @@ import { Tab } from '@nokgridcore/ui/tab';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Icon } from '@nokgridcore/ui/icon';
 import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
+import Developers from './Developers.jsx';
+import Investors from './Investors.jsx';
 import { appLink, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
@@ -23,7 +25,7 @@ const LANDLORD_MENU = [
   ['#how', 'How it works', 'What landlords and tenants each see', 'Route'],
   ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
 ];
-export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : 'landlords');
+export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
 
 function TopNav({ page }) {
   const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
@@ -52,6 +54,8 @@ function TopNav({ page }) {
           </li>
           <li><a href="#partners" {...cur('partners')} onClick={close}>For inventory companies</a></li>
           <li><a href="#rent" {...cur('rent')} onClick={close}>Rent a space</a></li>
+          <li><a href="#for-developers" {...cur('developers')} onClick={close}>For developers</a></li>
+          <li><a href="#for-investors" {...cur('investors')} onClick={close}>For investors</a></li>
           <li className="links-cta"><Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta></li>
           <li className="links-cta"><Cta size="sm" href={appLink('signup')}>Start free trial</Cta></li>
         </ul>
@@ -59,6 +63,8 @@ function TopNav({ page }) {
           <Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta>
           {page === 'rent' || page === 'alerts' ? <Cta size="sm" href={appLink('signup')}>Advertise a home</Cta>
             : page === 'partners' ? <Cta size="sm" href="#apply">Apply to join</Cta>
+            : page === 'developers' ? <Cta size="sm" href="#request">Request access</Cta>
+            : page === 'investors' ? <Cta size="sm" href="#updates">Get updates</Cta>
             : <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>}
         </div>
         <Button className="menu-btn" variant="tertiary" size="sm" icon={menu ? 'X' : 'Menu'} iconPosition="only"
@@ -403,7 +409,7 @@ function Closing() {
 function Footer() {
   const cols = [
     ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [appLink(), 'Live demo']]],
-    ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space']]],
+    ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], ['#for-developers', 'For developers'], ['#for-investors', 'For investors']]],
     ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Sign in'], [appLink('invite'), 'I have a tenant invite']]],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
   ];
@@ -463,14 +469,14 @@ export default function Site() {
     if (page === 'landlords' && id && id !== 'top') requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
     else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
     setShown(page);
-    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', landlords: 'RentWatch' }[page];
+    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch' }[page];
   }, [hash]);
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
       <TopNav page={page} />
       <main id="content" tabIndex={-1}>
-        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : <Landlords />}
+        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : <Landlords />}
       </main>
       <Footer />
     </>

@@ -417,3 +417,20 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .plan-foot .cta { margin-top: 0 !important; align-self: flex-start; }
 .plan-pay { font-size: 13px; color: var(--nok-color-text-secondary); min-height: 3em; }
 .plan.featured .plan-pay { color: rgba(255, 255, 255, .85); }
+
+/* For investors and For developers */
+.iv-banner { display: flex; gap: 12px; align-items: flex-start; margin: 20px 0 0; padding: 16px 20px; border-radius: 14px; background: #fff7e6; border: 1px solid #f5d48a; color: #5c4200; }
+.iv-banner p { margin: 0; font-size: 15px; }
+.iv-note { margin-top: 16px; }
+.iv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.iv-card { border: 1px solid #f0f0f0; border-radius: 16px; padding: 24px; background: #fff; display: flex; flex-direction: column; gap: 12px; }
+.iv-card h3 { font-size: 18px; }
+.iv-wide { grid-column: 1 / -1; }
+.iv-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.iv-table th, .iv-table td { text-align: left; padding: 8px 0; border-bottom: 1px solid #f3f3f3; }
+.iv-table td:last-child, .iv-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.iv-table tr.tot td { font-weight: 600; border-bottom: none; }
+.iv-risks { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.iv-risks li { display: flex; gap: 10px; align-items: flex-start; font-size: 16px; }
+.iv-risks svg { color: #b45309; flex: none; margin-top: 3px; }
+@media (max-width: 760px) { .iv-grid { grid-template-columns: 1fr; } }

@@ -325,6 +325,6 @@ export function makeOps(db, { clock = now, demo = false } = {}) {
     };
   }
 
-  return { addStaff, signIn, confirmMfa, session, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
+  return { demo, addStaff, signIn, confirmMfa, session, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
     setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }

@@ -12,6 +12,7 @@ import { makeSettings, notifyOwner } from './settings.js';
 import { makeStripe } from './stripe.js';
 import { makePayments } from './payments.js';
 import { makeOps } from './ops.js';
+import { makeInvestments } from './investments.js';
 import { makeCollections, realAdapter, fakeAdapter } from './collections.js';
 import { makeWallet } from './wallet.js';
 import { makeReceipts } from './receipts.js';
@@ -68,7 +69,8 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections };
+  const investments = makeInvestments(db, { ops, outbox, publicUrl });
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -430,6 +432,13 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
   route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });
   // Every Stripe event (the landlords' Connect accounts and RentWatch's own account) arrives here, signed.
+  /* ---------- For Investors and For Developers (public) ---------- */
+  route('GET', '/api/public/investors/example', () => investments.example(), { auth: false });
+  route('POST', '/api/public/investors/updates', ({ body }) => investments.subscribe(body), { auth: false, bodyLimit: 2 * 1024 });
+  route('POST', '/api/public/investors/updates/confirm', ({ body }) => investments.confirmUpdates(body.token), { auth: false, bodyLimit: 1024 });
+  route('POST', '/api/public/investors/updates/stop', ({ body }) => investments.stopUpdates(body.token), { auth: false, bodyLimit: 1024 });
+  route('POST', '/api/v1/access-requests', ({ body }) => investments.requestAccess(body), { auth: false, bodyLimit: 4 * 1024 });
+
   /* ---------- v1: rent collection (Stripe brief) and operations ---------- */
   // ops and collections are created above with the other modules.
   const tenOnly = (user, id) => { if (user.role !== 'tenant' || user.tenancy_id !== id) throw notFound(); };
