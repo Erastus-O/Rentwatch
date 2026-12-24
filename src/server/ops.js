@@ -17,14 +17,16 @@ import { randomBytes, createHash } from 'node:crypto';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
 import { now } from '../shared/domain.js';
 import { hashPassword, verifyPassword } from './auth.js';
+import * as totp from './totp.js';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS staff (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE, pw_hash TEXT NOT NULL,
-  roles TEXT NOT NULL, mfa INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL
+  roles TEXT NOT NULL, mfa INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step INTEGER
 );
 CREATE TABLE IF NOT EXISTS staff_sessions (
-  token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL REFERENCES staff(id), mfa_ok INTEGER NOT NULL DEFAULT 0,
+  token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL REFERENCES staff(id), mfa_ok INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cases (
@@ -96,8 +98,11 @@ export function dueFrom(start, priority) {
   return t;
 }
 
-export function makeOps(db, { clock = now, demo = false } = {}) {
+export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x, open: x => x } } = {}) {
   db.exec(SCHEMA);
+  // Authenticator columns, for staff tables made before they existed (SQLite files, the first Supabase schema).
+  for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) { try { db.exec(`ALTER TABLE staff ADD COLUMN ${c}`); } catch { /* already there */ } }
+  try { db.exec('ALTER TABLE staff_sessions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0'); } catch { /* already there */ }
   const audit = (actor, action, target, detail, correlation) => db.run('INSERT INTO ops_audit (id, at, actor, action, target, detail, correlation) VALUES (?,?,?,?,?,?,?)', uid(), clock(), actor, action, target || null, detail ? String(detail).slice(0, 500) : null, correlation || null);
   const event = (caseId, actor, kind, text, vis = 'internal') => db.run('INSERT INTO case_events (id, case_id, at, actor, kind, text, vis) VALUES (?,?,?,?,?,?,?)', uid(), caseId, clock(), actor, kind, String(text).slice(0, 2000), vis);
 
@@ -122,14 +127,33 @@ export function makeOps(db, { clock = now, demo = false } = {}) {
     const token = randomBytes(32).toString('base64url');
     db.run('INSERT INTO staff_sessions (token_hash, staff_id, mfa_ok, created_at, expires_at) VALUES (?,?,0,?,?)', sha(token), s.id, clock(), clock() + 8 * 3600e3);
     audit(s.id, 'staff.signin', s.id);
-    return { token, mfaRequired: true };
+    if (demo || s.totp_secret) return { token, mfaRequired: true, method: demo ? 'demo' : 'totp' };
+    // First sign-in: set up an authenticator app.
+    const secret = totp.newSecret();
+    db.run('UPDATE staff SET totp_pending = ? WHERE id = ?', sealer.seal(secret), s.id);
+    return { token, mfaRequired: true, method: 'enrol', enrol: await totp.enrolment(secret, s.email, 'RentWatch Admin') };
   }
-  function confirmMfa(token, ok) {
+  // Demo mode accepts any 6 digits; otherwise the code must come from the staff member's authenticator app.
+  function confirmMfa(token, code) {
     const row = db.get('SELECT * FROM staff_sessions WHERE token_hash = ?', sha(token));
     if (!row || row.expires_at < clock()) throw new HttpError(401, 'Session expired.');
-    if (!ok) throw new HttpError(401, 'Code not recognised.');
+    if (row.attempts >= 5) throw new HttpError(401, 'Too many wrong codes. Sign in again.');
+    const s = db.get('SELECT * FROM staff WHERE id = ?', row.staff_id);
+    let step = null;
+    if (demo) step = /^\d{6}$/.test(String(code || '')) ? 0 : null;
+    else if (s.totp_secret || s.totp_pending) step = totp.check(sealer.open(s.totp_secret || s.totp_pending), code, { now: clock(), lastStep: s.totp_step ?? -1 });
+    if (step === null) {
+      db.run('UPDATE staff_sessions SET attempts = attempts + 1 WHERE token_hash = ?', sha(token));
+      audit(s.id, 'staff.mfa_failed', s.id);
+      throw new HttpError(401, 'Code not recognised. Use the current 6-digit code from your authenticator app.');
+    }
+    if (!demo) {
+      if (s.totp_secret) db.run('UPDATE staff SET totp_step = ? WHERE id = ?', step, s.id);
+      else db.run('UPDATE staff SET totp_secret = totp_pending, totp_pending = NULL, totp_step = ? WHERE id = ?', step, s.id);
+    }
     db.run('UPDATE staff_sessions SET mfa_ok = 1 WHERE token_hash = ?', sha(token));
     db.run('UPDATE staff SET mfa = 1 WHERE id = ?', row.staff_id);
+    audit(s.id, 'staff.mfa_ok', s.id);
     return { ok: true };
   }
   const signOut = token => { if (token) db.run('DELETE FROM staff_sessions WHERE token_hash = ?', sha(token)); };

@@ -91,5 +91,29 @@ export function makeAuth(db) {
     return r.user_id;
   }
 
-  return { checkRate, recordFail, clearFails, createSession, userForSession, endSession, endAllSessions, issueToken, consumeToken, issueMfa, consumeMfa };
+  // Authenticator-app sign-ins: a pending sign-in id with no code attached; the code is checked by the caller.
+  function issuePending(userId) {
+    const pending = uid();
+    db.run(`UPDATE tokens SET used_at = ? WHERE user_id = ? AND kind = 'mfa' AND used_at IS NULL`, now(), userId);
+    db.run(`INSERT INTO tokens (hash, kind, user_id, expires_at, created_at) VALUES (?, 'mfa', ?, ?, ?)`, sha256('mfa-pending:' + pending), userId, now() + 10 * 60e3, now());
+    return pending;
+  }
+  function pendingRow(pending) {
+    const p = db.get(`SELECT * FROM tokens WHERE hash = ? AND kind = 'mfa'`, sha256('mfa-pending:' + String(pending || '')));
+    if (!p || p.used_at || p.expires_at < now()) throw bad('This sign-in has expired. Sign in again.');
+    return p;
+  }
+  const pendingUser = pending => pendingRow(pending).user_id;
+  function finishPending(pending, ok) {
+    const p = pendingRow(pending);
+    if (!ok) {
+      db.run('UPDATE tokens SET attempts = attempts + 1 WHERE hash = ?', p.hash);
+      if (p.attempts + 1 >= MAX_FAILS) db.run('UPDATE tokens SET used_at = ? WHERE hash = ?', now(), p.hash);
+      throw bad('That code is not right. Use the current 6-digit code from your authenticator app.');
+    }
+    db.run('UPDATE tokens SET used_at = ? WHERE hash = ?', now(), p.hash);
+    return p.user_id;
+  }
+
+  return { checkRate, recordFail, clearFails, createSession, userForSession, endSession, endAllSessions, issueToken, consumeToken, issueMfa, consumeMfa, issuePending, pendingUser, finishPending };
 }

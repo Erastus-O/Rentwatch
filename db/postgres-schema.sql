@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
   tenancy_id TEXT,
   terms_version TEXT, privacy_ack_at BIGINT,
   revoked_at BIGINT,
-  created_at BIGINT NOT NULL
+  created_at BIGINT NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   _rid BIGSERIAL,
@@ -274,11 +275,12 @@ CREATE TABLE IF NOT EXISTS idempotency (
 CREATE TABLE IF NOT EXISTS staff (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, name TEXT NOT NULL, email CITEXT NOT NULL UNIQUE, pw_hash TEXT NOT NULL,
-  roles TEXT NOT NULL, mfa BIGINT NOT NULL DEFAULT 0, active BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL
+  roles TEXT NOT NULL, mfa BIGINT NOT NULL DEFAULT 0, active BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT
 );
 CREATE TABLE IF NOT EXISTS staff_sessions (
   _rid BIGSERIAL,
-  token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL REFERENCES staff(id), mfa_ok BIGINT NOT NULL DEFAULT 0,
+  token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL REFERENCES staff(id), mfa_ok BIGINT NOT NULL DEFAULT 0, attempts BIGINT NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cases (

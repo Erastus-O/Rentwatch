@@ -24,11 +24,11 @@ const TEAMS = ['support', 'rent', 'payments', 'finance', 'developers', 'investor
 function SignIn({ onDone, mfaOnly }) {
   const [step, setStep] = useState(mfaOnly ? 'mfa' : 'password');
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState('');
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [enrol, setEnrol] = useState(null);
   const submit = async e => {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
-      if (step === 'password') { await api('POST', '/api/v1/ops/signin', { email, password }); setStep('mfa'); }
+      if (step === 'password') { const r = await api('POST', '/api/v1/ops/signin', { email, password }); setEnrol(r.enrol || null); setStep('mfa'); }
       else { await api('POST', '/api/v1/ops/mfa', { code }); onDone(); }
     } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -41,9 +41,15 @@ function SignIn({ onDone, mfaOnly }) {
         {step === 'password' ? (<>
           <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
           <Input label="Password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
-        </>) : (
+        </>) : (<>
+          {enrol && <div className="ad-enrol">
+            <p>First sign-in: scan this code with your authenticator app (Google Authenticator, Microsoft Authenticator or 1Password), then enter the 6-digit code it shows.</p>
+            <div className="ad-qr" role="img" aria-label="QR code for your authenticator app" dangerouslySetInnerHTML={{ __html: enrol.qr }} />
+            <p className="ad-muted">Can't scan it? Type this key: <code>{enrol.secret}</code></p>
+          </div>}
+          {mfaOnly && !enrol && <p className="ad-muted">Enter the code from your authenticator app. If you haven't set it up yet, sign out and sign in again.</p>}
           <Input label="Six-digit code from your authenticator" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required />
-        )}
+        </>)}
         {err && <p className="ad-err" role="alert">{err}</p>}
         <Button type="submit" disabled={busy}>{step === 'password' ? 'Continue' : 'Verify'}</Button>
       </form>

@@ -594,3 +594,10 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .lcard-sep { color: var(--nok-color-text-tertiary, #aaa); }
 .lcard-cta.row, .lcard-cta { flex-wrap: wrap; }
 .tf-checks { display: flex; flex-direction: column; gap: 10px; margin-bottom: var(--nok-space-3); }
+
+/* Authenticator set-up */
+.enrol p { margin: 0 0 12px; }
+.enrol-qr { width: 200px; height: 200px; margin: 8px auto 12px; background: #fff; padding: 8px; border-radius: 8px; border: 1px solid var(--border, #e5e5ea); }
+.enrol-qr svg { width: 100%; height: 100%; display: block; }
+.enrol-key code { font-size: 15px; letter-spacing: .04em; word-break: break-all; user-select: all; }
+.enrol-note { font-size: 13px; opacity: .75; }

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { start } from './helpers.js';
 import { createHmac } from 'node:crypto';
 import { fakeAdapter, TERMS_VERSION, verifyStripeSignature } from '../src/server/collections.js';
-import { bal } from '../src/shared/domain.js';
+import { bal, now } from '../src/shared/domain.js';
+import { codeAt, stepAt } from '../src/server/totp.js';
 
 let env, D, fake, owner, tenant, tid, S = {};
 const receipts = () => D.repo.load(tid).entries.filter(e => e.type === 'receipt').length;
@@ -14,8 +15,8 @@ const deliver = async (scope, raw) => { D.collections.receive(scope, raw, fake.s
 const active = () => D.db.get(`SELECT COUNT(*) AS n FROM collection_attempts WHERE tenancy_id = ? AND state IN ('reserved','submitted','processing','requires_action','unknown')`, tid).n;
 async function staff(name, roles) {
   await D.ops.addStaff({ name, email: `${name.toLowerCase()}@staff.rentwatch.test`, password: 'correct horse battery', roles });
-  const { token } = await D.ops.signIn(`${name.toLowerCase()}@staff.rentwatch.test`, 'correct horse battery');
-  D.ops.confirmMfa(token, true);
+  const { token, enrol } = await D.ops.signIn(`${name.toLowerCase()}@staff.rentwatch.test`, 'correct horse battery');
+  D.ops.confirmMfa(token, enrol ? codeAt(enrol.secret.replace(/ /g, ''), stepAt(now())) : '123456');
   return D.ops.session(token);
 }
 const obligation = () => D.collections.ensureObligations(tid).find(o => !D.db.get(`SELECT id FROM collection_attempts WHERE obligation_id = ? AND state IN ('succeeded','reserved','submitted','processing','unknown')`, o.id));

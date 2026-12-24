@@ -81,6 +81,19 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after, te
   );
 }
 
+// First sign-in: scan the QR code with an authenticator app (or type the key), then enter the code it shows.
+export function EnrolAuthenticator({ enrol }) {
+  if (!enrol) return <p>Sign in again to set up your authenticator app.</p>;
+  return (
+    <div className="enrol">
+      <p>Landlord accounts use two-step sign-in. Scan this code with an authenticator app such as Google Authenticator, Microsoft Authenticator or 1Password, then enter the 6-digit code it shows.</p>
+      <div className="enrol-qr" role="img" aria-label="QR code for your authenticator app" dangerouslySetInnerHTML={{ __html: enrol.qr }} />
+      <p className="enrol-key">Can't scan it? Add an account in the app and type this key: <code>{enrol.secret}</code></p>
+      <p className="enrol-note">Keep the app on your phone. If you lose it, contact RentWatch support to reset two-step sign-in.</p>
+    </div>
+  );
+}
+
 export function Access() {
   const { ui, setUI, refresh, toast, demo, openDialog } = useApp();
   const a = ui.access || 'signin';
@@ -93,19 +106,21 @@ export function Access() {
       fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username', placeholder: 'you@example.com' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
       onSubmit={async (v, raw) => {
         const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
-        if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; to('mfa'); return; }
+        if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; A_.method = r.method || 'email'; A_.enrol = r.enrol || null; to('mfa'); return; }
         setUI({ view: 'portfolio', preview: false }); await refresh();
       }}>
       <Btn kind="link" onClick={() => to('recover')}>Forgotten password?</Btn>
     </Form>
   );
   if (a === 'mfa') form = (
-    <Form key="mfa" title="Enter your sign-in code" submitLabel="Continue"
-      intro={<><p>Landlord accounts use two-step sign-in. We have emailed you a 6-digit code. It expires in 5 minutes.</p>{A_.mfaCode && <Note>Demo code: <b>{A_.mfaCode}</b></Note>}</>}
+    <Form key="mfa" title={A_.method === 'enrol' ? 'Set up two-step sign-in' : 'Enter your sign-in code'} submitLabel={A_.method === 'enrol' ? 'Turn on and sign in' : 'Continue'}
+      intro={A_.method === 'enrol' ? <EnrolAuthenticator enrol={A_.enrol} />
+        : A_.method === 'totp' ? <p>Open your authenticator app and enter the 6-digit code shown for RentWatch.</p>
+        : <><p>Landlord accounts use two-step sign-in. We have emailed you a 6-digit code. It expires in 5 minutes.</p>{A_.mfaCode && <Note>Demo code: <b>{A_.mfaCode}</b></Note>}</>}
       fields={[{ name: 'code', label: '6-digit code', required: true, attrs: { inputMode: 'numeric', autoComplete: 'one-time-code' } }]}
       onSubmit={async v => {
         await api('POST', '/api/auth/mfa', { pending: A_.pending, code: v.code });
-        A_.pending = A_.mfaCode = null; setUI({ view: 'portfolio', preview: false }); await refresh();
+        A_.pending = A_.mfaCode = A_.enrol = null; setUI({ view: 'portfolio', preview: false }); await refresh();
       }}>
       <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
@@ -123,13 +138,15 @@ export function Access() {
       onSubmit={async (v, raw) => {
         // Pressing the button is the acceptance described under it.
         const r = await api('POST', '/api/auth/signup', { name: v.name, email: v.email, password: raw.password, confirm: raw.confirm, terms: true, privacy: true });
-        A_.email = r.email; A_.verifyToken = r.demo?.verifyToken || null; to('verify');
+        A_.email = r.email; A_.verifyToken = r.demo?.verifyToken || null; A_.emailOff = !!r.emailOff; to('verify');
       }} />
   );
   if (a === 'verify') form = (
     <div className="access-form">
-      <h2>Check your email</h2>
-      <p>If this is a new account, we have sent a verification link to <b>{A_.email || ''}</b>. It expires in 24 hours and works once.</p>
+      <h2>{A_.emailOff ? 'Account created' : 'Check your email'}</h2>
+      {A_.emailOff
+        ? <p>Your account is ready: sign in now and set up two-step sign-in. RentWatch isn't sending email yet, so confirming <b>{A_.email || ''}</b> happens later; until then you can add properties and tenancies but not invite tenants.</p>
+        : <p>If this is a new account, we have sent a verification link to <b>{A_.email || ''}</b>. It expires in 24 hours and works once.</p>}
       {A_.verifyToken && <><Note>Demo: no email is really sent. Use the button to open the link.</Note>
         <Row><Btn kind="primary" onClick={async () => {
           try { await api('POST', '/api/auth/verify', { token: A_.verifyToken }); A_.verifyToken = null; to('signin'); toast('Email verified. Sign in to continue.'); } catch (e) { toast(e.message); }

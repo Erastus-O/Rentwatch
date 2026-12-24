@@ -6,7 +6,8 @@ import { openDb, wipe } from './db.js';
 import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
-import { makeMailer } from './mailer.js';
+import { makeMailer, makeSealer } from './mailer.js';
+import * as totp from './totp.js';
 import { makeMarket } from './market.js';
 import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
@@ -64,6 +65,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs, sealSecret, log, mailer: mailer || makeMailer({
     apiKey: process.env.BREVO_API_KEY, from: process.env.EMAIL_FROM || undefined, fromName: process.env.EMAIL_FROM_NAME || undefined,
     replyTo: process.env.EMAIL_REPLY_TO, mode: process.env.EMAIL_MODE, allowlist: process.env.EMAIL_ALLOWLIST, demo }) });
+  const sealer = makeSealer(sealSecret); // authenticator secrets are sealed at rest
   const appLink = hash => `${publicUrl || ''}/app#${hash}`;
   const sendNow = () => outbox.process().catch(e => log('error', e)); // codes and links should not wait for the worker
   // Stripe processes every payment once configured; without a secret key the simulated provider stands in.
@@ -79,7 +81,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const insurance = makeInsurance(db, repo, { outbox });
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
-  const ops = makeOps(db, { demo });
+  const ops = makeOps(db, { demo, sealer });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
@@ -239,7 +241,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       return token;
     });
     await sendNow();
-    return { ok: true, email, demo: demo ? { verifyToken: r } : undefined };
+    return { ok: true, email, emailOff: outbox.mailer.mode === 'off', demo: demo ? { verifyToken: r } : undefined };
   }, { auth: false });
   route('POST', '/api/auth/verify', ({ body }) => {
     const userId = auth.consumeToken('verify', String(body.token || ''));
@@ -263,13 +265,31 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     if (!u || !ok) { auth.recordFail('signin:' + email); throw new HttpError(401, 'Email or password is incorrect.'); }
     auth.clearFails('signin:' + email);
     if (u.role === 'tenant') { setCookie(res, auth.createSession(u.id)); return { ok: true }; }
+    // Landlords confirm with an authenticator app. The first sign-in sets it up (scan the QR code, enter a code).
+    // The demo keeps the emailed code, which it shows on screen.
+    if (u.totp_secret || !demo) {
+      const pending = auth.issuePending(u.id);
+      if (u.totp_secret) return { ok: true, mfa: true, method: 'totp', pending };
+      const secret = totp.newSecret();
+      db.run('UPDATE users SET totp_pending = ? WHERE id = ?', sealer.seal(secret), u.id);
+      return { ok: true, mfa: true, method: 'enrol', pending, enrol: await totp.enrolment(secret, u.email) };
+    }
     const { pending, code } = auth.issueMfa(u.id);
     outbox.enqueue({ orgId: u.org_id, kind: 'mfa', channel: 'email', recipient: u.email, subject: 'Your RentWatch sign-in code', body: `Your RentWatch sign-in code is ${code}.\n\nIt expires in 5 minutes. If you didn't try to sign in, change your password.`, dedupe: 'mfa:' + pending });
     await sendNow();
     return { ok: true, mfa: true, pending, demo: demo ? { code } : undefined };
   }, { auth: false });
   route('POST', '/api/auth/mfa', ({ body, res }) => {
-    const userId = auth.consumeMfa(String(body.pending || ''), body.code);
+    const pending = String(body.pending || '');
+    const u = db.get('SELECT id, totp_secret, totp_pending, totp_step FROM users WHERE id = ?', auth.pendingUser(pending));
+    let userId;
+    if (u.totp_secret || u.totp_pending) {
+      const secret = sealer.open(u.totp_secret || u.totp_pending);
+      const step = totp.check(secret, body.code, { lastStep: u.totp_step ?? -1, now: now() });
+      userId = auth.finishPending(pending, step !== null);
+      if (u.totp_secret) db.run('UPDATE users SET totp_step = ? WHERE id = ?', step, u.id);
+      else db.run('UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_step = ? WHERE id = ?', step, u.id);
+    } else userId = auth.consumeMfa(pending, body.code);
     setCookie(res, auth.createSession(userId));
     return { ok: true };
   }, { auth: false });
@@ -476,8 +496,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const staff = req => ops.session(cookies(req).rw_staff);
   const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];
   const sroute = (m, p, fn, opts) => route(m, p, ...S(fn, opts));
-  sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true }; });
-  sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, demo ? /^\d{6}$/.test(String(body.code || '')) : false));
+  sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true, method: r.method, enrol: r.enrol }; });
+  sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles }; });
   sroute('GET', '/api/v1/ops/queue', ({ staff: s, url }) => ops.queue(s, Object.fromEntries(url.searchParams)));

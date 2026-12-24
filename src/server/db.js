@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS users (
   tenancy_id TEXT,
   terms_version TEXT, privacy_ack_at INTEGER,
   revoked_at INTEGER,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step INTEGER
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -249,7 +250,9 @@ export function openDb(file = ':memory:', { driver = null, url = null } = {}) {
   if (driver === 'pg' || driver === 'pglite') {
     const db = openPg({ driver, url });
     db.exec(SCHEMA);
-    db.exec('ALTER TABLE outbox ADD COLUMN IF NOT EXISTS provider_id TEXT'); // added after the first Supabase schema
+    // Columns added after the first Supabase schema.
+    db.exec('ALTER TABLE outbox ADD COLUMN IF NOT EXISTS provider_id TEXT');
+    for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${c}`);
     return db;
   }
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -284,6 +287,8 @@ function migrate(db) {
   if (wd && !String(wd.sql).includes('provider_ref')) db.exec('ALTER TABLE withdrawals ADD COLUMN provider_ref TEXT');
   // Plans: Basic or Premium once paid (the trial has none), the plan chosen at checkout, and the fee RentWatch covers.
   const subCols = db.prepare(`PRAGMA table_info(subscriptions)`).all().map(c => c.name);
+  const userCols = db.prepare(`PRAGMA table_info(users)`).all().map(c => c.name);
+  for (const c of ['totp_secret', 'totp_pending', 'totp_step']) if (!userCols.includes(c)) db.exec(`ALTER TABLE users ADD COLUMN ${c} ${c === 'totp_step' ? 'INTEGER' : 'TEXT'}`);
   const obCols = db.prepare(`PRAGMA table_info(outbox)`).all().map(c => c.name);
   if (!obCols.includes('provider_id')) db.exec('ALTER TABLE outbox ADD COLUMN provider_id TEXT');
   if (!subCols.includes('plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN plan TEXT');
