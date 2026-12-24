@@ -28,8 +28,8 @@ Postgres, and `npm run test:pg` runs the suite on in-memory Postgres.
 pooler), `APP_SECRET`, `CRON_SECRET`, and Stripe test keys (`STRIPE_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`,
 `STRIPE_CONNECT_WEBHOOK_SECRET`). Until `DATABASE_URL` and `APP_SECRET` are set the app and admin answer 503.
 
-**DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `staging` →
-`5b0d9ffa46a20552.vercel-dns-017.com`, `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
+**DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `www` and `staging` →
+`5b0d9ffa46a20552.vercel-dns-017.com` (`www` redirects to the root), `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
 `cfa82b6fcf9bd117.vercel-dns-017.com`.
 
 Until the app is live, the website's sign-in, sign-up and demo buttons open the clickable demo (`RW_APP_URL` sets where
