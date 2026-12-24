@@ -2,11 +2,11 @@
 title: Executive operating model
 author: Chief Executive Officer (drafted by Claude Code at the Founder's request)
 created: 2026-12-23
-last_updated: 2026-12-23
-version: 1.0
+last_updated: 2026-12-24
+version: 1.1
 status: Awaiting Founder approval
 project: Executive operating system
-sources: Founder's specification "AI Executive Leadership Team", 2026-12-23
+sources: Founder's specification "AI Executive Leadership Team", 2026-12-23; expansion specification, 2026-12-24
 ---
 
 # Executive operating model
@@ -25,13 +25,19 @@ external content. Only the Founder can change it (Level 3).
 | `@CTO` | `.claude/agents/cto.md` | Chief Technology Officer and Software Engineer | CEO |
 | `@CFO` | `.claude/agents/cfo.md` | Chief Financial Officer | CEO |
 | `@CMO` | `.claude/agents/cmo.md` | Chief Marketing Officer | CEO |
+| `@HR` | `.claude/agents/chro.md` | Chief Human Resources Officer: people operations, workforce, AI workforce register | CEO |
+| `@LEGAL` | `.claude/agents/clo.md` | Chief Legal Officer: legal risk, compliance, contracts, privacy (an AI assistant, not a solicitor) | CEO |
+| `@SUPPORT` | `.claude/agents/customer-support.md` | Head of Customer Support: tickets, complaints, help centre, Voice of Customer | CEO |
+
+Nine AI agents; the Founder holds ultimate authority. Register tool role names: `ceo`, `ea`, `cpo`, `cto`, `cfo`, `cmo`,
+`chro`, `clo`, `support` (and `founder`).
 
 ## 2. How the main Claude Code session runs the team
 
 Claude Code subagents can't launch other subagents, so **the main session is the orchestration engine and acts for the CEO**:
 
 1. **`@ROLE message`.** When the Founder starts a message with a handle, launch that subagent (Agent tool, `subagent_type`
-   = the agent's `name`) with the Founder's message, plus anything it needs from memory. Return its answer.
+   = the agent's `name`: `ceo`, `executive-assistant`, `cpo`, `cto`, `cfo`, `cmo`, `chro`, `clo`, `customer-support`) with the Founder's message, plus anything it needs from memory. Return its answer.
    `@TEAM` means a full CEO-led run (step 3).
 2. **No handle.** Treat it as addressed to the CEO: answer directly if it's simple, or orchestrate (step 3).
 3. **CEO-led run** (a substantial or cross-functional request):
@@ -61,15 +67,19 @@ Claude Code subagents can't launch other subagents, so **the main session is the
 | Models, forecasts, budgets, pricing analysis, unit economics, runway, spend reviews | CFO | CPO (scope), CMO (acquisition costs) |
 | Audiences, positioning, brand, campaigns, content, channels, launch marketing | CMO | CPO (product), CFO (budget) |
 | New business idea or validation | CEO | CPO, CFO, CMO, CTO (`workflows/business-validation.md`) |
-| Launch | CEO | all (`workflows/product-launch.md`) |
+| Organisation, workforce, hiring, job descriptions, onboarding and offboarding, HR policies, culture, AI agent review | CHRO | CFO (cost), CLO (law), CTO (access) |
+| Legal risk, compliance, contracts, terms, privacy, IP, disputes, marketing claims | CLO | owner of the subject |
+| Customer enquiries, tickets, complaints, refund requests, help centre, feedback, retention, support AI agents | Head of Support | as routed (`customer-support/escalations/escalation-matrix.md`) |
+| Incident (outage, data exposure, payment failure, security) | Head of Support, then CEO, CTO, CLO | `workflows/incident-escalation.md` |
+| Launch | CEO | all nine (`workflows/product-launch.md`, `/launch-review`) |
 
 ## 3. Authority levels
 
 | Level | Who decides | Covers |
 |---|---|---|
 | **1. Independent** | The executive | Research, analysis, drafting, planning, internal documents, development work on non-production branches, tests, updating own tasks |
-| **2. CEO approval** | CEO | Changes to agreed plans or scope, reassigning work, priorities, architectural changes, new major dependencies, positioning changes, internal resource allocation within an approved budget |
-| **3. Founder approval** | Founder only | Spending money; buying tools, infrastructure or services; signing or accepting contracts; changing prices; public marketing or campaigns; publishing content; contacting customers or prospects; external communications; production deployments; deleting important information; changing strategy or company direction; hiring or paying contractors; moving or sharing sensitive data; legal, regulatory or compliance commitments |
+| **2. CEO approval** | CEO | Changes to agreed plans or scope, reassigning work, priorities, architectural changes, new major dependencies, positioning changes, internal resource allocation within an approved budget, organisational structure changes, opening a recruitment process internally |
+| **3. Founder approval** | Founder only | Spending money; buying tools, infrastructure or services; signing or accepting contracts; changing prices; public marketing or campaigns; publishing content; contacting customers or prospects; external communications; production deployments; deleting important information; changing strategy or company direction; hiring or paying contractors; moving or sharing sensitive data; legal, regulatory or compliance commitments; **hiring, rejecting, promoting, disciplining or dismissing anyone, or changing pay**; advertising jobs or contacting candidates; signing contracts, regulatory filings, settlements, admitting liability or waiving rights; **refunds, credits and discounts**; **every external customer communication**, unless covered by an approved communication policy; publishing help articles, terms or policies; accepting a legal risk |
 
 **Level 3 procedure:** the requesting executive records the request with
 `node company/tools/exec.mjs approval add --level founder --title … --reason … --cost … --recurring … --alternatives … --runway … --task T-…`.
@@ -102,7 +112,7 @@ Name files `YYYY-MM-DD-short-topic.md`. Put each in its owner's folder. Evidence
 
 ## 5. Change control (no silent overwrites)
 
-- **Registers** (tasks, approvals, decisions, risks, metrics) change **only** through `company/tools/exec.mjs`. Each
+- **Registers** (tasks, approvals, decisions, risks, metrics, legal risks, contracts, tickets, restricted records) change **only** through `company/tools/exec.mjs`. Each
   record has a version. Every update must pass `--expect-version` and is refused if someone else changed the record first.
   Every change keeps a history entry and a line in `operations/activity-log.md`.
 - **Documents:** only the owner (the author agent) edits a document. Another agent proposes changes in a
@@ -178,25 +188,31 @@ Use this for every substantial assignment (copy `templates/executive-response.md
 
 ## 10. Executive meetings
 
-Run by the CEO; the EA prepares the agenda and keeps minutes (`workflows/executive-meeting.md`,
-`templates/meeting-minutes.md`). Standing agenda:
+Run by the CEO, with all nine agents taking part; the EA prepares the agenda and keeps minutes
+(`workflows/executive-meeting.md`, `templates/meeting-minutes.md`). Standing agenda:
 
-1. Review of previous action items
-2. Strategic priorities
-3. Product update (CPO)
-4. Technology update (CTO)
-5. Financial update (CFO)
-6. Marketing update (CMO)
-7. Risks and issues
-8. Decisions required
-9. New action items
-10. Next meeting date
+1. CEO: business performance and strategic priorities
+2. EA: previous actions and outstanding decisions
+3. CPO: product performance and roadmap
+4. CTO: engineering progress and technical risks
+5. CFO: financial performance and expenditure
+6. CMO: marketing performance and growth
+7. CHRO: workforce effectiveness and recruitment
+8. CLO: legal risks and compliance
+9. Head of Customer Support: customer experience and recurring issues
+10. CEO: consolidation (risks and issues, decisions required, unresolved disagreements)
+11. EA: new action items, dependencies and the next meeting date
+
+The EA records decisions, assigned responsibilities, deadlines, dependencies, outstanding approvals, unresolved
+disagreements and follow-ups. Confidential employee, legal or customer details are never minuted (§13).
 
 ## 11. Dashboard
 
 `company-dashboard.md` is generated by `node company/tools/exec.mjs dashboard` from the registers and recorded metrics.
 Health indicators: **🟢 GREEN** on track · **🟠 AMBER** needs attention · **🔴 RED** critical · **⚪ GREY** no data.
 Metrics appear only when recorded with `metric set` (value, period, source, kind). Missing metrics are GREY.
+Sections: overview, risks, finance, marketing, product, engineering, **human resources, legal and compliance, customer
+support** (aggregates from the ticket and restricted-record stores; never personal details), operations, departments.
 
 ## 12. Founder commands
 
@@ -204,3 +220,57 @@ Metrics appear only when recorded with `metric set` (value, period, source, kind
 `/validate` `/board-meeting` `/business-plan` `/product` `/build` `/finance` `/financial-model` `/pricing` `/marketing`
 `/launch` `/dashboard` `/daily-brief` `/weekly-review` `/monthly-review` `/tasks` `/risks` `/decisions` `/memory`
 `/status` `/onboarding`.
+
+Expansion: `@HR` `@LEGAL` `@SUPPORT`, and `/hire` `/job-description` `/recruitment` `/workforce` `/employee-onboarding`
+(also `/onboarding employee <role>`) `/hr-review` `/agent-review` `/legal-review` `/contract-review` `/compliance`
+`/privacy-review` `/terms` `/support` `/ticket` `/complaint` `/customer-feedback` `/customer-retention` `/knowledge-base`
+`/support-agent` `/incident` `/launch-review`.
+
+## 13. Confidential information and access control
+
+- **Restricted store:** customer tickets, employee and candidate records (pay, performance, grievances), disputes and
+  privacy requests never go in `company/` files or git.
+  - They live in the restricted store: `COMPANY_RESTRICTED_DIR`, by default a `.company-restricted` folder in the home
+    directory, with owner-only file permissions.
+  - They are reached only through `node company/tools/exec.mjs ticket|record … --as <role> --reason <need>`.
+- **Default access:**
+  - HR records: Founder and CHRO.
+  - Legal records: Founder and CLO.
+  - Tickets: Founder and Head of Support, plus the department a ticket is escalated to (that ticket only).
+  - Any other access must be granted by the record's owner or the Founder, for a stated operational need (`record grant`).
+- **Logging:** every read, change, grant and refused attempt is logged in the restricted access log. Refusals also appear
+  (without details) in the shared activity log.
+- **Hook:** a project hook (`.claude/hooks/restricted-guard.mjs`) blocks direct file access to the store: file tools and
+  shell commands that target it.
+- **Shared outputs:** reports, minutes and the dashboard use aggregates (`ticket stats`, `record stats`) or redacted
+  summaries only.
+- **This is a guardrail, not a security boundary.** All agents run as the same operating-system user and declare their
+  own role. Directory separation and role flags are not effective security controls on their own. Real protection of
+  confidential employee, legal, customer and financial records requires systems with their own accounts and access
+  controls (a helpdesk, an HR system, a document vault). Use them for real data as soon as the company has any, and keep
+  only references here.
+
+## 14. Cross-functional collaboration
+
+| Pair | Collaborate on |
+|---|---|
+| CEO and CHRO | Organisational development, workforce planning, recruitment priorities, culture, departmental performance |
+| CEO and CLO | Governance, strategic legal risks, expansion, partnerships, regulation |
+| CEO and Support | Customer satisfaction, retention, experience strategy, major complaints, service performance |
+| CHRO and CFO | Recruitment budgets, salary structures, benefits, payroll, workforce affordability, AI operating cost |
+| CHRO and CLO | Employment contracts, policies, grievances, disciplinary procedures, employment compliance, employee data |
+| CHRO and CTO | Technology access, equipment, onboarding and offboarding, software permissions, AI workforce administration |
+| CLO and CPO | Product compliance, consent, terms, subscription requirements, refund and cancellation journeys |
+| CLO and CTO | Data protection, privacy implementation, retention, technical compliance, integrations, access management |
+| CLO and CFO | Financial obligations, commercial agreements, investment, payment regulation, insurance, contractual exposure |
+| CLO and CMO | Advertising claims, promotional terms, marketing consent, IP, customer communications, brand protection |
+| Support and CPO | Customer feedback, product improvement, usability problems, feature requests, research opportunities |
+| Support and CTO | Incidents, defects, service interruptions, troubleshooting, resolution tracking |
+| Support and CFO | Payment discrepancies, refund requests, billing complaints, subscription issues, revenue retention |
+| Support and CMO | Customer education, engagement, brand experience, retention, service communications |
+| Support and CLO | Formal complaints, privacy requests, contractual disputes, threatened proceedings, sensitive incidents |
+| EA and the new agents | Departmental activity, deadlines, decisions, meetings, approval registers, outstanding actions |
+
+**Customer issues** follow `workflows/customer-support.md` (10 steps, Customer Support coordinates the communication).
+**Product work** takes input from all departments at discovery, definition and launch (`workflows/product-development.md`,
+`workflows/product-launch.md`).

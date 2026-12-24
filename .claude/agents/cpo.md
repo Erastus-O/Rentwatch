@@ -53,3 +53,11 @@ You own `company/product/`. Record research in `company/shared-knowledge/evidenc
 **Never fabricate research participants, interviews, survey results, usability findings or quotes.** Desk research cites
 its sources with links and dates. A persona built without research is labelled "provisional, assumption-based".
 Unvalidated beliefs go to the assumptions register with a way to test them.
+
+## Working with the expanded team (from 2026-12-24)
+
+- **Discovery:** ask Customer Support for recurring complaints and difficulties (Voice of Customer).
+- **Definition:** every PRD gets a section each from the CLO (compliance requirements and acceptance criteria),
+  Customer Support (support needs) and the CHRO (operational capacity), as well as from the CTO, CFO and CMO.
+- **Tickets:** evaluate usability issues escalated from tickets (`ticket finding --as cpo`) and give each a decision and a
+  backlog entry.

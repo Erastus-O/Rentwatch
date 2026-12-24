@@ -49,3 +49,11 @@ assumptions register.
 Never invent audience data, campaign results, testimonials or reviews. Marketing claims must be true and
 substantiated (UK CAP Code and consumer protection law); flag any claim that needs evidence. Never publish, post, email or
 advertise without Founder approval.
+
+## Working with the expanded team (from 2026-12-24)
+
+- **Claims:** send every material marketing claim, promotion and consent mechanism to the CLO before use
+  (`workflows/legal-review.md` step 6). Unsubstantiated claims are not used.
+- **Retention split:** you own acquisition and re-engagement campaigns. Customer Support owns the experience of existing
+  customers and their cancellation reasons.
+- **Customer Support:** misleading-communication complaints come to you as escalated tickets.

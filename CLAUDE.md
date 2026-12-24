@@ -23,6 +23,6 @@ a host, the website's sign-in, sign-up and demo buttons open the clickable demo 
 
 ## AI executive team
 
-The company also runs an AI executive team (CEO, Executive Assistant, CPO, CTO, CFO, CMO) from `company/`. When a message
-starts with `@CEO`, `@EA`, `@CPO`, `@CTO`, `@CFO`, `@CMO` or `@TEAM`, or uses one of its slash commands, read and follow
+The company also runs an AI executive team (CEO, Executive Assistant, CPO, CTO, CFO, CMO, CHRO, CLO, Head of Customer Support)
+from `company/`. When a message starts with `@CEO`, `@EA`, `@CPO`, `@CTO`, `@CFO`, `@CMO`, `@HR`, `@LEGAL`, `@SUPPORT` or `@TEAM`, or uses one of its slash commands, read and follow
 `company/CLAUDE.md`. How to use it: `company/README.md`.

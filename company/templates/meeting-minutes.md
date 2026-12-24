@@ -15,21 +15,32 @@ sources: Meeting held YYYY-MM-DD
 
 | # | Item | Discussion (what was actually said) | Outcome |
 |---|---|---|---|
-| 1 | Review of previous action items | | |
-| 2 | Strategic priorities | | |
-| 3 | Product update (CPO) | | |
-| 4 | Technology update (CTO) | | |
-| 5 | Financial update (CFO) | | |
-| 6 | Marketing update (CMO) | | |
-| 7 | Risks and issues | | |
-| 8 | Decisions required | | |
-| 9 | New action items | | |
-| 10 | Next meeting date | | |
+| 1 | CEO: business performance and strategic priorities | | |
+| 2 | EA: previous actions and outstanding decisions | | |
+| 3 | CPO: product performance and roadmap | | |
+| 4 | CTO: engineering progress and technical risks | | |
+| 5 | CFO: financial performance and expenditure | | |
+| 6 | CMO: marketing performance and growth | | |
+| 7 | CHRO: workforce effectiveness and recruitment | | |
+| 8 | CLO: legal risks and compliance | | |
+| 9 | Head of Customer Support: customer experience and recurring issues | | |
+| 10 | CEO: consolidation (risks, decisions required, disagreements) | | |
+| 11 | EA: new action items, dependencies, next meeting date | | |
+
+Confidential matters (named employees, customers, legal matters) are not minuted here: "confidential item, briefed to the Founder".
 
 ## Decisions
 | Decision ID | Decision | Level | Status |
 |---|---|---|---|
 
 ## Action items
-| Task ID | Action | Owner | Due |
-|---|---|---|---|
+| Task ID | Action | Owner | Due | Depends on |
+|---|---|---|---|---|
+
+## Outstanding approvals
+| Approval ID | Request | Waiting since |
+|---|---|---|
+
+## Unresolved disagreements
+| Topic | Positions | Next step |
+|---|---|---|

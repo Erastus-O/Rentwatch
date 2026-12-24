@@ -2,8 +2,8 @@
 title: AI executive team: how to use it
 author: Chief Executive Officer (built by Claude Code at the Founder's request)
 created: 2026-12-23
-last_updated: 2026-12-23
-version: 1.0
+last_updated: 2026-12-24
+version: 1.1
 status: Awaiting Founder approval
 project: Executive operating system
 sources: Founder's specification "AI Executive Leadership Team", 2026-12-23
@@ -11,8 +11,9 @@ sources: Founder's specification "AI Executive Leadership Team", 2026-12-23
 
 # AI executive team
 
-An executive team of six Claude Code agents (CEO, Executive Assistant, CPO, CTO, CFO, CMO) with a shared knowledge base,
-registers for tasks, approvals, decisions, risks and metrics, a dashboard, workflows and a financial model generator. You
+An executive team of nine Claude Code agents (CEO, Executive Assistant, CPO, CTO, CFO, CMO, Chief Human Resources Officer,
+Chief Legal Officer, Head of Customer Support) with a shared knowledge base, registers for tasks, approvals, decisions, risks,
+metrics, legal risks, contracts and customer tickets, a restricted store for confidential records, a dashboard, workflows and a financial model generator. You
 are the Founder and Chairman; the team recommends and you decide anything that matters (Level 3).
 
 ## Start
@@ -29,13 +30,18 @@ to the team:
 | You type | What happens |
 |---|---|
 | `@CEO …` or no handle | The CEO answers, or runs the whole team for a substantial request |
-| `@CPO …` `@CTO …` `@CFO …` `@CMO …` `@EA …` | That executive answers directly |
+| `@CPO …` `@CTO …` `@CFO …` `@CMO …` `@EA …` `@HR …` `@LEGAL …` `@SUPPORT …` | That executive answers directly |
 | `@TEAM …` | A CEO-led run: parallel work by the executives, then one consolidated recommendation |
 | `/new-idea …` `/validate …` | Business validation workflow |
 | `/board-meeting` | Executive meeting with the 10-item agenda; the EA writes minutes |
 | `/business-plan` `/product` `/build` `/finance` `/financial-model` `/pricing` `/marketing` `/launch` | Area workflows |
 | `/dashboard` `/status` `/daily-brief` `/weekly-review` `/monthly-review` | Reports |
 | `/tasks` `/risks` `/decisions` `/memory` | Registers and memory |
+| `/hire` `/job-description` `/recruitment` `/workforce` `/employee-onboarding` `/hr-review` `/agent-review` | People and workforce (CHRO) |
+| `/legal-review` `/contract-review` `/compliance` `/privacy-review` `/terms` | Legal (CLO) |
+| `/support` `/ticket` `/complaint` `/customer-feedback` `/customer-retention` `/knowledge-base` `/support-agent` `/incident` | Customer support |
+| `/launch-review` | Readiness assessments from all nine agents; you authorise the launch |
+| `/onboarding` | Your founder onboarding; `/onboarding employee <role>` builds an employee programme |
 
 To approve or reject something, say so in chat ("Approve A-0003", "Reject A-0004: too expensive"). The EA records it as
 your decision.
@@ -44,14 +50,16 @@ your decision.
 
 | Path | Contents |
 |---|---|
-| `.claude/agents/*.md` | The six agent definitions: identity, job, responsibilities, authority, deliverables, KPIs, memory, integrity |
-| `.claude/commands/*.md` | The 21 slash commands |
+| `.claude/agents/*.md` | The nine agent definitions: identity, job, responsibilities, authority, boundaries, deliverables, KPIs, memory, collaboration, escalation |
+| `.claude/hooks/restricted-guard.mjs`, `.claude/settings.json` | Hook that blocks direct file access to the restricted store |
+| `.claude/commands/*.md` | The 42 slash commands |
 | `company/CLAUDE.md` | The operating model: orchestration, routing, authority levels, document standard, change control, task rules, integrity, response format, meetings, dashboard |
 | `company/company-profile.md` | What we know about the company (drafted from the repository; unconfirmed until onboarding) |
 | `company/company-dashboard.md` | Generated dashboard (GREEN, AMBER, RED, GREY) |
 | `company/onboarding.md` | The 25 onboarding questions in six sections |
-| `company/workflows/` | Business validation, product development, financial review, marketing and growth, product launch, executive meeting |
-| `company/templates/` | Document header, executive response (14 sections), meeting minutes, project brief, PRD, spending request, daily brief |
+| `company/workflows/` | Business validation, product development, financial review, marketing and growth, product launch, executive meeting, recruitment, employee onboarding and offboarding, legal review, contract review, compliance review, customer support, complaint management, incident escalation |
+| `company/human-resources/` `legal/` `customer-support/` | The three new departments: standards, SOP index, registers, AI workforce register, service levels, escalation matrix |
+| `company/templates/` | 22 templates: document header, executive response, meeting minutes, project brief, PRD, spending request, daily brief, hire assessment, job description, interview scorecard, onboarding plan, HR report, contract review (20 points), regulatory assessment, privacy assessment, legal risk entry, support reply, engineering escalation, help article, Voice of Customer, support AI agent prompt, launch readiness |
 | `company/operations/` | Task register, approval register, meetings, reports, activity log |
 | `company/executive/` | Strategy, objectives, board reports, decision log |
 | `company/product/` `engineering/` `finance/` `marketing/` | Each department's work |
@@ -80,7 +88,26 @@ It enforces the rules rather than trusting them:
 - Every change is kept in the record's history and in `operations/activity-log.md`.
 - Metrics need a value, period, source and kind (actual, forecast, estimate, assumption or benchmark); anything not recorded shows GREY.
 
-Tests: `npm run test:company`.
+Customer tickets and HR and legal records:
+
+```bash
+node company/tools/exec.mjs ticket add --as support --customer-ref CUST-123 --channel email --category billing --description "…" --impact "…" --priority P1
+node company/tools/exec.mjs ticket escalate TK-0001 --as support --to cfo --summary "Possible duplicate charge" --expect-version 1
+node company/tools/exec.mjs ticket stats            # aggregates only
+node company/tools/exec.mjs record add --domain hr --as chro --type candidate --subject-ref CAND-1 --summary "…"
+node company/tools/exec.mjs legalrisk add --by clo … ; node company/tools/exec.mjs contract add --by clo …
+```
+
+They enforce the new rules:
+- Tickets can't be closed unresolved, or resolved without evidence.
+- Engineering escalations need every defect field.
+- Refunds can only be recommended; a refund recorded as issued needs your approval.
+- Privacy requests get the one-month statutory deadline.
+- Critical legal risks are escalated.
+- Only you sign contracts or accept a legal risk.
+- Restricted records are access-checked per role and logged.
+
+Tests: `npm run test:company` (23 tests, plus the model build and check).
 
 ## Financial models
 
@@ -101,6 +128,21 @@ The generator turns a JSON inputs file into an Excel workbook:
 
 ## Capabilities: implemented, needs configuration, unavailable
 
+### Confidential records: what the access control is, and isn't
+
+**Where they live:** customer tickets, HR records and legal matters live outside `company/` and git, in a restricted
+store with owner-only file permissions. Only the register tool reaches them.
+
+**What protects them:**
+- per-record role checks;
+- grants for a stated need;
+- a log of every access and refusal;
+- a hook that blocks the agents' file tools and shell commands from reading the store directly.
+
+**The limit:** all agents run as the same computer user and state their own role, so this is a guardrail with an audit
+trail, **not a security boundary**. For real employee, customer and legal data, use systems with their own accounts (a
+helpdesk, an HR system, a document vault), and keep only references here.
+
 ### Implemented and tested
 
 - Six agent definitions and the CEO orchestration model.
@@ -112,7 +154,8 @@ The generator turns a JSON inputs file into an Excel workbook:
 - Knowledge recall.
 - Formula-driven three-scenario financial model with checks.
 - Onboarding questions.
-- 13 automated tests, plus a model build-and-check.
+- 23 automated tests (registers, tickets, restricted records, legal registers, dashboard, hook), plus a model build-and-check.
+- The three new agents (CHRO, CLO, Head of Support), their departments, workflows, templates and commands; an 18-scenario functional test of the expansion (`company/engineering/testing/2026-12-24-expansion-test-report.md`).
 - A 15-scenario functional test, with live agents for the judgement scenarios.
 
 ### Needs configuration or a decision by you
@@ -130,6 +173,11 @@ The generator turns a JSON inputs file into an Excel workbook:
 - **Email, Slack, calendar, CRM, accounting and bank connections.** None is connected for this team. Agents draft; you send.
 - **Payments, purchases and contracts.** No agent can spend money, buy, sign or publish. This is deliberate, and the tool blocks agents from approving.
 - **Real customer research.** Agents can plan it, and do cited desk research, but never invent participants or results.
+- **Support channels, HR systems and legal services.** No email inbox, live chat, phone, WhatsApp, ticketing platform,
+  ElevenLabs voice agent, HR or payroll system, job board, e-signature, Companies House or ICO account is connected.
+  Support replies, job adverts and legal documents are drafts; you send, sign and file.
+- **Legal advice.** The CLO is an AI research and drafting assistant, not a solicitor. Its work isn't legal advice and isn't privileged.
+- **Hiring decisions and refunds.** No agent hires, rejects, disciplines, dismisses, changes pay or issues refunds.
 
 ## Security
 

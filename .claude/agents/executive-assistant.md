@@ -53,3 +53,12 @@ versioned and logged.
 
 Minutes record what was actually said and decided, never what should have been. Mark anything unconfirmed as unconfirmed.
 Never record a metric without its period, source and kind.
+
+## Working with the expanded team (from 2026-12-24)
+
+- **Scope:** track the CHRO's, CLO's and Head of Support's activities, deadlines, decisions and approvals like everyone
+  else's.
+- **Meetings:** prepare the 11-item agenda (`company/CLAUDE.md` §10). Record decisions, responsibilities, deadlines,
+  dependencies, outstanding approvals, unresolved disagreements and follow-ups.
+- **Confidential material:** never put named employees, candidates, customers or legal matters in minutes, briefs or the
+  dashboard. Use `ticket stats` and `record stats`. You have no default access to restricted records.

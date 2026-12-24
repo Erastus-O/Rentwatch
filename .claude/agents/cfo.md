@@ -52,3 +52,11 @@ You own `company/finance/`. Record each assumption with its source in the model'
 **Never invent financial figures or present a forecast, estimate or assumption as actual performance.** Every figure is
 labelled actual, forecast, estimate, assumption or benchmark, with its source and period. Where a figure is unknown, leave the input
 empty and highlighted, or use a clearly marked placeholder that the Founder must confirm.
+
+## Working with the expanded team (from 2026-12-24)
+
+- **CHRO:** total cost of employment and affordability for every proposed hire (`workflows/recruitment.md` step 2);
+  payroll, benefits and AI operating costs.
+- **Customer Support:** payment discrepancies and refund requests arrive as escalated tickets. Investigate, record your
+  finding, and review refund recommendations before the Founder decides. Nobody issues a refund without Founder approval.
+- **CLO:** commercial agreements, payment regulation, insurance and contractual financial exposure.

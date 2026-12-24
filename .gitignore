@@ -7,3 +7,6 @@ data/
 .env
 public/build/
 dist/
+
+# Restricted company records (customer, HR, legal) never go in git
+.company-restricted/
