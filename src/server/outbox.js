@@ -4,6 +4,11 @@ import { uid } from './repo.js';
 import { now, sendBlocks } from '../shared/domain.js';
 
 export function makeOutbox(db, repo, { delayMs = 30e3 } = {}) {
+  // Other modules add job handlers (for example 'collect': submit a rent collection) and extra send checks.
+  const handlers = {};
+  let extraBlocks = () => [];
+  const setHandler = (kind, fn) => { handlers[kind] = fn; };
+  const setBlocker = fn => { extraBlocks = fn; };
   function enqueue({ orgId, tid, kind, channel, recipient, subject, body, dedupe, delay }) {
     const existing = db.get('SELECT id FROM outbox WHERE dedupe_key = ?', dedupe);
     if (existing) return existing.id;
@@ -26,7 +31,7 @@ export function makeOutbox(db, repo, { delayMs = 30e3 } = {}) {
       const row = db.get('SELECT status FROM outbox WHERE id = ?', job.id);
       if (row.status !== 'queued') return;
       const msg = t.rec.msgs.find(m => m.job === job.id);
-      const blocks = sendBlocks(t, { dispatch: true });
+      const blocks = [...sendBlocks(t, { dispatch: true }), ...extraBlocks(t.id)];
       const actor = { orgId: t.orgId, tid: t.id, actor: 'RentWatch', rev: t.rev };
       if (blocks.length) {
         db.run(`UPDATE outbox SET status = 'cancelled', last_error = ?, updated_at = ? WHERE id = ?`, blocks.join(' '), now(), job.id);
@@ -47,6 +52,10 @@ export function makeOutbox(db, repo, { delayMs = 30e3 } = {}) {
     for (const job of jobs) {
       try {
         if (job.kind === 'supportive') dispatchSupportive(job);
+        else if (handlers[job.kind]) {
+          const res = db.run(`UPDATE outbox SET status = 'sent', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued'`, now(), job.id);
+          if (Number(res.changes)) Promise.resolve(handlers[job.kind](job)).catch(err => db.run(`UPDATE outbox SET status = 'failed', last_error = ? WHERE id = ?`, String(err.message).slice(0, 300), job.id));
+        }
         else db.run(`UPDATE outbox SET status = 'delivered', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued'`, now(), job.id);
       } catch (err) {
         // Unknown failures are not retried automatically: they become a task for a person.
@@ -57,5 +66,5 @@ export function makeOutbox(db, repo, { delayMs = 30e3 } = {}) {
     return jobs.length;
   }
 
-  return { enqueue, cancelQueued, process };
+  return { enqueue, cancelQueued, process, setHandler, setBlocker };
 }

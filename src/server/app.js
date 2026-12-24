@@ -11,6 +11,8 @@ import { makeProperties } from './properties.js';
 import { makeSettings, notifyOwner } from './settings.js';
 import { makeStripe } from './stripe.js';
 import { makePayments } from './payments.js';
+import { makeOps } from './ops.js';
+import { makeCollections, realAdapter, fakeAdapter } from './collections.js';
 import { makeWallet } from './wallet.js';
 import { makeReceipts } from './receipts.js';
 import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
@@ -46,7 +48,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '' } = {}) {
+export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test' } = {}) {
   const db = openDb(dbFile);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -63,7 +65,10 @@ export function createApp({ dbFile = ':memory:', demo = true, webhookSecret = 'd
   const documents = makeDocuments(db, repo, { outbox });
   const insurance = makeInsurance(db, repo, { outbox });
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe };
+  // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
+  const ops = makeOps(db, { demo });
+  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
