@@ -7,6 +7,7 @@ import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, 
 import { PlanPanel } from './tenancy.jsx';
 import { DocumentBlock, downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
 import { TenantDeposit } from './deposit.jsx';
+import { TenantDirectDebit } from './tenant-pay.jsx';
 import { PhotoPick, RepairPhotos, uploadRepairPhotos, repairPhotos, MAX_PHOTOS } from './repairs.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
@@ -31,7 +32,7 @@ export function TenantHome({ t, preview = false }) {
       { name: 'date', label: 'Date you paid', type: 'date', value: T0(), required: true },
       { name: 'ref', label: 'Reference you used', value: t.ref },
     ],
-    submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), "Thanks. We've told your landlord, and they'll reply."),
+    submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), r => r.review ? "Thanks. We'll check it against the money received and pause reminders meanwhile. Your landlord has been told." : "Thanks. We've told your landlord, and they'll reply."),
   });
   // Paying in RentWatch: choose the amount and method, then the provider's checkout (simulated in the demo).
   const pay = t.pay || { enabled: false, methods: [] };
@@ -156,6 +157,7 @@ export function TenantHome({ t, preview = false }) {
           <Btn size="md" icon="HelpCircle" iconPosition="left" onClick={help} disabled={preview}>Ask for help</Btn>
         </Row>
       )}
+      <TenantDirectDebit t={t} preview={preview} />
       <TenantDeposit t={t} preview={preview} />
       {ended && t.ret && <Panel title="Final statement"><Draft label="Final statement" text={finalStatement(t)} toast={toast} /></Panel>}
       <Panel title="Statement">

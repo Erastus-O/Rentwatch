@@ -437,7 +437,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/tenancies/:id/events', tcmd(C.legalEvent));
 
   // Tenancies (tenant)
-  route('POST', '/api/tenancies/:id/tenant/report-payment', tcmd(C.tenantReportPayment, ['tenant']));
+  // The landlord is told either way. When rent is collected through RentWatch (an active Direct Debit), the report
+  // also opens a hold and a case for the rent team: nothing is credited until verified funds are matched.
+  route('POST', '/api/tenancies/:id/tenant/report-payment', args => {
+    const r = tcmd(C.tenantReportPayment, ['tenant'])(args);
+    if (collections.collectsHere(args.params.id)) {
+      const pence = Math.round(Number(args.body.amount) * 100);
+      r.review = collections.reportPayment(args.user, args.params.id, { amount: pence, paidOn: args.body.date, reference: args.body.ref }) && true;
+    }
+    return r;
+  });
   route('POST', '/api/tenancies/:id/tenant/dispute', tcmd(C.tenantDispute, ['tenant']));
   route('POST', '/api/tenancies/:id/tenant/notices/read', tcmd(C.tenantReadNotices, ['tenant']));
   // The recovery flow: the landlord's steps after a shortfall.

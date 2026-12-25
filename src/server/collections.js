@@ -538,9 +538,21 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
     if (!t || (user.role === 'tenant' && user.tenancy_id !== tid) || (user.role === 'owner' && user.org_id !== t.orgId)) throw notFound();
     const o = outstanding(tid);
     const review = db.all(`SELECT amount FROM payment_reports WHERE tenancy_id = ? AND state = 'open'`, tid).reduce((s, r) => s + r.amount, 0);
-    return { owed: o.owed, pending: o.pending, availableToCollect: o.available, underReview: review, credit: Math.max(0, -bal(t)) };
+    const ra = current(t.orgId);
+    const b = db.get(`SELECT * FROM payer_bindings WHERE tenancy_id = ? AND state IN ('setup','active') ORDER BY created_at DESC LIMIT 1`, tid);
+    const m = b && db.get(`SELECT state FROM mandates WHERE binding_id = ? ORDER BY created_at DESC LIMIT 1`, b.id);
+    // Direct Debit as the tenant sees it: not offered (landlord not ready), none, setting up, or active.
+    const dd = b?.state === 'active' ? 'active' : b && m?.state === 'setup' ? 'setup' : ra?.state === 'Ready' ? 'none' : 'unavailable';
+    return {
+      owed: o.owed, pending: o.pending, availableToCollect: o.available, underReview: review, credit: Math.max(0, -bal(t)),
+      directDebit: { state: dd, amount: b?.amount ?? t.rent, since: b?.state === 'active' ? b.consent_at : null, collecting: on('rent_collection'), terms: TERMS_VERSION },
+      reports: db.all(`SELECT amount, paid_on, state FROM payment_reports WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 5`, tid).map(r => ({ amount: r.amount, paidOn: r.paid_on, state: r.state })),
+    };
   }
+  // Whether this tenancy pays through RentWatch collection (an active Direct Debit), so a reported payment must be
+  // checked against verified funds before any credit.
+  const collectsHere = tid => !!db.get(`SELECT id FROM payer_bindings WHERE tenancy_id = ? AND state = 'active'`, tid);
 
   return { onboard, refreshAccount, changeReceiving, startMandate, confirmSetup, cancelMandate, ensureObligations, outstanding, reserve, dispatch, payNow, reportPayment, matchReport,
-    recoveryBlocks, receive, processInbox, reconcile, requestRefund, statement, current };
+    recoveryBlocks, receive, processInbox, reconcile, requestRefund, statement, current, collectsHere };
 }

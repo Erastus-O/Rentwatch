@@ -601,3 +601,9 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .enrol-qr svg { width: 100%; height: 100%; display: block; }
 .enrol-key code { font-size: 15px; letter-spacing: .04em; word-break: break-all; user-select: all; }
 .enrol-note { font-size: 13px; opacity: .75; }
+
+/* Direct Debit panel */
+.dd-points { margin: 8px 0 12px; padding-left: 20px; list-style: disc; }
+.dd-points li { margin: 4px 0; }
+.dd-reports { list-style: none; padding: 0; margin: 4px 0 8px; }
+.dd-reports li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border, #eee); }
