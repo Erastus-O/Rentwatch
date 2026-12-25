@@ -12,13 +12,17 @@ all three; the environment variable `RW_SURFACE` picks what each builds (`script
 
 | Project | `RW_SURFACE` | Address | Project ID |
 |---|---|---|---|
-| rentwatch (website: static pages plus its public form API) | site | https://rentwatch.org.uk (production), https://staging.rentwatch.org.uk (preview, branch `stage-3`) | `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw` |
+| rentwatch (website: static pages plus its public form API) | site | https://rentwatch.org.uk (production), https://staging.rentwatch.org.uk (staging, branch `staging`) | `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw` |
 | rentwatch-app (landlord and tenant app) | app | https://app.rentwatch.org.uk | `prj_Ur9ydeTgDMzDELxhzNsD036B881l` |
 | rentwatch-admin (staff platform) | admin | https://admin.rentwatch.org.uk | `prj_CXGsklhE5N2Q1yh4IWp1xqvxMMsj` |
 
 The website project answers only its public form API (`SITE_API` in `api/server.js`: home listings, enquiries and
 viewings, alerts, partner applications, investor updates, developer access requests) and Stripe's two webhook
 endpoints (`/api/v1/webhooks/stripe/platform|connect`, since the app is behind Vercel's sign-in) from the same database.
+
+**Environments:** localhost → staging → production (`docs/ENVIRONMENTS.md`). The branch `staging` deploys
+https://staging.rentwatch.org.uk, https://staging-app.rentwatch.org.uk and https://staging-admin.rentwatch.org.uk with
+its own Supabase database and branch-scoped Preview env vars, behind Vercel's sign-in; promote with a fast-forward merge.
 
 The developer workspace (For Developers, FRD F01–F19) is served at `/develop` by the app and, while the app is closed, publicly by the website (https://rentwatch.org.uk/develop; `SITE_DEV` in `api/server.js`, `DEVELOP_URL` for email links) (`web/develop`,
 `src/server/devspace.js`, API `/api/v1/dev/*`). Developer members have their own identity, authenticator app and
