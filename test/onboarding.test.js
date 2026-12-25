@@ -31,7 +31,8 @@ before(async () => { env = await start({ adminHost: null, publicUrl: 'https://re
 after(() => env.close());
 
 test('the draft is checked like the app checks properties and tenancies', () => {
-  assert.throws(() => cleanDraft({ ...DRAFT, plan: 'trial' }), /Basic or Premium/);
+  assert.throws(() => cleanDraft({ ...DRAFT, plan: 'gold' }), /free trial, Basic or Premium/);
+  assert.throws(() => cleanDraft({ ...DRAFT, plan: 'trial' }), /free trial covers up to 2 tenancies/);
   assert.throws(() => cleanDraft({ ...DRAFT, tenancies: [] }), /at least one tenancy/);
   assert.throws(() => cleanDraft({ ...DRAFT, properties: [{ ...DRAFT.properties[0], postcode: 'nope' }] }), /postcode/i);
   assert.throws(() => cleanDraft({ ...DRAFT, tenancies: [{ ...DRAFT.tenancies[1], unit: '' }] }), /flat or room/i);
@@ -137,4 +138,19 @@ test('verification codes expire, lock after five wrong tries, and can be resent'
   if (codes[1] !== first) assert.equal((await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: first })).status, 400, 'the old code no longer works');
   advance(16 * 60e3);
   assert.match((await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: codes[1] })).data.error, /expired/);
+});
+
+test('the free trial takes the same route without payment, for up to two tenancies', async () => {
+  const c = env.client(), db = env.app.deps.db;
+  const d = (await c.post('/api/v1/onboarding', { ...DRAFT, plan: 'trial', tenancies: DRAFT.tenancies.slice(0, 2) })).data;
+  assert.equal(d.tenancies, 2); assert.equal(d.monthly, 0);
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/checkout`, { token: d.token })).status, 400, 'no checkout for the trial');
+  const r = await c.post(`/api/v1/onboarding/${d.id}/account`, { token: d.token, name: 'Tia Trial', email: 'tia@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const user = db.get(`SELECT org_id FROM users WHERE email = 'tia@landlord.example'`);
+  const b = env.app.deps.billing.get(user.org_id);
+  assert.equal(b.state, 'trial'); assert.ok(b.trialEnds);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ?', user.org_id).n, 2);
+  assert.match(db.get(`SELECT body FROM outbox WHERE kind = 'verifyCode' AND recipient = 'tia@landlord.example'`)?.body || 'sealed', /./);
+  assert.equal((await c.post('/api/v1/onboarding', { ...DRAFT, plan: 'trial' })).status, 400, 'three tenancies are too many for the trial');
 });

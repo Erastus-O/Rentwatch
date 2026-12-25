@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
-import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit } from '../../src/shared/domain.js';
+import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS } from '../../src/shared/domain.js';
 import { gbp, appLink, PREVIEW, Mark } from './bits.jsx';
 import { readSheet, excelDate } from './sheet.js';
 
@@ -17,7 +17,8 @@ const query = hash => new URLSearchParams([typeof location !== 'undefined' ? loc
 const STEPS = ['Plan', 'Property', 'Tenancies', 'Review', 'Payment', 'Account', 'Verify email'];
 const HOME = () => (PREVIEW ? 'index.html' : '/');
 const PREVIEW_CODE = '123456';
-const PLANS = { basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
+const PLANS = { trial: { name: 'Free trial', price: 0, note: `${TRIAL_DAYS} days free, up to ${TRIAL_LIMIT} tenancies, no card` }, basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
+const TRIAL_FULL = `The free trial covers up to ${TRIAL_LIMIT} tenancies. Choose Basic or Premium to add more.`;
 const KEY = 'rw_onboarding';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
@@ -67,12 +68,12 @@ export function fromRows(rows) {
   return { properties, tenancies };
 }
 
-function Progress({ step }) {
+function Progress({ step, trial }) {
   const pct = Math.round((step / (STEPS.length - 1)) * 100);
   return (
     <div className="ob-progress">
       <div className="ob-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}><span style={{ width: pct + '%' }} /></div>
-      <ol className="ob-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span>{s}</li>)}</ol>
+      <ol className="ob-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span>{trial && s === 'Payment' ? 'Payment (free)' : s}</li>)}</ol>
       <p className="ob-count">Step {step + 1} of {STEPS.length} · {pct}% done</p>
     </div>
   );
@@ -111,10 +112,11 @@ export default function Onboard({ hash }) {
   const [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false);
   const top = useRef(null);
   useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* private mode */ } }, [d]);
-  useEffect(() => { if (PLANS[initialPlan] && !saved) setD(x => ({ ...x, plan: initialPlan })); }, [initialPlan]);
+  // A plan button on the website always wins, unless this set-up has already gone to the server.
+  useEffect(() => { if (PLANS[initialPlan]) setD(x => (x.server ? x : { ...x, plan: initialPlan })); }, [initialPlan]);
   const go = step => { setErr(''); setNote(''); setD(x => ({ ...x, step })); top.current?.scrollIntoView({ block: 'start' }); };
   const plan = PLANS[d.plan];
-  const count = d.tenancies.length, monthly = count * plan.price;
+  const count = d.tenancies.length, monthly = count * plan.price, trial = d.plan === 'trial', trialFull = trial && count >= TRIAL_LIMIT;
   const setProp = (id, k, v) => setD(x => ({ ...x, properties: x.properties.map(p => (p.id === id ? { ...p, [k]: v } : p)) }));
   const setTen = (id, k, v) => setD(x => ({ ...x, tenancies: x.tenancies.map(t => (t.id === id ? { ...t, [k]: v } : t)) }));
 
@@ -125,6 +127,7 @@ export default function Onboard({ hash }) {
   };
   const checkTens = () => {
     if (!d.tenancies.length) return 'Add at least one tenancy.';
+    if (trial && d.tenancies.length > TRIAL_LIMIT) return TRIAL_FULL;
     for (const t of d.tenancies) {
       if (!t.name.trim()) return 'Every tenancy needs the tenant\u2019s name.';
       if (t.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) return `Check the email for ${t.name}.`;
@@ -144,6 +147,7 @@ export default function Onboard({ hash }) {
     setErr(''); setNote(''); setBusy(true);
     try {
       const r = fromRows(await readSheet(file));
+      if (trial && r.tenancies.length > TRIAL_LIMIT) throw new Error(`Your sheet has ${r.tenancies.length} tenancies. ${TRIAL_FULL}`);
       setD(x => ({ ...x, properties: r.properties, tenancies: r.tenancies, step: 2 }));
       setNote(`Filled from ${file.name}: ${r.properties.length} propert${r.properties.length === 1 ? 'y' : 'ies'} and ${r.tenancies.length} tenanc${r.tenancies.length === 1 ? 'y' : 'ies'}. Check them below.`);
     } catch (x) { setErr(x.message); }
@@ -162,6 +166,8 @@ export default function Onboard({ hash }) {
       </div>
     </div>
   );
+  // Upload, Nav and Msg are called as functions (Nav({...})), not used as <Nav/>: a component defined inside this one
+  // would be a new component on every render, so React would rebuild its buttons and a click could be lost.
   const Nav = ({ onNext, nextLabel = 'Continue', back = true }) => (
     <div className="ob-nav">
       {back && d.step > 0 ? <Button variant="tertiary" onClick={() => go(d.step - 1)}>Back</Button> : <span />}
@@ -169,6 +175,18 @@ export default function Onboard({ hash }) {
     </div>
   );
   const Msg = () => <>{err && <p className="rs-err" role="alert">{err}</p>}{note && <p className="ob-note" role="status">{note}</p>}</>;
+  // Free trial: no payment. The set-up is saved and the landlord goes straight to creating the account.
+  const startTrial = async () => {
+    if (busy) return;
+    setErr('');
+    if (PREVIEW) { setD(x => ({ ...x, paid: true, step: 5 })); return; }
+    setBusy(true);
+    try {
+      const draft = await api('', { plan: 'trial', properties: d.properties, tenancies: d.tenancies.map(t => ({ ...t, rent: String(rentNum(t.rent)) })) });
+      setD(x => ({ ...x, server: { id: draft.id, token: draft.token }, paid: true, step: 5 }));
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
   // Live: save the set-up on the server, then open Stripe Checkout for that many tenancies.
   const pay = async () => {
     if (busy) return;
@@ -242,17 +260,17 @@ export default function Onboard({ hash }) {
         <p className="rs-muted">Add your properties and tenancies first. You only pay once you've seen the total for your tenancies, then you create your account.</p>
         {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Website preview: nothing is charged, no account is created and nothing you type leaves this page.</p>}
       </header>
-      <Progress step={d.step} />
+      <Progress step={d.step} trial={trial} />
       <section className="ob-card" aria-labelledby="ob-title">
         {d.step === 0 && <>
           <h2 id="ob-title">Choose your plan</h2>
           <div className="ob-plans">{Object.entries(PLANS).map(([k, p]) => (
             <label key={k} className={'ob-plan' + (d.plan === k ? ' on' : '')}>
               <input type="radio" name="plan" checked={d.plan === k} onChange={() => setD(x => ({ ...x, plan: k }))} />
-              <b>{p.name}</b><span className="ob-price">{gbp(p.price)}<small> per tenancy a month</small></span><span className="rs-muted">{p.note}</span>
+              <b>{p.name}</b><span className="ob-price">{k === 'trial' ? <>£0<small> for {TRIAL_DAYS} days</small></> : <>{gbp(p.price)}<small> per tenancy a month</small></>}</span><span className="rs-muted">{p.note}</span>
             </label>))}</div>
-          <Upload />
-          <Msg /><Nav onNext={next()} nextLabel="Add your first property" back={false} />
+          {Upload()}
+          {Msg()}{Nav({ onNext: next(), nextLabel: "Add your first property", back: false })}
         </>}
 
         {d.step === 1 && <>
@@ -267,8 +285,8 @@ export default function Onboard({ hash }) {
               {d.properties.length > 1 && <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, properties: x.properties.filter(q => q.id !== p.id), tenancies: x.tenancies.filter(t => t.propertyId !== p.id) }))}>Remove</button>}
             </fieldset>))}
           <button type="button" className="ob-add" onClick={() => setD(x => ({ ...x, properties: [...x.properties, blankProperty()] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add another property</button>
-          <Upload />
-          <Msg /><Nav onNext={next(checkProps)} nextLabel="Add tenancies" />
+          {Upload()}
+          {Msg()}{Nav({ onNext: next(checkProps), nextLabel: "Add tenancies" })}
         </>}
 
         {d.step === 2 && <>
@@ -290,12 +308,13 @@ export default function Onboard({ hash }) {
                     <Input label="Tenancy start" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
                     <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, tenancies: x.tenancies.filter(q => q.id !== t.id) }))}>Remove</button>
                   </fieldset>))}
-                <button type="button" className="ob-add" onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add a tenancy here</button>
+                <button type="button" className="ob-add" disabled={trialFull} title={trialFull ? TRIAL_FULL : undefined} onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add a tenancy here</button>
               </div>);
           })}
-          <Upload />
-          <p className="ob-total">{count} tenanc{count === 1 ? 'y' : 'ies'} so far · {gbp(monthly)} a month on {plan.name}</p>
-          <Msg /><Nav onNext={next(checkTens)} nextLabel="Review" />
+          {Upload()}
+          <p className="ob-total">{count} tenanc{count === 1 ? 'y' : 'ies'} so far · {trial ? `free for ${TRIAL_DAYS} days (up to ${TRIAL_LIMIT})` : `${gbp(monthly)} a month on ${plan.name}`}</p>
+          {trialFull && <p className="ob-note">That's the {TRIAL_LIMIT}-tenancy limit for the free trial. <button type="button" className="ob-link" onClick={() => go(0)}>Choose Basic or Premium</button> to add more.</p>}
+          {Msg()}{Nav({ onNext: next(checkTens), nextLabel: "Review" })}
         </>}
 
         {d.step === 3 && <>
@@ -306,10 +325,10 @@ export default function Onboard({ hash }) {
           <div className="ob-sum">
             <div><span>Properties</span><b>{d.properties.length}</b></div>
             <div><span>Tenancies</span><b>{count}</b></div>
-            <div><span>{plan.name}: {gbp(plan.price)} × {count}</span><b>{gbp(monthly)} a month</b></div>
+            {trial ? <div><span>Free trial</span><b>£0 for {TRIAL_DAYS} days</b></div> : <div><span>{plan.name}: {gbp(plan.price)} × {count}</span><b>{gbp(monthly)} a month</b></div>}
           </div>
-          <p className="rs-muted">You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.</p>
-          <Msg /><Nav onNext={() => go(4)} nextLabel={`Continue to payment · ${gbp(monthly)} a month`} />
+          <p className="rs-muted">{trial ? `No card needed. After ${TRIAL_DAYS} days, choose Basic or Premium in Settings to keep going and add more tenancies.` : 'You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.'}</p>
+          {Msg()}{Nav({ onNext: trial ? startTrial : () => go(4), nextLabel: trial ? (busy ? 'Saving…' : 'Continue: no payment needed') : `Continue to payment · ${gbp(monthly)} a month` })}
         </>}
 
         {d.step === 4 && <>
@@ -318,18 +337,18 @@ export default function Onboard({ hash }) {
           {PREVIEW ? <>
             <p>Payment is taken by our secure payment provider, Stripe, on the next page. We never see or store your card details.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> In this preview there is no checkout: confirming below simulates a successful payment. Nothing is charged.</p>
-            <Msg /><Nav onNext={() => { setD(x => ({ ...x, paid: true })); go(5); }} nextLabel="Confirm payment (preview)" />
+            {Msg()}{Nav({ onNext: () => { setD(x => ({ ...x, paid: true })); go(5); }, nextLabel: "Confirm payment (preview)" })}
           </> : <>
             <p>You pay on Stripe's secure checkout page; your card details never reach RentWatch. You'll come back here to create your account.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: payments run in Stripe's test mode, so no real money is taken. Use the test card 4242 4242 4242 4242 with any future date and any 3 digits.</p>
             <Input label="Email for your receipt" type="email" autoComplete="email" value={d.account.email || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, email: e.target.value } }))} />
-            <Msg /><Nav onNext={pay} nextLabel={busy ? 'Opening secure checkout…' : `Pay ${gbp(monthly)} a month with Stripe`} />
+            {Msg()}{Nav({ onNext: pay, nextLabel: busy ? 'Opening secure checkout…' : `Pay ${gbp(monthly)} a month with Stripe` })}
           </>}
         </>}
 
         {d.step === 5 && <>
           <h2 id="ob-title">Create your account</h2>
-          <p className="ob-note" role="status"><Icon name="CircleCheck" size="sm" aria-hidden="true" /> Payment confirmed{PREVIEW ? ' (preview)' : ' by Stripe'}. Last step: your sign-in details.</p>
+          <p className="ob-note" role="status"><Icon name="CircleCheck" size="sm" aria-hidden="true" /> {trial ? `Free trial: no payment needed.` : `Payment confirmed${PREVIEW ? ' (preview)' : ' by Stripe'}.`} Now your sign-in details.</p>
           <form className="pt-form" onSubmit={e => {
             e.preventDefault(); setErr('');
             const a = d.account;
@@ -346,7 +365,7 @@ export default function Onboard({ hash }) {
             <Input label="Password (at least 10 characters)" type="password" autoComplete="new-password" value={d.account.password || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, password: e.target.value } }))} />
             <Input label="Password again" type="password" autoComplete="new-password" value={d.account.confirm || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, confirm: e.target.value } }))} />
             <label className="ob-check"><input type="checkbox" checked={!!d.account.terms} onChange={e => setD(x => ({ ...x, account: { ...x.account, terms: e.target.checked } }))} /> I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</label>
-            <Msg />
+            {Msg()}
             <Button type="submit" disabled={busy}>{busy ? 'Creating your account…' : 'Create account'}</Button>
           </form>
         </>}
@@ -354,7 +373,7 @@ export default function Onboard({ hash }) {
         {d.step === 6 && (d.verified ? <div className="ob-done" role="status">
           <Icon name="CircleCheck" size="lg" aria-hidden="true" />
           <h2 id="ob-title">Email verified{d.account.name ? `, ${d.account.name.split(' ')[0]}` : ''}</h2>
-          <p>Your {plan.name} plan is active and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
+          <p>{trial ? `Your ${TRIAL_DAYS}-day free trial has started` : `Your ${plan.name} plan is active`} and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
           <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you'll set up an authenticator app, then finish each tenancy's set-up and invite your tenants.</p>
           {PREVIEW && <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>}
           <div className="ob-nav">{PREVIEW ? <Button variant="tertiary" onClick={restart}>Start again</Button> : <span />}<a className="iv-btn" href={PREVIEW ? appLink('signin') : (d.signin || appLink('signin'))} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
@@ -364,7 +383,7 @@ export default function Onboard({ hash }) {
           {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Preview: no email is sent. Use the code {PREVIEW_CODE}.</p>}
           <form className="pt-form ob-code" onSubmit={verify} noValidate>
             <Input label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={d.code || ''} onChange={e => setD(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
-            <Msg />
+            {Msg()}
             <Button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Verify email'}</Button>
           </form>
           <p className="rs-muted">Didn't get it? Check your spam folder, or <button type="button" className="ob-link" onClick={resend} disabled={busy}>send a new code</button>.</p>

@@ -6,6 +6,9 @@ import { api, BROWSER_DEMO } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
 
+// New landlord accounts are created through the website's onboarding (properties, tenancies, payment or free trial,
+// account, email code). The in-app form stays for the demo only.
+export const onboardingUrl = (plan = 'trial') => `${typeof location !== 'undefined' && /(^|\.)rentwatch\.org\.uk$/.test(location.hostname) ? 'https://rentwatch.org.uk' : ''}/start?plan=${plan}`;
 const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', reset: 'signin', verify: 'signup', 'invite-confirm': 'invite' };
 
 // Working data for the access flow lives in memory only, never in storage.
@@ -130,7 +133,16 @@ export function Access() {
       <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
   );
-  if (a === 'signup') form = (
+  if (a === 'signup' && !demo) form = (
+    <div className="access-form">
+      <h1>Create your landlord account</h1>
+      <p className="auth-sub">New accounts are set up in a few guided steps: add your properties and tenancies (or upload a spreadsheet), choose the free trial, Basic or Premium, then create your account and verify your email.</p>
+      <p className="auth-sub">{TRIAL_DAYS}-day free trial for up to {TRIAL_LIMIT} tenancies. Tenants never pay.</p>
+      <a className="auth-cta" href={onboardingUrl('trial')}>Start your free trial</a>
+      <p className="auth-sub">Prefer a paid plan straight away? <a href={onboardingUrl('basic')}>Basic</a> or <a href={onboardingUrl('premium')}>Premium</a>.</p>
+    </div>
+  );
+  else if (a === 'signup') form = (
     <Form key="signup" title="Create your landlord account" submitLabel="Create free account"
       intro={<p className="auth-sub">{TRIAL_DAYS}-day free trial for up to {TRIAL_LIMIT} tenancies, then Basic at {gbp(PRICE)} or Premium at {gbp(PREMIUM_PRICE)} per tenancy a month. Tenants never pay.</p>}
       fields={[
@@ -248,6 +260,9 @@ export function Access() {
 export function AccessSwitch() {
   const { ui, setUI } = useApp();
   const group = GROUP[ui.access || 'signin'] || ui.access || 'signin';
+  const { demo } = useApp();
   const [q, label, to] = group === 'signin' ? ['New to RentWatch?', 'Create account', 'signup'] : ['Already have an account?', 'Sign in', 'signin'];
+  // Outside the demo, creating an account always goes to the website's onboarding.
+  if (to === 'signup' && !demo) return <p className="auth-switch"><span>{q}</span> <a className="auth-switch-link" href={onboardingUrl('trial')}>{label}</a></p>;
   return <p className="auth-switch"><span>{q}</span> <Btn kind="link" onClick={() => setUI({ access: to })}>{label}</Btn></p>;
 }

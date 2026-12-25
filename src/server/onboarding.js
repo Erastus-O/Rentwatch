@@ -5,10 +5,11 @@
 // 4. The landlord creates the account: the organisation and owner are created, the properties added, each tenancy
 //    created as a prefilled draft (the landlord confirms scope, rent, evidence and contact in the app's setup), and
 //    the paid Stripe subscription is attached to the organisation.
+// The free trial takes the same route without payment, for up to TRIAL_LIMIT tenancies.
 // 5. A 6-digit code is emailed; entering it verifies the email address. The landlord then signs in to the app.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { uid, bad, notFound, HttpError } from './repo.js';
-import { now, T0, addMonths, PLANS, TERMS_VERSION, PROPERTY_KINDS, multiUnit } from '../shared/domain.js';
+import { now, T0, addMonths, PLANS, TERMS_VERSION, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS } from '../shared/domain.js';
 import { cleanProperty } from './properties.js';
 import { hashPassword } from './auth.js';
 import { newTenancyDoc } from './commands.js';
@@ -30,11 +31,12 @@ const KINDS = PROPERTY_KINDS.map(k => k[0]);
 // The draft's content, checked the same way the app checks properties and tenancies.
 export function cleanDraft(body) {
   const plan = body?.plan;
-  if (!PLANS[plan] || plan === 'trial') throw bad('Choose Basic or Premium.');
+  if (!PLANS[plan]) throw bad('Choose the free trial, Basic or Premium.');
   const props = Array.isArray(body.properties) ? body.properties : [], tens = Array.isArray(body.tenancies) ? body.tenancies : [];
   if (!props.length) throw bad('Add at least one property.');
   if (!tens.length) throw bad('Add at least one tenancy.');
   if (tens.length > MAX_TENANCIES) throw bad(`Onboarding covers up to ${MAX_TENANCIES} tenancies. Contact us for more.`);
+  if (plan === 'trial' && tens.length > TRIAL_LIMIT) throw bad(`The free trial covers up to ${TRIAL_LIMIT} tenancies. Choose Basic or Premium to add more.`);
   const ids = new Set(), properties = props.slice(0, MAX_TENANCIES).map(p => {
     const kind = KINDS.includes(p.kind) ? p.kind : 'house';
     const c = cleanProperty({ address: p.address, postcode: p.postcode, kind });
@@ -89,6 +91,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   // A subscription Checkout for this many tenancies. The success page reads the result back from Stripe.
   async function checkout(id, token, { email } = {}) {
     const r = load(id, token);
+    if (r.plan === 'trial') throw bad('The free trial needs no payment. Continue to create your account.');
     if (r.status === 'paid' || r.status === 'claimed') throw bad('This set-up is already paid.');
     const e = str(email, 200);
     if (e && !EMAIL.test(e)) throw bad('Enter a valid email.');
@@ -145,7 +148,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   async function claim(id, token, body) {
     const r = load(id, token);
     if (r.status === 'claimed') throw bad('The account for this set-up already exists. Sign in instead.');
-    if (r.status !== 'paid') throw new HttpError(402, 'Payment has not been confirmed yet.');
+    if (r.plan !== 'trial' && r.status !== 'paid') throw new HttpError(402, 'Payment has not been confirmed yet.');
     const name = str(body?.name, 120), email = str(body?.email, 200).toLowerCase(), pw = String(body?.password || '');
     if (!name) throw bad('Enter your name.');
     if (!EMAIL.test(email)) throw bad('Enter a valid email.');
@@ -172,7 +175,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
         repo.create(doc);
       }
       billing.ensure(orgId);
-      billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end });
+      if (r.plan !== 'trial') billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end }); // the trial starts by itself
       db.run(`UPDATE onboarding_drafts SET status = 'claimed', org_id = ?, doc = ?, updated_at = ? WHERE id = ?`, orgId, sealer.seal('{}'), ts, r.id);
       return sendCode(r.id, userId, email, { orgId, plan: r.plan, props: d.properties.length, tens: d.tenancies.length }, true);
     });
@@ -186,7 +189,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     const code = String(randomInt(0, 1e6)).padStart(6, '0');
     db.run(`UPDATE onboarding_drafts SET user_id = ?, code_hash = ?, code_expires = ?, code_attempts = 0, code_sends = code_sends + 1, code_sent_at = ?, updated_at = ? WHERE id = ?`,
       userId, sha('code:' + draftId + ':' + code), clock() + CODE_MS, clock(), clock(), draftId);
-    const intro = first && info.plan ? `Your ${PLANS[info.plan].name} plan is active and your ${info.props} propert${info.props === 1 ? 'y' : 'ies'} and ${info.tens} tenanc${info.tens === 1 ? 'y' : 'ies'} are waiting in your account.\n\n` : '';
+    const intro = first && info.plan === 'trial' ? `Your ${TRIAL_DAYS}-day free trial has started and your ${info.props} propert${info.props === 1 ? 'y' : 'ies'} and ${info.tens} tenanc${info.tens === 1 ? 'y' : 'ies'} are waiting in your account.\n\n` : first && info.plan ? `Your ${PLANS[info.plan].name} plan is active and your ${info.props} propert${info.props === 1 ? 'y' : 'ies'} and ${info.tens} tenanc${info.tens === 1 ? 'y' : 'ies'} are waiting in your account.\n\n` : '';
     outbox.enqueue({ orgId: info.orgId, kind: 'verifyCode', channel: 'email', recipient: email, subject: `${code} is your RentWatch verification code`,
       body: `${intro}Your RentWatch verification code is ${code}.\n\nEnter it on the set-up page to verify your email address. It expires in 15 minutes. If you didn't create a RentWatch account, ignore this email.`,
       dedupe: 'verify-code:' + draftId + ':' + clock() });

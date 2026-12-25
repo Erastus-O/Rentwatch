@@ -43,9 +43,9 @@ function TopNav({ page }) {
   // Sign in and the main button lead to the area of the page you're on.
   const area = page === 'developers' ? { signin: DEVELOP, signinLabel: 'Developer sign in', main: ['#request', 'Request access'] }
     : page === 'investors' ? { signin: INVEST + '#signin', signinLabel: 'Investor log in', main: [INVEST + '#signup', 'Investor sign up'] }
-    : page === 'rent' || page === 'alerts' ? { signin: appLink('signin'), signinLabel: 'Sign in', main: [appLink('signup'), 'Advertise a home'] }
+    : page === 'rent' || page === 'alerts' ? { signin: appLink('signin'), signinLabel: 'Sign in', main: [(START + '?plan=trial'), 'Advertise a home'] }
     : page === 'partners' ? { signin: appLink('signin'), signinLabel: 'Sign in', main: ['#apply', 'Apply to join'] }
-    : { signin: appLink('signin'), signinLabel: 'Sign in', main: [appLink('signup'), 'Start free trial'] };
+    : { signin: appLink('signin'), signinLabel: 'Sign in', main: [(START + '?plan=trial'), 'Start free trial'] };
   return (
     <nav className="topnav" aria-label="Main">
       <div className="wrap topnav-in">
@@ -90,7 +90,7 @@ function Hero() {
           <h1 id="hero-title">Know if rent has arrived, what you agreed, and what to do next</h1>
           <p>One rent account that you and your tenant both see. RentWatch spots a shortfall the day after rent is due and helps you sort it out early and fairly.</p>
           <div className="hero-ctas">
-            <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start your {TRIAL_DAYS}-day free trial</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-white" href={(START + '?plan=trial')}>Start your {TRIAL_DAYS}-day free trial</Cta>
             <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEMO} icon="ArrowRight" {...ext(DEMO)}>Try the live demo</Cta>
           </div>
           <p className="hero-small">From {PRICE_GBP} per tenancy a month after the trial. Free for tenants. No card needed to start.</p>
@@ -207,7 +207,7 @@ function Why() {
             <Tick>Evidence reminders before anything lapses</Tick>
             <Tick>Working notes ready for your solicitor</Tick>
           </ul>
-          <Cta kind="tertiary" className="btn-white" href={appLink('signup')} icon="ArrowRight">Start free trial</Cta>
+          <Cta kind="tertiary" className="btn-white" href={(START + '?plan=trial')} icon="ArrowRight">Start free trial</Cta>
         </div>
       </div>
     </section>
@@ -331,7 +331,7 @@ function Payments() {
 function Pricing() {
   const per = 'per tenancy a month';
   const plans = [
-    { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
+    { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: (START + '?plan=trial'), items: PLAN_FEATURES.trial },
     { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: START + '?plan=basic', items: PLAN_FEATURES.basic },
     { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: START + '?plan=premium', featured: true, items: PLAN_FEATURES.premium },
   ];
@@ -399,7 +399,7 @@ function Closing() {
           <h2 id="close-title">Start with one tenancy today</h2>
           <p>Set up takes about ten minutes. Try it free for {TRIAL_DAYS} days, or click around the demo first.</p>
           <div className="hero-ctas">
-            <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start free trial</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-white" href={(START + '?plan=trial')}>Start free trial</Cta>
             <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEMO} icon="ArrowRight" {...ext(DEMO)}>Try the live demo</Cta>
           </div>
         </div>
@@ -415,7 +415,7 @@ function Footer() {
   const cols = [
     ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [DEMO, 'Live demo']]],
     ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], ['#for-developers', 'For developers'], ['#for-investors', 'For investors']]],
-    ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], [DEVELOP, 'Developer sign in'], [INVEST + '#signin', 'Investor log in']]],
+    ['Get started', [[(START + '?plan=trial'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], [DEVELOP, 'Developer sign in'], [INVEST + '#signin', 'Investor log in']]],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
     ['Legal', [['#terms', 'Terms of use'], ['#privacy', 'Privacy notice'], ['#cookies', 'Cookies']]],
   ];
