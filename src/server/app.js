@@ -536,7 +536,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   iroute('POST', '/api/v1/invest/signin', async ({ body, res }) => { const r = await inv.signIn(body.email, body.password); invCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
   iroute('POST', '/api/v1/invest/mfa', ({ req, body }) => inv.confirmMfa(cookies(req).rw_inv, body.code));
   iroute('POST', '/api/v1/invest/signout', ({ req, res }) => { inv.signOut(cookies(req).rw_inv); invCookie(res, null); return { ok: true }; });
-  iroute('POST', '/api/v1/invest/reset/request', ({ body }) => { const r = inv.requestReset(body.email); sendNow(); return r; });
+  iroute('POST', '/api/v1/invest/reset/request', async ({ body }) => { const r = inv.requestReset(body.email); await sendNow(); return r; });
   iroute('POST', '/api/v1/invest/reset/info', ({ body }) => inv.resetInfo(body.token));
   iroute('POST', '/api/v1/invest/reset', ({ body }) => inv.resetPassword(body.token, body));
   iroute('GET', '/api/v1/invest/me', ({ u }) => inv.me(u));
@@ -551,7 +551,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   droute('POST', '/api/v1/dev/signin', async ({ body, res }) => { const r = await dev.signIn(body.email, body.password); devCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
   droute('POST', '/api/v1/dev/mfa', ({ req, body }) => dev.confirmMfa(cookies(req).rw_dev, body.code));
   droute('POST', '/api/v1/dev/signout', ({ req, res }) => { dev.signOut(cookies(req).rw_dev); devCookie(res, null); return { ok: true }; });
-  droute('POST', '/api/v1/dev/reset/request', ({ body }) => { const r = dev.requestReset(body.email); sendNow(); return r; });
+  droute('POST', '/api/v1/dev/reset/request', async ({ body }) => { const r = dev.requestReset(body.email); await sendNow(); return r; });
   droute('POST', '/api/v1/dev/reset/info', ({ body }) => dev.resetInfo(body.token));
   droute('POST', '/api/v1/dev/reset', ({ body }) => dev.resetPassword(body.token, body));
   droute('GET', '/api/v1/dev/me', ({ ctx }) => dev.me(ctx));
@@ -596,9 +596,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];
   const sroute = (m, p, fn, opts) => route(m, p, ...S(fn, opts));
   sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true, method: r.method, enrol: r.enrol }; });
-  sroute('POST', '/api/v1/ops/reset/request', ({ body }) => { const r = ops.requestReset(body.email); sendNow(); return r; }, { bodyLimit: 2048 });
+  sroute('POST', '/api/v1/ops/reset/request', async ({ body }) => { const r = ops.requestReset(body.email); await sendNow(); return r; }, { bodyLimit: 2048 });
   sroute('POST', '/api/v1/ops/reset/info', ({ body }) => ops.resetInfo(body.token), { bodyLimit: 2048 });
-  sroute('POST', '/api/v1/ops/reset', ({ body }) => ops.resetPassword(body.token, body), { bodyLimit: 4096 });
+  sroute('POST', '/api/v1/ops/reset', async ({ body }) => { const r = await ops.resetPassword(body.token, body); await sendNow(); return r; }, { bodyLimit: 4096 });
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));
