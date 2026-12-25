@@ -13,6 +13,7 @@ import Investors from './Investors.jsx';
 import { appLink, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
+import Legal, { LEGAL_PAGES } from './Legal.jsx';
 
 const PRICE_GBP = gbp(PRICE);
 
@@ -25,7 +26,8 @@ const LANDLORD_MENU = [
   ['#how', 'How it works', 'What landlords and tenants each see', 'Route'],
   ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
 ];
-export const pageOf = hash => (/^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
+// The legal pages (#terms, #privacy, #cookies) also answer for their sections: #terms/1-who-we-are.
+export const pageOf = hash => (/^#(terms|privacy|cookies)(\/|$)/.test(hash) ? hash.slice(1).split('/')[0] : /^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
 
 function TopNav({ page }) {
   const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
@@ -414,6 +416,7 @@ function Footer() {
     ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], ['#for-developers', 'For developers'], ['#for-investors', 'For investors']]],
     ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], [DEVELOP, 'Developer sign in'], [INVEST + '#signin', 'Investor log in']]],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
+    ['Legal', [['#terms', 'Terms of use'], ['#privacy', 'Privacy notice'], ['#cookies', 'Cookies']]],
   ];
   return (
     <footer className="sfoot">
@@ -469,16 +472,17 @@ export default function Site() {
   useEffect(() => {
     const id = hash.slice(1);
     if (page === 'landlords' && id && id !== 'top') requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    else if (LEGAL_PAGES[page] && id.includes('/')) requestAnimationFrame(() => document.getElementById(id.replace('/', '-'))?.scrollIntoView());
     else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
     setShown(page);
-    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch' }[page];
+    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch' }[page] || LEGAL_PAGES[page].title + ' · RentWatch';
   }, [hash]);
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
       <TopNav page={page} />
       <main id="content" tabIndex={-1}>
-        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : <Landlords />}
+        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : LEGAL_PAGES[page] ? <Legal page={page} /> : <Landlords />}
       </main>
       <Footer />
     </>

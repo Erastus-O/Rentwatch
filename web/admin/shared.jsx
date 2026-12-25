@@ -31,6 +31,13 @@ export function useLoad(path) {
 }
 export const Err = ({ children }) => (children ? <p className="ad-err" role="alert">{children}</p> : null);
 export const Ok = ({ children }) => (children ? <p className="ad-ok" role="status">{children}</p> : null);
+// "By continuing you accept the Terms and the Privacy notice" under the developer and investor sign-up forms. The
+// documents are pages of the website: same site on rentwatch.org.uk (and locally), the website's address from app.*.
+export const legalHref = to => (typeof location !== 'undefined' && /^(app|admin)\./.test(location.hostname) ? 'https://rentwatch.org.uk/' : '/') + '#' + to;
+export const LegalNote = () => (
+  <p className="ad-muted ad-legal">By continuing you accept the <a href={legalHref('terms')} target="_blank" rel="noopener noreferrer">Terms</a> and
+    the <a href={legalHref('privacy')} target="_blank" rel="noopener noreferrer">Privacy notice</a>.</p>
+);
 export const Pri = ({ p }) => <Badge variant={PRI[p]} appearance="tinted" size="small" label={p} />;
 export const Tag = ({ tone = 'neutral', children }) => <Badge variant={tone} appearance="tinted" size="small" label={String(children)} />;
 

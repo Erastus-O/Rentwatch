@@ -6,7 +6,7 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm } from '../admin/shared.jsx';
+import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote } from '../admin/shared.jsx';
 import { ProjectView } from './project.jsx';
 
 export const money = p => (p === null || p === undefined ? '—' : '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 }));
@@ -60,6 +60,7 @@ function Access({ onDone }) {
             {!info.hasAccount && <Input label="Your name" value={v.name || ''} onChange={set('name')} />}
             <Input label={info.hasAccount ? 'Your existing password' : 'Choose a password (at least 12 characters)'} type="password" autoComplete={info.hasAccount ? 'current-password' : 'new-password'} value={v.password || ''} onChange={set('password')} />
             {!info.hasAccount && <Input label="Password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />}
+            <LegalNote />
             <Button type="submit" disabled={busy}>Accept invitation</Button>
           </>}
           <Err>{err}</Err>

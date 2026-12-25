@@ -396,6 +396,7 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .auth-links { display: flex; justify-content: center; gap: var(--nok-space-3); margin-top: var(--nok-space-3); }
 .auth-terms { font-size: 12px; color: var(--nok-color-text-secondary); text-align: center; margin: var(--nok-space-3) 0 0; }
 .auth-terms b { font-weight: 500; color: var(--nok-color-text-primary); }
+.auth-terms a { font-weight: 500; color: var(--nok-color-text-primary); text-decoration: underline; text-underline-offset: 2px; }
 .auth-or { display: flex; align-items: center; gap: var(--nok-space-3); margin: var(--nok-space-5) 0; color: var(--nok-color-text-tertiary); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
 .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--nok-color-border-default); }
 .auth-alt { width: 100%; justify-content: center; }

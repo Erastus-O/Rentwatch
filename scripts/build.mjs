@@ -11,6 +11,7 @@ const options = {
   sourcemap: process.argv.includes('--dev') ? 'linked' : false,
   target: ['es2022'],
   define: { 'process.env.NODE_ENV': JSON.stringify(process.argv.includes('--dev') ? 'development' : 'production') },
+  loader: { '.md': 'text' }, // the website's legal pages (web/site/legal/*.md)
   logLevel: 'info',
 };
 

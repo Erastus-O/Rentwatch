@@ -67,7 +67,7 @@ export const LIMIT = TRIAL_LIMIT;
 export const INVITE_HOURS = 48;
 export const GRACE_DAYS = 7;
 export const SAFE_HOURS = [8, 20];  // contact allowed from 08:00 to 19:59 Europe/London
-export const TERMS_VERSION = '0.1';
+export const TERMS_VERSION = '0.2';
 
 // Possession enforcement steps, in the order they must be completed.
 export const HC = [

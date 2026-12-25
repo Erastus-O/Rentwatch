@@ -7,7 +7,7 @@ import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { Cta, Pill, SectionHead, Tick, DEVELOP } from './bits.jsx';
+import { Cta, Pill, SectionHead, Tick, DEVELOP, PrivacyLink } from './bits.jsx';
 import { EXAMPLE, exampleFigures } from '../../src/shared/develop.js';
 
 const PRIVACY_VERSION = 'developer-access-2026-12';
@@ -168,6 +168,7 @@ function Request() {
             <Select label="Project stage" value={v.stage} onValueChange={set('stage')} placeholder="Choose a stage">
               {STAGES.map(s => <Option key={s} value={s} label={s}>{s}</Option>)}
             </Select>
+            <p className="rs-muted">Our <PrivacyLink /> explains how RentWatch uses these details to review your request.</p>
             <Checkbox label="I've read how RentWatch uses these details to review my request." checked={v.privacy} onChange={set('privacy')} />
             {err && <p className="rs-err" role="alert">{err}</p>}
             <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Request access'}</Button>

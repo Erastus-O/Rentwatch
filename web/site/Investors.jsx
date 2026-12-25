@@ -10,7 +10,7 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
 import { EXAMPLE, exampleFigures, allocate } from '../../src/shared/develop.js';
 import { OPPORTUNITIES, pct } from '../../src/shared/invest-demo.js';
-import { Cta, Pill, SectionHead, INVEST } from './bits.jsx';
+import { Cta, Pill, SectionHead, INVEST, PrivacyLink } from './bits.jsx';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
 const LABEL = 'Illustration only. No investment is available.';
@@ -182,7 +182,7 @@ function Updates() {
         <div className="pt-apply-side">
           <h2 id="up-title">Service updates</h2>
           <p>Hear when we publish new guides or change this service. We won't send deal alerts or offers.</p>
-          <p className="rs-muted">We keep your email only for these updates. Unsubscribe from any email in one click.</p>
+          <p className="rs-muted">We keep your email only for these updates. Unsubscribe from any email in one click. See our <PrivacyLink />.</p>
         </div>
         {done ? (
           <div className="rs-done" role="status"><Icon name="Mail" size="lg" aria-hidden="true" /><p><b>Check your inbox.</b> Confirm your email to start receiving updates.</p></div>

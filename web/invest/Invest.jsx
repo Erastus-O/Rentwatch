@@ -6,7 +6,7 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, useLoad, Err, Ok, Tag } from '../admin/shared.jsx';
+import { api, when, useLoad, Err, Ok, Tag, LegalNote } from '../admin/shared.jsx';
 import { pct } from '../../src/shared/invest-demo.js';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
@@ -70,6 +70,7 @@ function Access({ onDone }) {
         <Input label="Choose a password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
         <Input label="Password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
         <Checkbox label="I understand this is an illustration: no investment is available, and registering interest commits me to nothing." checked={!!v.ack} onChange={e => setV(x => ({ ...x, ack: e.target.checked }))} />
+        <LegalNote />
         <Err>{err}</Err><Button type="submit" disabled={busy}>Create account</Button>
         <p className="ad-muted">Already have an account? <a href="#" onClick={e => { e.preventDefault(); setMode('signin'); setErr(''); }}>Sign in</a></p>
         <p className="ad-muted">We keep your name, email and the opportunities you mark, only for this account. <a href="/#for-investors">Back to For investors</a></p>

@@ -16,7 +16,7 @@ import {
   RADII, BEDS, PRICES, HOME_TYPES, SORTS, MUST, EMPTY_SEARCH, GEO_ATTRIBUTION,
   searchHomes, suggest, encodeSearch, decodeSearch, describeSearch, moreCount, weekly,
 } from '../../src/shared/homesearch.js';
-import { gbp, fDate } from './bits.jsx';
+import { gbp, fDate, PrivacyLink } from './bits.jsx';
 import { slotText } from '../../src/shared/domain.js';
 
 const ANY = '';
@@ -331,6 +331,7 @@ function AlertDialog({ s, onClose }) {
             {FREQS.map(([k, l]) => <Radio key={k} name="freq" label={l} checked={v.frequency === k} onChange={() => setV(o => ({ ...o, frequency: k }))} />)}
           </fieldset>
           <Checkbox label="RentWatch can email me about new homes for this search" checked={v.consent} onChange={e => setV(o => ({ ...o, consent: e.target.checked }))} />
+          <p className="rs-muted">You can stop alerts from any email. See our <PrivacyLink />.</p>
           {err && <p className="rs-err" role="alert">{err}</p>}
           <div className="rs-dlg-foot">
             <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>
@@ -447,6 +448,7 @@ function AskDialog({ h, kind, onClose }) {
             {kind === 'viewing' && slots && !booking && <Input label="When could you view it?" size="md" required value={v.preferred} onChange={set('preferred')} placeholder="For example, weekday evenings or Saturday morning" />}
             <Textarea leadingLabel={booking ? 'Note to the landlord (optional)' : 'Message'} required={!booking} value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} />
             <Checkbox label={`Pass my details to ${h.landlord || 'the landlord'} so they can reply`} checked={v.consent} onChange={set('consent')} />
+            <p className="rs-muted">Our <PrivacyLink /> explains how we pass your details to the landlord.</p>
             {err && <p className="rs-err" role="alert">{err}</p>}
             <div className="rs-dlg-foot">
               <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>

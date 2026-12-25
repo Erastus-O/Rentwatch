@@ -22,7 +22,7 @@ const DEMO_URL = process.env.RW_DEMO_URL || 'https://claude.ai/artifact/3cQJbRBA
 const APP_URL = process.env.RW_APP_URL || (LIVE ? 'https://app.rentwatch.org.uk/app' : DEMO_URL);
 const r = await esbuild.build({
   entryPoints: ['web/site/main.jsx'], bundle: true, format: 'iife', jsx: 'automatic', minify: true, write: false,
-  outdir: 'dist/site', target: ['es2022'],
+  outdir: 'dist/site', target: ['es2022'], loader: { '.md': 'text' },
   define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL), __RW_DEMO_URL__: JSON.stringify(DEMO_URL) },
 });
 const js = r.outputFiles.find(f => f.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');

@@ -1,0 +1,64 @@
+// The published legal documents (web/site/legal/*.md), the renderer that shows them, and the terms version that
+// sign-up records.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { start } from './helpers.js';
+import { TERMS_VERSION } from '../src/shared/domain.js';
+import { parse, render, headings, slug } from '../web/site/markdown.js';
+
+const DOCS = ['terms', 'privacy', 'cookies'];
+const text = name => readFileSync(new URL(`../web/site/legal/${name}.md`, import.meta.url), 'utf8');
+const html = (src, prefix) => renderToStaticMarkup(render(parse(src, prefix)));
+
+let env;
+before(async () => { env = await start(); });
+after(() => env.close());
+
+test('sign-up records acceptance of terms version 0.2', async () => {
+  assert.equal(TERMS_VERSION, '0.2');
+  const c = env.client();
+  assert.equal((await c.post('/api/auth/signup', { name: 'Lee Terms', email: 'lee.terms@example.com', password: 'long-password-1', terms: true, privacy: true })).status, 200);
+  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.2');
+});
+
+test('the published documents are version 0.2, say they are a pilot, and carry only public text', () => {
+  for (const d of DOCS) {
+    const t = text(d);
+    assert.match(t, /^# /, `${d} starts with its title`);
+    assert.match(t, /Version 0\.2 · Last updated 25 December 2026/, d);
+    assert.match(t, /\*\*Pilot notice:\*\*[^\n]*still being finalised/, d);
+    assert.doesNotMatch(t, /Internal notes|Public text|Prepared by an AI|Do not copy|not legal advice/i, `${d} has no internal notes`);
+    for (const email of t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []) assert.match(email, /@rentwatch\.org\.uk$/, `${d}: ${email}`);
+    assert.doesNotMatch(t, /sk_(test|live)_|whsec_|pk_(test|live)_|xkeysib-|postgres(ql)?:\/\//, `${d} has no keys`);
+  }
+});
+
+test('the renderer builds headings with ids, lists, tables, emphasis and mail links', () => {
+  const out = html(text('terms'), 'terms-');
+  assert.match(out, /^<h1 id="terms-terms-of-use">Terms of use<\/h1>/);
+  assert.match(out, /<h3 id="terms-1-who-we-are">1\. Who we are<\/h3>/);
+  assert.match(out, /<p class="md-note"><strong>Pilot notice:<\/strong>/);
+  assert.match(out, /<ul><li>/);
+  assert.match(out, /<a href="mailto:support@rentwatch.org.uk">support@rentwatch.org.uk<\/a>/);
+  assert.match(out, /<mark class="md-open" title="Being finalised">\[LEGAL ENTITY NAME\]<\/mark>/, 'open items show exactly as written');
+  assert.match(out, /<mark class="md-open" title="Being finalised">\[VAT NUMBER, if registered\.\]<\/mark>/);
+  const cookies = html(text('cookies'), 'cookies-');
+  assert.match(cookies, /<table><thead><tr><th scope="col">Name<\/th>/);
+  assert.match(cookies, /<td>rw_saved_homes<\/td>/, 'underscores inside words are not emphasis');
+  const toc = headings(parse(text('terms'), 'terms-'), [2, 3]);
+  assert.ok(toc.length > 40 && toc[0].level === 2 && toc.some(h => h.id === 'terms-b1-plans-and-prices'));
+  assert.equal(new Set(toc.map(h => h.id)).size, toc.length, 'ids are unique');
+  assert.equal(slug("Who's who: A & B"), 'whos-who-a-b');
+});
+
+test('the renderer never passes HTML or unsafe links through', () => {
+  const out = html('# T <img src=x onerror=alert(1)>\n\nHi <script>alert(1)</script> [bad](javascript:alert(1)) [ok](https://example.org) *it* **b**\n\n| a | <b>x</b> |\n|---|---|\n| 1 | 2 |', 'x-');
+  assert.doesNotMatch(out, /<script|<img|<b>x/);
+  assert.match(out, /&lt;script&gt;/);
+  assert.doesNotMatch(out, /href="javascript/);
+  assert.match(out, /\[bad\]\(javascript:alert\(1\)\)/, 'an unsafe link stays as text');
+  assert.match(out, /<a href="https:\/\/example.org" target="_blank" rel="noopener noreferrer">ok<\/a>/);
+  assert.match(out, /<em>it<\/em> <strong>b<\/strong>/);
+});

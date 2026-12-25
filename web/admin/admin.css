@@ -1,6 +1,7 @@
 /* RentWatch Admin: a calm, dense staff console. */
 body { margin: 0; background: #f7f7f8; color: var(--nok-color-text-primary, #111); font-family: Inter, system-ui, sans-serif; }
 .ad-muted { color: var(--nok-color-text-secondary, #666); font-size: 13px; }
+.ad-legal a { color: var(--nok-color-text-primary, #1a1a1a); text-decoration: underline; text-underline-offset: 2px; }
 .ad-err { color: #b42318; font-size: 14px; margin: 8px 0; }
 .ad-ok { color: #067647; font-size: 14px; margin: 8px 0; }
 .ad-late { color: #b42318; font-weight: 600; }

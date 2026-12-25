@@ -38,6 +38,8 @@ export function Cta({ kind = 'primary', size = 'md', href, icon, children, class
     </a>
   );
 }
+// The privacy notice, from inside a form: a new tab, so nothing typed is lost.
+export const PrivacyLink = ({ children = 'privacy notice' }) => <a href="#privacy" target="_blank" rel="noopener">{children}</a>;
 export const Pill = ({ children, tone = '' }) => <span className={'pill ' + tone}>{children}</span>;
 export const SectionHead = ({ pill, title, sub, id }) => (
   <header className="s-head">

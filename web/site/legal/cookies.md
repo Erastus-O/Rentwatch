@@ -1,0 +1,51 @@
+# Cookies and browser storage
+
+Version 0.2 · Last updated 25 December 2026
+
+**Pilot notice:** RentWatch is in a pilot. Our company details and some items on this page are still being finalised.
+
+## The short version
+
+RentWatch uses a small number of cookies and browser storage items, and only the ones needed to make the service work: to keep you signed in and to remember what you asked it to remember. We do not use advertising or analytics cookies, and we do not track you across other websites.
+
+Because everything we use is strictly necessary for the service you asked for, the law does not require us to ask for your consent first, so we do not show a cookie banner. If we ever want to use cookies that are not strictly necessary, we will ask you first.
+
+## Cookies
+
+A cookie is a small file a website saves in your browser. Ours keep you signed in. Each is sent only to the RentWatch site that set it. Scripts on the page cannot read it (HttpOnly), and it is not sent with requests that start on other websites (SameSite=Strict). They are sent only over secure connections.
+
+| Name | Where | What it does | How long it lasts |
+|---|---|---|---|
+| rw_session | app.rentwatch.org.uk | Keeps a landlord or tenant signed in | 12 hours, or until you sign out |
+| rw_dev | rentwatch.org.uk/develop (and app.rentwatch.org.uk/develop) | Keeps a developer member signed in | 12 hours, or until you sign out |
+| rw_inv | rentwatch.org.uk/invest | Keeps an investor signed in | 12 hours, or until you sign out |
+| rw_staff | admin.rentwatch.org.uk | Keeps a RentWatch staff member signed in (staff only) | 8 hours, or until they sign out |
+
+These cookies hold only a random sign-in code, not your name, email or password.
+
+## Browser storage
+
+Your browser can also store small amounts of information on your device. We use it as follows. This information stays in your browser: it is not sent to us.
+
+| Name | Type | Where | What it does | How long it lasts |
+|---|---|---|---|---|
+| rentwatch.ui | Session storage | app.rentwatch.org.uk | Remembers which screen and tab you are on, so the app does not jump back to the start when the page reloads | Until you close the browser tab |
+| rw_plan | Session storage | app.rentwatch.org.uk | Remembers the plan you chose on our website (Basic or Premium) while you create your account | Removed once used, or when you close the tab |
+| rw_saved_homes | Local storage | rentwatch.org.uk (Rent a space) | Keeps the homes you saved, so you can find them again without an account | Until you remove them or clear your browser's site data |
+| rw_saved_searches | Local storage | rentwatch.org.uk (Rent a space) | Keeps the searches you saved | Until you remove them or clear your browser's site data |
+
+## Fonts from Google
+
+Our website and the landlord and tenant app use the Inter font, which your browser fetches from Google Fonts. When it does, Google receives your IP address and browser details. We do not set any cookie through this. See our privacy notice for more.
+
+## Payment pages
+
+When you pay, you go to Stripe's secure pages. Stripe may use its own cookies there, for security and fraud prevention. Stripe's cookie notice explains them.
+
+## Controlling cookies and storage
+
+You can delete cookies and stored site data in your browser settings at any time. If you block or delete our sign-in cookies, you will not be able to stay signed in. If you clear stored site data, your saved homes and searches on this device will be lost.
+
+## Questions
+
+Email support@rentwatch.org.uk. Our privacy notice explains how we use personal information and your rights.

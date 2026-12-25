@@ -1,0 +1,340 @@
+# Terms of use
+
+Version 0.2 · Last updated 25 December 2026
+
+**Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
+
+## Part A: General terms for everyone
+
+### 1. Who we are
+
+RentWatch is a service for small private landlords in England and their tenants. It also has a workspace for property developers and an investor area that is for illustration only.
+
+RentWatch is run by [LEGAL ENTITY NAME], a company registered in England and Wales with company number [COMPANY NUMBER]. Our registered office is [REGISTERED OFFICE ADDRESS]. In these terms, "we", "us" and "our" mean that company. "You" means the person using RentWatch.
+
+You can contact us at support@rentwatch.org.uk. Emails we send come from noreply@rentwatch.org.uk; that address does not receive replies.
+
+### 2. What these terms cover
+
+These terms apply when you use:
+
+- the website at rentwatch.org.uk;
+- the landlord and tenant app at app.rentwatch.org.uk;
+- the developer workspace at rentwatch.org.uk/develop;
+- the investor area at rentwatch.org.uk/invest.
+
+Part A applies to everyone. Part B adds terms for landlords, Part C for tenants, Part D for developers, Part E for investors and Part F for payments. If a part for your group says something different from Part A, that part applies.
+
+Our privacy notice and our cookies and storage notice explain how we use personal information. They are separate from these terms.
+
+### 3. RentWatch is in a pilot
+
+RentWatch is new and we are still building it. During the pilot:
+
+- some features are switched off, and some are there for you to try only (we say which below);
+- payments run in test mode, so no real money is taken (see Part F);
+- the service may change, pause or have faults more often than an established service.
+
+We will tell you before a pilot feature starts working for real, and before we start taking real payments.
+
+### 4. Who can use RentWatch
+
+You must be 18 or over. RentWatch is for homes and tenancies in England only.
+
+### 5. Your account and keeping it secure
+
+You sign in with your email address and a password. Landlords, developers and investors also confirm each sign-in with a code from an authenticator app on their phone.
+
+You must:
+
+- give accurate details and keep them up to date;
+- keep your password and your authenticator app private;
+- not share your account or let anyone else sign in as you;
+- tell us straight away at support@rentwatch.org.uk if you think someone else has used your account.
+
+You can sign out of all your devices from your account settings. If you forget your password, you can reset it with a link we email to you. The link works once and expires after a short time.
+
+### 6. Using RentWatch fairly
+
+You must not:
+
+- break the law, or use RentWatch to harass, threaten or discriminate against anyone;
+- add information you know is false or misleading;
+- add someone else's personal information unless you are entitled to;
+- upload anything harmful, such as viruses, or anything you do not have the right to share;
+- try to get into accounts, data or parts of RentWatch you are not allowed to use;
+- test, probe or overload our systems, or copy RentWatch's data automatically (for example by scraping);
+- copy, sell or rebuild RentWatch or any part of it.
+
+### 7. What RentWatch is and is not
+
+RentWatch keeps records and helps you organise them. It is not a law firm, a letting agent, a debt adviser or a financial adviser.
+
+- Anything RentWatch prepares, such as a letter, a notice draft, a worksheet or a summary, is a **working note**. It is never an official or legal document.
+- RentWatch does not send anything to the Department for Work and Pensions (DWP) or to any court for you. You use the official services yourself.
+- Have a qualified housing solicitor review anything before it is served on anyone or filed with a court.
+- Information about the law in RentWatch is general. It may not fit your situation, and the law changes.
+
+For free, independent help, you can contact Citizens Advice, Shelter or StepChange.
+
+### 8. Availability and changes to the service
+
+We work to keep RentWatch available and your information safe, but we cannot promise it will always be available or free of faults, especially during the pilot. We may need to pause it for maintenance, security or repairs.
+
+We may change, add or remove features. If a change takes away something important that you pay for, we will tell you in advance and you can cancel (see Part B or Part D).
+
+Keep your own copies of anything important. You can download your rent statements and exports from the app.
+
+### 9. Our intellectual property and your content
+
+We own RentWatch, its design, software and content, or have permission to use them. You may use RentWatch only as these terms allow.
+
+You keep the rights in what you add, such as records, documents and photos. You give us permission to store, copy and show that content to the people you share it with, only so we can run RentWatch for you. You confirm you have the right to add it.
+
+### 10. Our responsibility to you
+
+**If you are a consumer** (using RentWatch for purposes wholly or mainly outside your trade, business or profession):
+
+- we will provide RentWatch with reasonable care and skill, and you have legal rights that these terms do not affect;
+- we are responsible for loss or damage you suffer that is a foreseeable result of us breaking these terms or failing to use reasonable care and skill;
+- we are not responsible for loss that was not foreseeable when you started using RentWatch;
+- if digital content we supply damages your device or other digital content, and this is because we did not use reasonable care and skill, we will repair the damage or pay you fair compensation.
+
+**If you use RentWatch for business** (for example, as a landlord running a lettings business, or as a developer):
+
+- we are not responsible for loss of profit, revenue, business or opportunity, or for any indirect or consequential loss;
+- our total responsibility to you in any 12-month period is limited to the greater of the fees you paid us in that period and £100.
+
+**For everyone:**
+
+- nothing in these terms limits our responsibility for death or personal injury caused by our negligence, for fraud, or for anything else the law does not allow us to limit;
+- we are not responsible for decisions you make using RentWatch, including any step taken against a tenant, or for what you do with a working note without professional advice;
+- we are not responsible for services run by others, such as Stripe or the official DWP and court services.
+
+### 11. Suspending or closing an account
+
+You can stop using RentWatch at any time. To close your account, email support@rentwatch.org.uk from the address on your account. Landlords and developers should cancel any paid plan first (see Parts B and D).
+
+We may suspend or close an account if:
+
+- you seriously or repeatedly break these terms;
+- we need to, to protect another user, a tenant, our systems or the law;
+- we have to by law.
+
+Where we can, we will tell you first and explain why. If we close the whole service, we will give you at least 30 days' notice and a way to download your information.
+
+After an account closes, we keep some records for a time, as our privacy notice explains.
+
+### 12. Changes to these terms
+
+We may update these terms, for example when a pilot feature goes live or the law changes. We will show the date and version at the top. If a change matters to you, we will tell you by email or in RentWatch at least 30 days before it applies, unless we must change sooner for legal or security reasons. If you do not agree, you can stop using RentWatch and cancel any paid plan before the change applies.
+
+### 13. Complaints
+
+If something goes wrong, email support@rentwatch.org.uk with "Complaint" in the subject line. Tell us what happened and what you would like us to do. We will acknowledge your complaint and aim to reply in full within 14 days. If we need longer, we will tell you why.
+
+Complaints about how we use personal information are covered in our privacy notice.
+
+### 14. Other legal points
+
+- These terms are the whole agreement between you and us about RentWatch.
+- If a court decides part of these terms cannot be enforced, the rest still applies.
+- If we do not enforce a right straight away, we can still enforce it later.
+- Only you and we have rights under these terms. Nobody else can enforce them.
+- We may transfer our rights and duties under these terms to another organisation. If we do, we will tell you, and your rights will not be reduced.
+
+### 15. Law and courts
+
+These terms are governed by the law of England and Wales. Any dispute goes to the courts of England and Wales. If you are a consumer living in Scotland or Northern Ireland, you can also bring proceedings in your local courts.
+
+## Part B: Landlords
+
+### B1. Plans and prices
+
+| Plan | Price | What it includes |
+|---|---|---|
+| Free trial | Free for 14 days | Up to two active tenancies. No card needed. |
+| Basic | £15 a month for each active tenancy | Rent accounts, repayment plans, evidence, tenant invitations. |
+| Premium | £25 a month for each active tenancy | Everything in Basic, plus listing homes to rent and booking inventories and repairs. |
+
+Prices include any VAT that applies. [VAT NUMBER, if registered.]
+
+You pay for each active tenancy, with a minimum of one. If the number of active tenancies changes, your next bill changes with it.
+
+### B2. Free trial
+
+The trial starts when you create your account and lasts 14 days. You do not need to give card details. The trial does not turn into a paid plan by itself. When it ends, you choose a plan if you want to carry on.
+
+### B3. Billing
+
+- You pay monthly in advance through Stripe, our payment provider (see Part F).
+- Your plan starts when Stripe confirms your payment.
+- If you move between Basic and Premium, the change applies straight away and Stripe adjusts the charge for the rest of the month.
+- If a payment fails, you have 7 days to put it right. After that, you cannot add new tenancies or use optional automated features until the payment is made.
+
+**During the pilot, payments run in test mode, so you will not be charged.** We will email you at least 30 days before real billing starts, with the price, and you will need to confirm your plan and payment again before we take any money.
+
+### B4. Cancelling
+
+You can cancel a paid plan at any time in Settings. Your plan stays active until the end of the month you have paid for, and then stops. You will not be charged again. You can reactivate before the end of that month.
+
+**If you are a consumer**, you also have a legal right to cancel within 14 days of starting a paid plan, without giving a reason. Email support@rentwatch.org.uk or cancel in Settings. If you asked us to start your paid plan straight away, we may keep a fair amount for the days you used. Otherwise we will refund you in full within 14 days, using the same payment method.
+
+After a trial ends without a plan, or after a paid plan ends, you can still:
+
+- see your records and download your statements and exports;
+- reply to repayment plans and take any step needed to keep a tenant safe.
+
+You cannot add new tenancies or use optional automated features until you choose a plan.
+
+### B5. Your responsibilities as a landlord
+
+You are responsible for your tenancies and for how you use RentWatch. In particular:
+
+- **Accurate records.** You are responsible for the rent, payments and other details you enter. Dates and references you record are self-reported.
+- **Your tenants' information.** You must have the right to add your tenants' details and to invite them. You are responsible for your own duties under data protection law for the records you keep about your tenants.
+- **Fair treatment.** You must treat tenants fairly and lawfully, including tenants in financial difficulty.
+- **Repayment plans.** RentWatch never adds a repayment plan to the amount owed, and never adds interest, late fees or a percentage of the arrears. You must not use RentWatch to charge them.
+- **Contact pauses.** If a tenant tells RentWatch they are in Breathing Space or another debt protection, or asks for contact to change because it is unsafe, RentWatch pauses messages to them. You must respect this.
+- **Legal steps.** Possession steps are a last resort. RentWatch only keeps a record and prepares working notes. A qualified housing solicitor must review anything before it is served or filed.
+- **Universal Credit.** A tenant's Universal Credit information belongs to them. You see it only if they choose to share it. You must make any request to the DWP yourself, through the official service.
+- **Your legal duties.** You remain responsible for meeting your legal duties as a landlord, such as deposit protection, safety checks and the information you must give tenants. RentWatch can help you keep evidence, but it does not check that you have met them.
+
+### B6. Listing homes to rent (Premium)
+
+When you list a home, the advert appears on rentwatch.org.uk. You must make sure that:
+
+- the advert is accurate and up to date, and you are entitled to let the home;
+- it includes the information the law requires in a property advert;
+- it does not discriminate, including against people who receive benefits or have children. RentWatch checks for some phrases, but you remain responsible for the advert.
+
+People who enquire or book a viewing give you their name and contact details. Use them only to deal with their enquiry. RentWatch tells them when a home is let or an advert is withdrawn.
+
+### B7. Inventories and repairs (Premium): try only during the pilot
+
+During the pilot, booking an inventory or a repair in RentWatch is for trying the feature only. The clerks and contractors shown are examples, not real businesses. No one will visit, and no real payment is taken. Arrange real inventories and repairs yourself.
+
+### B8. Rent payments
+
+Rent collection through RentWatch is not live (see Part F). Your tenant pays you the way you already agree. RentWatch records payments you or your tenant report.
+
+## Part C: Tenants
+
+### C1. RentWatch is free for tenants
+
+You never pay RentWatch. Your landlord pays for their plan.
+
+### C2. How you join
+
+Your landlord adds your tenancy and sends you an invitation code. You join with the code and your home's postcode. If the invitation was not meant for you, you can reject it, and your landlord will be told to check the details.
+
+### C3. What your landlord sees
+
+Your landlord set up your rent account, so they can see it. This includes:
+
+- the details they entered, such as your name, contact details and rent;
+- payments, and any payment you report;
+- messages, repayment plan proposals and anything you raise in RentWatch, such as a request for help, a query about your account, or a repair report and its photos;
+- your contact preferences.
+
+Your landlord sees your Universal Credit details only if you choose to share them.
+
+Your landlord can keep private notes that you cannot see. You can see the documents they upload for your tenancy, except their insurance papers.
+
+Only share what you are comfortable with your landlord seeing. If you write about your health or other personal circumstances, your landlord will see it.
+
+### C4. Help and protection
+
+You can ask through RentWatch for a repayment plan, for help with Universal Credit, or to change how your landlord contacts you. If you tell RentWatch you are in Breathing Space or another debt protection, or that contact is unsafe, RentWatch pauses messages to you straight away. Only your landlord can restart them, and they must give a reason.
+
+RentWatch never adds a repayment plan to what you owe, and never adds interest, late fees or a percentage of arrears.
+
+RentWatch does not give advice. For free, independent advice, contact Citizens Advice, Shelter or StepChange (0800 138 1111).
+
+### C5. Your agreement is with your landlord
+
+Your tenancy is an agreement between you and your landlord. RentWatch is not part of it and cannot change it. If you disagree with something in your rent account, you can say so in RentWatch, and your landlord will be told.
+
+### C6. Leaving RentWatch
+
+You can stop using RentWatch at any time. To close your account, email support@rentwatch.org.uk. Closing your account ends your access. It does not delete your landlord's records of your tenancy, which they need to keep. Our privacy notice explains your rights.
+
+## Part D: Developers (RentWatch for Developers)
+
+### D1. The workspace
+
+RentWatch for Developers is a private workspace where a property development organisation records its projects: details, planning, team, homes, dates, budget, scenarios, milestones, risks and documents. It can prepare project snapshots for review.
+
+### D2. Who can join
+
+The workspace is for verified organisations only. An organisation asks for access on our website. We check the request by hand, including that the organisation exists and that the person asking may act for it. We can refuse a request.
+
+When we approve, we email a single-use invitation to the organisation's first administrator. It expires after 48 hours. Administrators then invite their own members.
+
+### D3. Roles
+
+Each member has one role in each organisation: developer admin, finance editor, delivery lead or reviewer. What a member can see and do depends on their role. Administrators manage members, billing and sharing, and are responsible for who they invite. Someone who prepared a snapshot cannot review it: another member must.
+
+### D4. Plan and billing
+
+After a 30-day free trial, the plan costs £100 a month for each organisation, paid through Stripe. Only an administrator can subscribe. Cancelling takes effect at the end of the paid period. To cancel, email support@rentwatch.org.uk. After the trial or a paid period ends, you can still read and export your work.
+
+**During the pilot, payments run in test mode, so you will not be charged.** We will email administrators at least 30 days before real billing starts.
+
+### D5. What the workspace does not do
+
+RentWatch for Developers:
+
+- does not raise money, find investors or introduce you to anyone;
+- does not share your projects with partners or investors (this is switched off);
+- does not give financial, investment, legal, planning or tax advice;
+- does not check that your figures or documents are correct. A review by a member of your organisation is your own internal review.
+
+### D6. Your content and confidentiality
+
+You are responsible for what your organisation adds. You must have the right to upload it, including any information about other people, such as your team or contractors. You can upload PDF, XLSX, JPEG and PNG files of up to 3 MB.
+
+We keep your workspace confidential. We use it only to run the service. Our staff can see a workspace only to give support, when a second authorised person has approved it, for a recorded reason and a limited time. We record that access in the workspace's audit trail.
+
+The audit trail records who did what in your organisation. You cannot change it.
+
+## Part E: Investors (illustration only)
+
+### E1. Illustration only. No investment is available.
+
+The investor area shows how RentWatch might one day present property investment opportunities. Everything in it is fictional: the opportunities, the figures and the sample portfolio.
+
+- You cannot invest, reserve or pay for anything.
+- Nothing in the investor area is an offer, an invitation or a recommendation to invest.
+- Nothing in it is financial advice, and it is not a financial promotion.
+- RentWatch is not authorised by the Financial Conduct Authority.
+
+If real opportunities are ever offered, it would only be through a firm authorised by the Financial Conduct Authority, under its own terms, with the checks and information the law requires.
+
+### E2. Registering interest
+
+Registering interest records only that you would like to hear more. It commits you to nothing. It does not reserve anything, it does not record an amount, and we do not pass it to any developer or partner. You can withdraw it at any time.
+
+### E3. Investor updates
+
+If you sign up for investor updates, we email you only after you confirm your address. You can unsubscribe from any email.
+
+## Part F: Payments
+
+### F1. Stripe
+
+Payments for RentWatch plans are handled by Stripe, our payment provider. You enter your payment details on Stripe's secure pages. We never see or store your full card or bank details. Stripe's own terms and privacy notice also apply when you use its pages.
+
+### F2. Test mode during the pilot
+
+During the pilot, Stripe runs in test mode. No real money is taken and no real card or bank account is charged. Anything marked as paid during the pilot is a test. We will email you at least 30 days before real payments start.
+
+### F3. Rent collection is off
+
+Collecting rent through RentWatch, including by Direct Debit, is switched off. Your tenant pays rent the way you already agree. If we switch rent collection on, we will publish updated terms first. Any Direct Debit would then be covered by the Direct Debit Guarantee.
+
+RentWatch never holds rent money itself.
+
+### F4. Refunds
+
+If we charge you by mistake, we will refund you. Consumers' cancellation rights are in Part B. For anything else, contact support@rentwatch.org.uk.
