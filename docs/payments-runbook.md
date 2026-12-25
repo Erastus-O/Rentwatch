@@ -39,6 +39,8 @@ authorised person (manager or engineering). Investment features have their own s
 3. Subscribe to these events:
    - `account.updated`, `payout.paid`, `payout.failed`;
    - `checkout.session.completed`, `checkout.session.expired`;
+   - `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` (pay by bank and Direct Debit
+     confirm after Checkout; without these a payment can stay "processing");
    - `setup_intent.succeeded`, `setup_intent.setup_failed`, `mandate.updated`;
    - `payment_intent.processing`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`;
    - `charge.updated`, `charge.refunded`, `refund.updated`, `refund.failed`;
