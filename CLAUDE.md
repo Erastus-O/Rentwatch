@@ -68,6 +68,9 @@ Lettings implementation pack. Plan, requirement mapping, gates and ADRs: `docs/l
 `web/admin/lettings.jsx`, tests `test/lettings-*.test.js`. It is built only in demo mode (`lettingsAllowed`): production
 registers no routes, writes no tables and shows nothing, whatever `RW_LETTINGS` says. Live flags in `LIVE` are frozen
 false; the advisory AI switch `lettings_ai_advice` defaults off. The browser demo passes `lettings: false`.
+Private demo (25 Dec 2026, Founder request): preview deployments of rentwatch-app run in demo mode with an in-memory
+database and the fictional demo data (preview-only env vars `DEMO_MODE=true`, `RW_DB=pglite`, `DATABASE_URL=pglite`,
+`WEBHOOK_SECRET`; production keeps `DEMO_MODE=false`). They sit behind Vercel's sign-in, so only team members open them.
 
 ## AI executive team
 
