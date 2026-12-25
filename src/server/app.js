@@ -36,6 +36,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
   '/': ['public/site.html', 'text/html; charset=utf-8'],
   '/index.html': ['public/site.html', 'text/html; charset=utf-8'],
+  '/start': ['public/site.html', 'text/html; charset=utf-8'],
   '/app': ['public/index.html', 'text/html; charset=utf-8'],
   '/images/hero.jpg': ['public/images/hero.jpg', 'image/jpeg'],
   '/build/site.js': ['public/build/site.js', 'text/javascript; charset=utf-8'],

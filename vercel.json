@@ -25,6 +25,10 @@
   ],
   "rewrites": [
     {
+      "source": "/start",
+      "destination": "/start.html"
+    },
+    {
       "source": "/((?!api/cron$|api/server$).*)",
       "destination": "/api/server?__p=/$1"
     }

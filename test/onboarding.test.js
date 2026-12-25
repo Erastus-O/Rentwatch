@@ -53,7 +53,7 @@ test('checkout is a subscription for that many tenancies; the account waits for 
   assert.equal(cs.params.get('line_items[0][price]'), 'price_premium');
   assert.equal(cs.params.get('line_items[0][quantity]'), '3');
   assert.equal(cs.params.get('metadata[kind]'), 'onboarding');
-  assert.equal(cs.params.get('success_url'), `https://rentwatch.org.uk/#start?d=${d.id}&paid=1`);
+  assert.equal(cs.params.get('success_url'), `https://rentwatch.org.uk/start?d=${d.id}&paid=1`);
   // Not paid yet: no account.
   assert.equal((await c.post(`/api/v1/onboarding/${d.id}/status`, { token: d.token })).data.status, 'checkout');
   const acct = { token: d.token, name: 'Lee Landlord', email: 'lee@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true };

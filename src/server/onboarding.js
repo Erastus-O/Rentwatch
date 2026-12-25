@@ -98,7 +98,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       mode: 'subscription', customer_email: e || undefined, client_reference_id: r.id,
       line_items: [{ quantity: r.tenancies, price: stripe.priceFor(r.plan) }],
       subscription_data: { metadata: md }, metadata: md,
-      success_url: `${siteUrl}/#start?d=${r.id}&paid=1`, cancel_url: `${siteUrl}/#start?d=${r.id}&cancelled=1`,
+      success_url: `${siteUrl}/start?d=${r.id}&paid=1`, cancel_url: `${siteUrl}/start?d=${r.id}&cancelled=1`,
     }, { idempotencyKey: `onboarding-checkout:${r.id}:${r.updated_at}` });
     db.run(`UPDATE onboarding_drafts SET status = 'checkout', session = ?, email = COALESCE(?, email), updated_at = ? WHERE id = ?`, cs.id, e || null, clock(), r.id);
     return { url: cs.url, session: cs.id };

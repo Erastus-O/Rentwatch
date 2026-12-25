@@ -49,6 +49,7 @@ ${LIVE ? '' : `<script>window.__RW_HOMES__ = ${JSON.stringify(homes).replace(/</
 `;
 mkdirSync('dist/site', { recursive: true });
 writeFileSync('dist/site/index.html', html);
+writeFileSync('dist/site/start.html', html); // the onboarding's own page (rentwatch.org.uk/start)
 mkdirSync('dist/site/images', { recursive: true });
 copyFileSync('public/images/hero.jpg', 'dist/site/images/hero.jpg');
 console.log('dist/site/index.html', (html.length / 1024).toFixed(0), 'KB');

@@ -9,9 +9,11 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
 import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit } from '../../src/shared/domain.js';
-import { gbp, appLink, PREVIEW } from './bits.jsx';
+import { gbp, appLink, PREVIEW, Mark } from './bits.jsx';
 import { readSheet, excelDate } from './sheet.js';
 
+// Query values come from the page address (/start?plan=…, back from Stripe ?d=…&paid=1) or an old #start?… link.
+const query = hash => new URLSearchParams([typeof location !== 'undefined' ? location.search.slice(1) : '', hash.split('?')[1] || ''].filter(Boolean).join('&'));
 const STEPS = ['Plan', 'Property', 'Tenancies', 'Review', 'Payment', 'Account'];
 const PLANS = { basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
 const KEY = 'rw_onboarding';
@@ -74,8 +76,34 @@ function Progress({ step }) {
   );
 }
 
+// The onboarding's own page (rentwatch.org.uk/start): a slim header with the logo, help and a way out, the set-up,
+// and a minimal footer. No marketing navigation, so the landlord can concentrate on the steps.
+export function OnboardPage({ hash = '' }) {
+  useEffect(() => { document.title = 'Set up your rent accounts · RentWatch'; }, []);
+  const home = PREVIEW ? 'index.html' : '/';
+  return (
+    <div className="obp">
+      <a className="skip" href="#ob-main">Skip to content</a>
+      <header className="obp-top">
+        <div className="obp-top-in">
+          <a className="brand" href={home}><Mark /><span>RentWatch</span></a>
+          <div className="obp-top-act">
+            <a href="mailto:support@rentwatch.org.uk" className="obp-help"><Icon name="HelpCircle" size="sm" aria-hidden="true" /> Help</a>
+            <a href={home} className="obp-exit">Exit set-up</a>
+          </div>
+        </div>
+      </header>
+      <main id="ob-main" tabIndex={-1}><Onboard hash={hash} /></main>
+      <footer className="obp-foot">
+        <span>RentWatch · Pilot, England only</span>
+        <nav aria-label="Legal"><a href={home + '#terms'}>Terms</a><a href={home + '#privacy'}>Privacy</a><a href={home + '#cookies'}>Cookies</a></nav>
+      </footer>
+    </div>
+  );
+}
+
 export default function Onboard({ hash }) {
-  const initialPlan = new URLSearchParams(hash.split('?')[1] || '').get('plan');
+  const initialPlan = query(hash).get('plan');
   const saved = (() => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } })();
   const [d, setD] = useState(() => saved || { step: 0, plan: PLANS[initialPlan] ? initialPlan : 'basic', properties: [blankProperty()], tenancies: [], account: {} });
   const [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false);
@@ -156,7 +184,7 @@ export default function Onboard({ hash }) {
     setBusy(false);
   };
   // Back from Stripe (#start?d=…&paid=1 or &cancelled=1): payment is confirmed by the server, from Stripe.
-  const back = new URLSearchParams(hash.split('?')[1] || '');
+  const back = query(hash);
   useEffect(() => {
     const id = back.get('d');
     if (!id || !d.server || d.server.id !== id) return;
@@ -187,7 +215,7 @@ export default function Onboard({ hash }) {
   const restart = () => { try { sessionStorage.removeItem(KEY); } catch { /* */ } setD({ step: 0, plan: d.plan, properties: [blankProperty()], tenancies: [], account: {} }); setErr(''); setNote(''); };
 
   return (
-    <div className="wrap section ob" ref={top}>
+    <div className="ob" ref={top}>
       <header className="ob-head">
         <p className="ob-kicker">Getting started · {plan.name} plan</p>
         <h1>Set up your rent accounts</h1>
@@ -285,7 +313,7 @@ export default function Onboard({ hash }) {
           {PREVIEW ? <>
             <p>Your account would now open with {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'} on {plan.name}.</p>
             <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>
-            <div className="ob-nav"><Button variant="tertiary" onClick={restart}>Start again</Button><a className="iv-btn" href="#top">Back to the website</a></div>
+            <div className="ob-nav"><Button variant="tertiary" onClick={restart}>Start again</Button><a className="iv-btn" href={PREVIEW ? 'index.html' : '/'}>Back to the website</a></div>
           </> : <>
             <p>Your {plan.name} plan is active and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}. We've emailed you a link to confirm your email address.</p>
             <p className="rs-muted">Sign in to finish each tenancy's set-up (a few confirmations each), then invite your tenants. You'll set up your authenticator app at your first sign-in.</p>

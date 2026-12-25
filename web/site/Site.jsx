@@ -10,7 +10,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
 import Developers from './Developers.jsx';
 import Investors from './Investors.jsx';
-import Onboard from './Onboard.jsx';
+import { OnboardPage } from './Onboard.jsx';
 import { appLink, PREVIEW, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
@@ -332,8 +332,8 @@ function Pricing() {
   const per = 'per tenancy a month';
   const plans = [
     { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
-    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: '#start?plan=basic', items: PLAN_FEATURES.basic },
-    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: '#start?plan=premium', featured: true, items: PLAN_FEATURES.premium },
+    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: START + '?plan=basic', items: PLAN_FEATURES.basic },
+    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: START + '?plan=premium', featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
     ['Basic', `${gbp(PRICE)} ${per}`],
@@ -460,6 +460,10 @@ function Landlords() {
   );
 }
 
+// The onboarding has its own page: rentwatch.org.uk/start (start.html in the self-contained preview).
+export const START = PREVIEW ? 'start.html' : '/start';
+const onStartPage = () => typeof location !== 'undefined' && /\/start(\.html)?$/.test(location.pathname);
+
 export default function Site() {
   const [hash, setHash] = useState(typeof location !== 'undefined' ? location.hash : '');
   const page = pageOf(hash);
@@ -476,14 +480,17 @@ export default function Site() {
     else if (LEGAL_PAGES[page] && id.includes('/')) requestAnimationFrame(() => document.getElementById(id.replace('/', '-'))?.scrollIntoView());
     else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
     setShown(page);
+    if (onStartPage() || page === 'start') return; // the onboarding page sets its own title
     document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch', start: 'Get started · RentWatch' }[page] || (LEGAL_PAGES[page]?.title || 'RentWatch') + ' · RentWatch';
   }, [hash]);
+  // Its own page (and old #start links) show the onboarding without the website's navigation and footer.
+  if (onStartPage() || page === 'start') return <OnboardPage hash={hash} />;
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
       <TopNav page={page} />
       <main id="content" tabIndex={-1}>
-        {page === 'start' ? <Onboard hash={hash} /> : page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : LEGAL_PAGES[page] ? <Legal page={page} /> : <Landlords />}
+        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : LEGAL_PAGES[page] ? <Legal page={page} /> : <Landlords />}
       </main>
       <Footer />
     </>
