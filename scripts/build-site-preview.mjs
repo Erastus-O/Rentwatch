@@ -12,6 +12,9 @@ const homes = demoApp.deps.market.publicHomes();
 const slots = Object.fromEntries(homes.filter(h => h.openViewings).map(h => [h.id, demoApp.deps.market.freeSlots(h.id)]));
 demoApp.close();
 
+// RW_SITE_LIVE=1 (the production website on Vercel): no demo snapshot, so the homes list and every form use the live
+// public API, which the website project serves from the same database as the app.
+const LIVE = process.env.RW_SITE_LIVE === '1';
 const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
 const r = await esbuild.build({
   entryPoints: ['web/site/main.jsx'], bundle: true, format: 'iife', jsx: 'automatic', minify: true, write: false,
@@ -34,8 +37,8 @@ const html = `<!DOCTYPE html>
 </head>
 <body id="top">
 <div id="root"></div>
-<script>window.__RW_HOMES__ = ${JSON.stringify(homes).replace(/</g, '\\u003c')};</script>
-<script>window.__RW_SLOTS__ = ${JSON.stringify(slots).replace(/</g, '\\u003c')};</script>
+${LIVE ? '' : `<script>window.__RW_HOMES__ = ${JSON.stringify(homes).replace(/</g, '\\u003c')};</script>
+<script>window.__RW_SLOTS__ = ${JSON.stringify(slots).replace(/</g, '\\u003c')};</script>`}
 <script>${js}</script>
 </body>
 </html>

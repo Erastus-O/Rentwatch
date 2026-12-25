@@ -1,7 +1,7 @@
 // For Investors: public education about fractional property investment, with a clearly fictional worked example.
 // No live offers, no deal alerts, no funding progress and no reservation form (see the developer documents, F19).
 // The figures are computed by src/shared/develop.js, the same code the server uses.
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
@@ -118,7 +118,31 @@ function Updates() {
   );
 }
 
+// The links in the confirmation email land here (#for-investors?confirm=… or ?stop=…).
+function UpdatesLanding({ action, token }) {
+  const [state, setState] = useState({ busy: true });
+  useEffect(() => {
+    if (window.__RW_HOMES__) return setState({ error: 'This is a preview of the website, so nothing is stored here.' });
+    fetch(`/api/public/investors/updates/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ token }) })
+      .then(async r => { const d = await r.json().catch(() => ({})); setState(r.ok ? { ok: true } : { error: d.error || 'This link is not valid.' }); })
+      .catch(() => setState({ error: 'Something went wrong. Try the link again.' }));
+  }, [action, token]);
+  return (
+    <section className="wrap section rs-landing" aria-live="polite">
+      <div className="rs-card">
+        {state.busy ? <p>One moment…</p> : state.error ? <><h1>That link didn't work</h1><p className="rs-muted">{state.error}</p></>
+          : action === 'stop' ? <><h1>Unsubscribed</h1><p className="rs-muted">We won't send you service updates again.</p></>
+          : <><h1>You're subscribed</h1><p className="rs-muted">We'll email you when we publish new guides or change this service. Every email has a link to unsubscribe.</p></>}
+        <a className="rs-link" href="#for-investors">Back to For investors</a>
+      </div>
+    </section>
+  );
+}
+
 export default function Investors() {
+  const q = new URLSearchParams((typeof location !== 'undefined' ? location.hash : '').split('?')[1] || '');
+  const action = q.has('stop') ? 'stop' : q.has('confirm') ? 'confirm' : null;
+  if (action) return <main id="main"><UpdatesLanding action={action} token={q.get(action)} /></main>;
   return (
     <main id="main">
       <section className="wrap" aria-labelledby="iv-title">

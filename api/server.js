@@ -1,5 +1,5 @@
 // Vercel entry for the RentWatch server. One codebase, three Vercel projects, chosen by RW_SURFACE:
-//   site  → the public website (static; this function answers 404)
+//   site  → the public website: static pages, plus only its public form API (SITE_API below)
 //   app   → app.rentwatch.org.uk, the landlord and tenant app
 //   admin → admin.rentwatch.org.uk, the staff platform (ADMIN_HOST makes the server serve only the console there)
 // The server keeps its synchronous database interface; on Vercel it talks to Supabase Postgres (DATABASE_URL) through
@@ -10,6 +10,7 @@ import { createApp } from '../src/server/app.js';
 void pg;
 const env = process.env;
 let app, lastJobs = 0;
+const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\?|$))/;
 
 // Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.
 const derived = name => (env.APP_SECRET ? `${env.APP_SECRET}:${name}` : null);
@@ -40,7 +41,7 @@ function jobs() {
 }
 
 export default function handler(req, res) {
-  if (!['app', 'admin'].includes(env.RW_SURFACE)) { res.statusCode = 404; return res.end('Not found'); }
+  if (!['app', 'admin', 'site'].includes(env.RW_SURFACE)) { res.statusCode = 404; return res.end('Not found'); }
   if (!env.DATABASE_URL || !(env.WEBHOOK_SECRET || env.APP_SECRET)) {
     res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     return res.end('RentWatch is being set up. The database connection or application secret is not configured yet.');
@@ -50,6 +51,9 @@ export default function handler(req, res) {
   const p = u.searchParams.get('__p');
   if (p !== null) { u.searchParams.delete('__p'); req.url = (p.startsWith('/') ? p : '/' + p) + (u.search || ''); }
   if (env.RW_SURFACE === 'app' && (req.url === '/' || req.url.startsWith('/?'))) req.url = '/app' + req.url.slice(1); // the app's home is the app, not the website
+  // The website serves static pages; this function answers only its public forms (home listings, enquiries and
+  // viewings, alerts, partner applications, investor updates, developer access requests). Nothing else of the app.
+  if (env.RW_SURFACE === 'site' && !SITE_API.test(req.url)) { res.statusCode = 404; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('Not found'); }
   if (!app) {
     try { app = make(); } catch (e) {
       // Don't keep a broken app: the next request tries again (after the setting is fixed and redeployed).

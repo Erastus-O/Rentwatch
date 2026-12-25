@@ -77,7 +77,7 @@ export function makeInvestments(db, { ops, outbox, publicUrl = '', clock = now }
     if (existing) db.run(`UPDATE investor_updates SET status = 'pending', confirm_hash = ?, stop_hash = ?, consent_version = ? WHERE id = ?`, sha(confirm), sha(stop), CONSENT_VERSION, existing.id);
     else db.run(`INSERT INTO investor_updates (id, email_digest, email, status, confirm_hash, stop_hash, consent_version, created_at) VALUES (?,?,?, 'pending', ?,?,?,?)`, 'iu_' + uid(), d, e, sha(confirm), sha(stop), CONSENT_VERSION, clock());
     outbox.enqueue({ kind: 'investorConfirm', channel: 'email', recipient: e, subject: 'Confirm RentWatch investor updates',
-      body: `Confirm: ${publicUrl}/for-investors?confirm=${confirm}\nIf you didn't ask for this, ignore this email.\nUnsubscribe at any time: ${publicUrl}/for-investors?stop=${stop}`, dedupe: 'iu-confirm:' + sha(confirm) });
+      body: `Confirm: ${publicUrl}/#for-investors?confirm=${confirm}\nIf you didn't ask for this, ignore this email.\nUnsubscribe at any time: ${publicUrl}/#for-investors?stop=${stop}`, dedupe: 'iu-confirm:' + sha(confirm) });
     return { ok: true, ...(ops.demo ? { demo: { confirm, stop } } : {}) };
   }
   function confirmUpdates(token) {

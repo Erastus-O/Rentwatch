@@ -10,7 +10,9 @@ const run = cmd => execSync(cmd, { stdio: 'inherit' });
 rmSync('dist/vercel', { recursive: true, force: true });
 mkdirSync('dist/vercel', { recursive: true });
 if (surface === 'site') {
-  run('npm run build:site-preview');
+  // Production: the live website, whose forms reach the public API. Previews (staging) keep the self-contained demo.
+  const live = process.env.VERCEL_ENV === 'production';
+  execSync('npm run build:site-preview', { stdio: 'inherit', env: { ...process.env, ...(live ? { RW_SITE_LIVE: '1' } : {}) } });
   cpSync('dist/site', 'dist/vercel', { recursive: true });
 } else if (surface === 'app' || surface === 'admin') {
   run('npm run build');
