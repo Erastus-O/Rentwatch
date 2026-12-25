@@ -33,6 +33,11 @@ available." Real offers need an FCA-authorised partner and stay behind the switc
 
 Staff reset forgotten passwords from the admin sign-in (30-minute single-use emailed link plus authenticator code; `src/server/ops.js`). All three projects have their own `BREVO_API_KEY` (admin since 25 Dec 2026) and `EMAIL_MODE=live` (D-0005, 25 Dec 2026: every address receives email); a server without one leaves queued email for one that has it (`leaveForSender` in `src/server/outbox.js`).
 
+First-time landlord onboarding is on the website (`#start?plan=basic|premium`, `web/site/Onboard.jsx`, `src/server/onboarding.js`,
+API `/api/v1/onboarding/*` served by the website project): properties and tenancies (typed or from an Excel/CSV sheet), a
+Stripe subscription Checkout for one unit per tenancy, payment confirmed from Stripe, then the account with prefilled
+draft tenancies and the paid plan attached. The self-contained preview simulates payment and account creation.
+
 The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
 console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
 
