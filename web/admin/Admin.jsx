@@ -203,6 +203,34 @@ function Controls() {
 
 const PAGES = [['today', 'Today', 'LayoutDashboard'], ['queue', 'Queues', 'Inbox'], ['approvals', 'Approvals', 'UserCheck'], ['controls', 'Controls', 'SlidersHorizontal']];
 
+/* ---------- account ---------- */
+function Account() {
+  const [v, setV] = useState({ current: '', password: '', confirm: '' }), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
+  const set = k => e => setV({ ...v, [k]: e.target.value });
+  const submit = async e => {
+    e.preventDefault(); setMsg(null);
+    if (v.password.length < 12) return setMsg({ err: true, text: 'Use at least 12 characters for the new password.' });
+    if (v.password !== v.confirm) return setMsg({ err: true, text: 'The new passwords do not match.' });
+    setBusy(true);
+    try {
+      const r = await api('POST', '/api/v1/ops/password', { current: v.current, password: v.password });
+      setV({ current: '', password: '', confirm: '' });
+      setMsg({ text: 'Password changed.' + (r.signedOut ? ` ${r.signedOut} other sign-in${r.signedOut > 1 ? 's were' : ' was'} ended.` : '') });
+    } catch (x) { setMsg({ err: true, text: x.message }); }
+    setBusy(false);
+  };
+  return (
+    <form className="ad-card ad-account" onSubmit={submit} noValidate>
+      <p className="ad-muted">Use at least 12 characters; a password manager can make one. Changing it signs you out everywhere else.</p>
+      <Input label="Current password" type="password" autoComplete="current-password" value={v.current} onChange={set('current')} required />
+      <Input label="New password" type="password" autoComplete="new-password" value={v.password} onChange={set('password')} required />
+      <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm} onChange={set('confirm')} required />
+      {msg && <p className={msg.err ? 'ad-err' : 'ad-ok'} role={msg.err ? 'alert' : 'status'}>{msg.text}</p>}
+      <Button type="submit" disabled={busy}>Change password</Button>
+    </form>
+  );
+}
+
 export default function Admin() {
   const [me, setMe] = useState(undefined), [mfa, setMfa] = useState(false);
   const [page, setPage] = useState(() => (location.hash.slice(1) || 'today'));
@@ -216,11 +244,11 @@ export default function Admin() {
       <nav className="ad-side" aria-label="Admin">
         <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
         {PAGES.map(([k, l, ic]) => <a key={k} href={'#' + k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}><Icon name={ic} size="sm" aria-hidden="true" />{l}</a>)}
-        <div className="ad-me"><b>{me.name}</b><span className="ad-muted">{me.roles.join(', ')}</span><Button size="sm" variant="tertiary" onClick={signOut}>Sign out</Button></div>
+        <div className="ad-me"><b>{me.name}</b><span className="ad-muted">{me.roles.join(', ')}</span><a href="#account" className={page === 'account' ? 'on' : ''}><Icon name="KeyRound" size="sm" aria-hidden="true" />Change password</a><Button size="sm" variant="tertiary" onClick={signOut}>Sign out</Button></div>
       </nav>
       <main className="ad-main">
-        <h1>{PAGES.find(p => p[0] === page)?.[1] || 'Today'}</h1>
-        {page === 'queue' ? <Queue me={me} /> : page === 'approvals' ? <Approvals me={me} /> : page === 'controls' ? <Controls /> : <Today me={me} />}
+        <h1>{page === 'account' ? 'Change password' : PAGES.find(p => p[0] === page)?.[1] || 'Today'}</h1>
+        {page === 'account' ? <Account /> : page === 'queue' ? <Queue me={me} /> : page === 'approvals' ? <Approvals me={me} /> : page === 'controls' ? <Controls /> : <Today me={me} />}
       </main>
     </div>
   );

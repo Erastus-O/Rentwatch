@@ -50,3 +50,8 @@ body { margin: 0; background: #f7f7f8; color: var(--nok-color-text-primary, #111
 .ad-qr { width: 180px; height: 180px; margin: 4px auto 10px; background: #fff; padding: 6px; border: 1px solid #e5e5ea; border-radius: 8px; }
 .ad-qr svg { width: 100%; height: 100%; display: block; }
 .ad-enrol code { word-break: break-all; user-select: all; }
+
+.ad-me a { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 14px; }
+.ad-side .ad-me a.on, .ad-side .ad-me a:hover { background: #f4f4f6; color: #1d1d1f; }
+.ad-account { max-width: 440px; background: #fff; border: 1px solid #ececf0; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.ad-ok { color: #1f7a3a; margin: 0; }

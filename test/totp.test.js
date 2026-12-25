@@ -59,3 +59,21 @@ test('staff, outside demo mode: authenticator set-up at first sign-in; a wrong c
     assert.equal(again.data.method, 'totp');
   } finally { env.close(); }
 });
+
+test('staff change their own password: current one required, at least 12 characters, other sessions ended', async () => {
+  const env = await start({ adminHost: null });
+  try {
+    await env.app.deps.ops.addStaff({ name: 'Bo', email: 'bo@rentwatch.org.uk', password: 'first password 1', roles: ['support'] });
+    const a = env.client(), b = env.client();
+    for (const c of [a, b]) { await c.post('/api/v1/ops/signin', { email: 'bo@rentwatch.org.uk', password: 'first password 1' }); await c.post('/api/v1/ops/mfa', { code: '123456' }); }
+    assert.equal((await a.post('/api/v1/ops/password', { current: 'wrong', password: 'second password 2' })).status, 400);
+    assert.equal((await a.post('/api/v1/ops/password', { current: 'first password 1', password: 'short' })).status, 400);
+    const ok = await a.post('/api/v1/ops/password', { current: 'first password 1', password: 'second password 2' });
+    assert.equal(ok.status, 200); assert.equal(ok.data.signedOut, 1);
+    assert.equal((await a.get('/api/v1/ops/me')).status, 200, 'this session stays');
+    assert.equal((await b.get('/api/v1/ops/me')).status, 401, 'the other session is ended');
+    assert.equal((await env.client().post('/api/v1/ops/signin', { email: 'bo@rentwatch.org.uk', password: 'first password 1' })).status, 401);
+    assert.equal((await env.client().post('/api/v1/ops/signin', { email: 'bo@rentwatch.org.uk', password: 'second password 2' })).status, 200);
+    assert.equal((await env.client().post('/api/v1/ops/password', { current: 'x', password: 'y'.repeat(12) })).status, 401, 'needs a staff sign-in');
+  } finally { env.close(); }
+});

@@ -499,6 +499,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true, method: r.method, enrol: r.enrol }; });
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
+  sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));
   sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles }; });
   sroute('GET', '/api/v1/ops/queue', ({ staff: s, url }) => ops.queue(s, Object.fromEntries(url.searchParams)));
   sroute('GET', '/api/v1/ops/scorecard', ({ staff: s }) => ops.scorecard(s));

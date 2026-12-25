@@ -156,6 +156,20 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     audit(s.id, 'staff.mfa_ok', s.id);
     return { ok: true };
   }
+  // A staff member changes their own password: the current one is required, the new one must be long and different,
+  // and every other session of theirs is ended.
+  async function changePassword(s, token, current, next) {
+    requireStaff(s);
+    const row = db.get('SELECT pw_hash FROM staff WHERE id = ?', s.id);
+    if (!(await verifyPassword(String(current || ''), row.pw_hash))) { audit(s.id, 'staff.password_failed', s.id); throw bad('Your current password is not right.'); }
+    const pw = String(next || '');
+    if (pw.length < 12) throw bad('Use at least 12 characters for the new password.');
+    if (pw === current) throw bad('Choose a password you have not used here.');
+    db.run('UPDATE staff SET pw_hash = ? WHERE id = ?', await hashPassword(pw), s.id);
+    const ended = Number(db.run('DELETE FROM staff_sessions WHERE staff_id = ? AND token_hash <> ?', s.id, sha(token)).changes);
+    audit(s.id, 'staff.password_changed', s.id, ended ? `${ended} other session(s) signed out` : null);
+    return { ok: true, signedOut: ended };
+  }
   const signOut = token => { if (token) db.run('DELETE FROM staff_sessions WHERE token_hash = ?', sha(token)); };
   function session(token) {
     const row = token && db.get('SELECT * FROM staff_sessions WHERE token_hash = ?', sha(token));
@@ -351,6 +365,6 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     };
   }
 
-  return { demo, addStaff, signIn, confirmMfa, session, signOut, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
+  return { demo, addStaff, signIn, confirmMfa, session, signOut, changePassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
     setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }
