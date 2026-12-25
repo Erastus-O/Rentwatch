@@ -1,12 +1,15 @@
-// For Investors: public education about fractional property investment, with a clearly fictional worked example.
-// No live offers, no deal alerts, no funding progress and no reservation form (see the developer documents, F19).
-// The figures are computed by src/shared/develop.js, the same code the server uses.
+// For Investors: what investors can do on RentWatch, in illustration mode. Fictional opportunities (public and
+// private) with a "Register interest" step that asks people to sign up or log in to the investor area (/invest),
+// plus education with a fictional worked example. No real offer, reservation or payment exists (Founder decision:
+// investment stays off until an FCA-authorised partner is in place). Figures come from src/shared/develop.js and
+// src/shared/invest-demo.js, the same code the server uses.
 import { useState, useEffect } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
 import { EXAMPLE, exampleFigures, allocate } from '../../src/shared/develop.js';
+import { OPPORTUNITIES, pct } from '../../src/shared/invest-demo.js';
 import { Cta, Pill, SectionHead } from './bits.jsx';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
@@ -23,7 +26,7 @@ function Banner() {
   return (
     <div className="iv-banner" role="note">
       <Icon name="Info" size="sm" aria-hidden="true" />
-      <p><b>{LABEL}</b> RentWatch does not offer investments. This page explains how fractional property investment works, using a made-up scheme.</p>
+      <p><b>{LABEL}</b> RentWatch does not offer investments. The opportunities, portfolio and figures on this page are made up, to show how the investor area will work.</p>
     </div>
   );
 }
@@ -75,6 +78,85 @@ function Example() {
           <p className="rs-muted">Owning units does not mean owning a particular home, or a legal share of the building.</p>
         </div>
       </div>
+    </section>
+  );
+}
+
+
+const STATUS = { open: 'Open', closing: 'Closing soon', funded: 'Fully funded' };
+const INVEST = '/invest';
+
+// Asked before anything is recorded: registering interest needs an investor account.
+function InterestDialog({ op, onClose }) {
+  useEffect(() => { const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="iv-modal" role="presentation" onClick={onClose}>
+      <div className="iv-dialog" role="dialog" aria-modal="true" aria-labelledby="int-title" onClick={e => e.stopPropagation()}>
+        <h3 id="int-title">Register interest in {op.name}</h3>
+        <p>To complete this, sign up for a free investor account or log in. We'll record your interest as soon as you're in.</p>
+        <p className="rs-muted">{LABEL} Registering interest commits you to nothing, and no money is taken.</p>
+        <div className="hero-ctas">
+          <Cta href={`${INVEST}#signup?interest=${op.id}`}>Sign up</Cta>
+          <Cta kind="tertiary" href={`${INVEST}#signin?interest=${op.id}`}>Log in</Cta>
+        </div>
+        <button className="iv-close" onClick={onClose} aria-label="Close"><Icon name="X" size="sm" aria-hidden="true" /></button>
+      </div>
+    </div>
+  );
+}
+
+function Opportunities() {
+  const [show, setShow] = useState('all'), [open, setOpen] = useState(null), [ask, setAsk] = useState(null);
+  const list = OPPORTUNITIES.filter(o => show === 'all' || o.access === show);
+  return (
+    <section className="wrap section" id="opportunities" aria-labelledby="op-title">
+      <SectionHead pill="Opportunities" id="op-title" title="Fractional investments in rented homes" sub={`Browse public and private opportunities, then register interest. ${LABEL} Every opportunity below is fictional.`} />
+      <div className="iv-filter" role="group" aria-label="Show">{[['all', 'All'], ['public', 'Public'], ['private', 'Private']].map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}</div>
+      <p className="rs-muted iv-note">Public: open to anyone who passes the partner's checks. Private: only for eligible investors, such as certified sophisticated or high-net-worth investors.</p>
+      <div className="iv-ops">
+        {list.map(o => (
+          <article key={o.id} className={'iv-op' + (open === o.id ? ' on' : '')}>
+            <div className="iv-op-top"><span className={'iv-tag ' + o.access}><Icon name={o.access === 'private' ? 'Lock' : 'Globe'} size="sm" aria-hidden="true" />{o.access === 'private' ? 'Private' : 'Public'}</span><span className={'iv-tag s-' + o.status}>{STATUS[o.status]}</span></div>
+            <h3>{o.name}</h3>
+            <p className="rs-muted"><Icon name="MapPin" size="sm" aria-hidden="true" /> {o.place} · {o.type} · {o.homes} homes</p>
+            <p>{o.summary}</p>
+            <div className="iv-bar" role="img" aria-label={`${pct(o.raisedBp)} of ${money(o.raise)} raised (fictional)`}><span style={{ width: Math.min(o.raisedBp / 100, 100) + '%' }} /></div>
+            <p className="rs-muted">{pct(o.raisedBp)} of {money(o.raise)} · {o.status === 'funded' ? 'closed' : 'closes ' + new Date(o.closes + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+            <dl className="iv-facts">
+              <div><dt>Minimum</dt><dd>{money(o.minimum)}</dd></div>
+              <div><dt>Target yield</dt><dd>{pct(o.targetYieldBp[0])}–{pct(o.targetYieldBp[1])}</dd></div>
+              <div><dt>Term</dt><dd>{o.termYears} years</dd></div>
+              <div><dt>Stage</dt><dd>{o.stage}</dd></div>
+            </dl>
+            {open === o.id && <div className="iv-more">
+              <p><b>Unit price</b> {money(o.unitPrice)} · <b>Homes</b> {o.homes} · <b>Raise</b> {money(o.raise)}</p>
+              <p><b>Main risks</b></p><ul>{o.risks.map(r => <li key={r}>{r}</li>)}</ul>
+              <p className="rs-muted">Target yields are not guaranteed. You could get back less than you put in, and you may not be able to sell early.</p>
+            </div>}
+            <div className="iv-op-act">
+              {o.status === 'funded' ? <span className="rs-muted">Fully funded</span> : <button className="iv-btn" onClick={() => setAsk(o)}>Register interest</button>}
+              <button className="iv-link" aria-expanded={open === o.id} onClick={() => setOpen(open === o.id ? null : o.id)}>{open === o.id ? 'Fewer details' : 'More details'}</button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {ask && <InterestDialog op={ask} onClose={() => setAsk(null)} />}
+    </section>
+  );
+}
+
+const DASH = [
+  ['PieChart', 'Your portfolio', 'Current value, amount invested, change in value and distributions, across every holding.'],
+  ['LineChart', 'Performance of each holding', 'Month-by-month valuations, distributions paid and total return, investment by investment.'],
+  ['Star', 'Interests in one place', 'See the opportunities you have marked and withdraw interest at any time.'],
+  ['ShieldCheck', 'Secure sign-in', 'Every account uses a password and an authenticator app.'],
+];
+function Dashboard() {
+  return (
+    <section className="wrap section" id="dashboard" aria-labelledby="db-title">
+      <SectionHead pill="Investor dashboard" id="db-title" title="Follow every investment after you sign in" sub="The investor area shows a sample portfolio in this illustration, so you can see exactly how holdings and performance are reported." />
+      <div className="grid6 pt-grid">{DASH.map(([ic, t, d]) => <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>)}</div>
+      <div className="hero-ctas iv-ctas"><Cta href={INVEST + '#signup'}>Create an investor account</Cta><Cta kind="tertiary" href={INVEST + '#signin'} icon="ArrowRight">Investor log in</Cta></div>
     </section>
   );
 }
@@ -148,18 +230,20 @@ export default function Investors() {
       <section className="wrap" aria-labelledby="iv-title">
         <div className="hero-block pt-hero">
           <div className="hero-in">
-            <Pill tone="on-pink">For investors · Education only</Pill>
-            <h1 id="iv-title">How fractional property investment works</h1>
-            <p>Learn how pooled investment in rented homes is put together: costs, funding, cash during the build, rental income, and the risks. Explore a worked example without signing in.</p>
+            <Pill tone="on-pink">For investors · Illustration</Pill>
+            <h1 id="iv-title">Own a share of rented homes, and follow every investment</h1>
+            <p>Browse public and private fractional investments in residential property, register interest, and track your portfolio and the performance of each holding in one dashboard.</p>
             <div className="hero-ctas">
-              <Cta kind="tertiary" size="lg" className="btn-white" href="#example">Explore the example</Cta>
-              <Cta kind="tertiary" size="lg" className="btn-ghost" href="#risks" icon="ArrowRight">Read the risks</Cta>
+              <Cta kind="tertiary" size="lg" className="btn-white" href="#opportunities">Browse opportunities</Cta>
+              <Cta kind="tertiary" size="lg" className="btn-ghost" href={INVEST + '#signin'} icon="ArrowRight">Investor log in</Cta>
             </div>
           </div>
           <div className="glow" aria-hidden="true" />
         </div>
         <Banner />
       </section>
+      <Opportunities />
+      <Dashboard />
       <section className="wrap section" aria-labelledby="how-title">
         <SectionHead pill="The basics" id="how-title" title="What you are buying, and what you are not" />
         <div className="grid6 pt-grid">
@@ -172,7 +256,7 @@ export default function Investors() {
         <ul className="iv-risks">{EXAMPLE.risks.map(r => <li key={r}><Icon name="AlertTriangle" size="sm" aria-hidden="true" /><span>{r}</span></li>)}</ul>
       </section>
       <section className="wrap section" aria-labelledby="not-title">
-        <SectionHead pill="On this page" id="not-title" title="What you can't do here" sub="There are no live investments on RentWatch. You can't reserve, commit or pay, and we don't send deal alerts. If that changes, it will only be through an authorised partner, with its own checks and warnings." />
+        <SectionHead pill="On this page" id="not-title" title="What you can't do here" sub="There are no live investments on RentWatch yet. You can create an account and register interest, but you can't reserve, commit or pay, and we don't send deal alerts. Real investments will only open through an FCA-authorised partner, with its own checks and warnings." />
       </section>
       <Updates />
     </main>

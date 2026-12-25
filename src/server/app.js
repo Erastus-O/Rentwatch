@@ -8,6 +8,7 @@ import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
 import { makeConsole, DECISION_CODES } from './console.js';
 import { makeDevspace } from './devspace.js';
+import { makeInvestorPortal } from './investor-portal.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
@@ -44,6 +45,9 @@ const STATIC = {
   '/develop': ['public/develop.html', 'text/html; charset=utf-8'],
   '/build/develop.js': ['public/build/develop.js', 'text/javascript; charset=utf-8'],
   '/build/develop.css': ['public/build/develop.css', 'text/css; charset=utf-8'],
+  '/invest': ['public/invest.html', 'text/html; charset=utf-8'],
+  '/build/invest.js': ['public/build/invest.js', 'text/javascript; charset=utf-8'],
+  '/build/invest.css': ['public/build/invest.css', 'text/css; charset=utf-8'],
   '/build/admin.js': ['public/build/admin.js', 'text/javascript; charset=utf-8'],
   '/build/admin.css': ['public/build/admin.css', 'text/css; charset=utf-8'],
 };
@@ -92,6 +96,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
+  const inv = makeInvestorPortal(db, { sealer });
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
@@ -524,6 +529,18 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // the organisation comes from the verified membership, never from the request.
   const devCookie = (res, token) => res.setHeader('Set-Cookie', `rw_dev=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const droute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, ctx: dev.context(cookies(args.req).rw_dev) }), { auth: false, ...opts });
+  // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
+  const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
+  const iroute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, u: inv.context(cookies(args.req).rw_inv) }), { auth: false, bodyLimit: 8192, ...opts });
+  iroute('POST', '/api/v1/invest/signup', async ({ body, res }) => { const r = await inv.signUp(body); invCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
+  iroute('POST', '/api/v1/invest/signin', async ({ body, res }) => { const r = await inv.signIn(body.email, body.password); invCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
+  iroute('POST', '/api/v1/invest/mfa', ({ req, body }) => inv.confirmMfa(cookies(req).rw_inv, body.code));
+  iroute('POST', '/api/v1/invest/signout', ({ req, res }) => { inv.signOut(cookies(req).rw_inv); invCookie(res, null); return { ok: true }; });
+  iroute('GET', '/api/v1/invest/me', ({ u }) => inv.me(u));
+  iroute('GET', '/api/v1/invest/opportunities', ({ u }) => inv.opportunities(u));
+  iroute('POST', '/api/v1/invest/interests', ({ u, body }) => inv.registerInterest(u, body.opportunityId));
+  iroute('POST', '/api/v1/invest/interests/withdraw', ({ u, body }) => inv.withdrawInterest(u, body.opportunityId));
+  iroute('GET', '/api/v1/invest/portfolio', ({ u }) => inv.portfolio(u));
   route('POST', '/api/v1/access-requests/correction/info', ({ body }) => dev.correctionInfo(body.token), { auth: false, bodyLimit: 2048 });
   route('POST', '/api/v1/access-requests/correction', ({ body }) => dev.answerCorrection(body.token, body), { auth: false, bodyLimit: 8192 });
   droute('POST', '/api/v1/dev/invites/info', ({ body }) => dev.inviteInfo(body.token));

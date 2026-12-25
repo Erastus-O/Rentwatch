@@ -7,7 +7,8 @@ import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { Cta, Pill, SectionHead } from './bits.jsx';
+import { Cta, Pill, SectionHead, Tick } from './bits.jsx';
+import { EXAMPLE, exampleFigures } from '../../src/shared/develop.js';
 
 const PRIVACY_VERSION = 'developer-access-2026-12';
 const WHAT = [
@@ -16,7 +17,7 @@ const WHAT = [
   ['CalendarCheck', 'Milestones and evidence', 'Each milestone has an owner, dates, budget and evidence. Completion needs an independent sign-off and never moves money.'],
   ['Lock', 'Versioned proposal packs', 'Freeze a dated snapshot for a named reviewer, with time-limited access. A material change marks the old pack superseded.'],
   ['KeyRound', 'Private by default', 'Only invited members of a verified organisation can open its work. Every member uses two-step sign-in.'],
-  ['Home', 'Handover to rent management', 'When homes complete, hand the unit schedule to the operator in RentWatch, without rekeying and without sharing your financing files.'],
+  ['Users', 'Roles for your team', 'Administrator, finance editor, delivery lead and reviewer. Each person sees and changes only what their role allows.'],
 ];
 const STEPS = [
   ['Request access', 'Tell us about your company and your scheme. It takes a few minutes.'],
@@ -25,6 +26,108 @@ const STEPS = [
   ['Your workspace', 'Invite a finance editor and a read-only reviewer, then start your first project.'],
 ];
 const STAGES = ['Site identified', 'Pre-application', 'Planning submitted', 'Planning granted', 'Under construction'];
+
+
+const gbp = p => '£' + Math.round(p / 100).toLocaleString('en-GB');
+
+// A tour of the six project screens, with figures from the same fictional scheme used across the site.
+function Tour() {
+  const f = exampleFigures();
+  const TABS = [
+    ['Summary', 'Set out the site, planning decision, team, units and dates step by step. Save a draft with gaps; anything missing is listed before review.',
+      <ul className="dv-mock-list"><li><Icon name="Check" size="sm" aria-hidden="true" /> Site and legal entity</li><li><Icon name="Check" size="sm" aria-hidden="true" /> Planning: granted, no open conditions</li><li><Icon name="Check" size="sm" aria-hidden="true" /> 12 units with rent assumptions</li><li className="miss"><Icon name="AlertTriangle" size="sm" aria-hidden="true" /> Site control evidence missing</li></ul>],
+    ['Budget', 'Cost lines by category with non-recoverable tax, contingency on eligible lines only, and funding sources. Only committed sources with evidence reduce the gap.',
+      <div className="dv-mock-kpis"><div><b>{gbp(f.base.total)}</b><span>Total cost</span></div><div><b>{gbp(f.base.committed)}</b><span>Committed</span></div><div><b className="neg">{gbp(f.base.gap)}</b><span>Funding gap</span></div></div>],
+    ['Forecast', 'Base and downside cases side by side, the monthly cash position with the peak need, and stabilised income, with every total explained in words.',
+      <div className="dv-mock-kpis"><div><b>{gbp(f.cash.peakNeed)}</b><span>Peak need (period {f.cash.peakPeriod})</span></div><div><b>{gbp(f.downside.gap)}</b><span>Downside gap (works +10%)</span></div><div><b>{gbp(f.op.noi)}</b><span>Net operating income</span></div></div>],
+    ['Timeline', 'Every milestone on a list or a calendar, filtered by owner or evidence state, with the original baseline kept when dates move.',
+      <ul className="dv-mock-list"><li><Icon name="Calendar" size="sm" aria-hidden="true" /> Groundworks · Jan–Apr</li><li><Icon name="Calendar" size="sm" aria-hidden="true" /> Frame · May–Nov (after groundworks)</li><li><Icon name="Calendar" size="sm" aria-hidden="true" /> Fit-out · Dec–May</li></ul>],
+    ['Milestones', 'Owners, budgets, evidence criteria and dependencies that cannot loop. Evidence is accepted by an independent reviewer, and accepting it never moves money.',
+      <ul className="dv-mock-list"><li><Icon name="Check" size="sm" aria-hidden="true" /> Groundworks: accepted by reviewer</li><li><Icon name="Clock" size="sm" aria-hidden="true" /> Frame: evidence submitted</li><li><Icon name="Lock" size="sm" aria-hidden="true" /> Fit-out: blocked by Frame</li></ul>],
+    ['Proposal', 'Freeze a dated snapshot of one revision, have it approved by someone other than its author, and share it with a named person for a set time. Exports are watermarked.',
+      <ul className="dv-mock-list"><li><Icon name="FileText" size="sm" aria-hidden="true" /> Snapshot r12 · approved</li><li><Icon name="Share2" size="sm" aria-hidden="true" /> Shared with reviewer until Fri</li><li><Icon name="AlertTriangle" size="sm" aria-hidden="true" /> r9 superseded by a budget change</li></ul>],
+  ];
+  const [tab, setTab] = useState(0);
+  return (
+    <section className="wrap section" id="tour" aria-labelledby="tour-title">
+      <SectionHead pill="Inside a project" id="tour-title" title="Six screens, one consistent set of numbers" sub="Figures below come from a fictional 12-home scheme. The workspace calculates them the same way, to the penny." />
+      <div className="dv-tour">
+        <div className="dv-tabs" role="tablist" aria-label="Project screens">{TABS.map(([t], i) => <button key={t} role="tab" id={'tt-' + i} aria-selected={tab === i} aria-controls={'tp-' + i} className={tab === i ? 'on' : ''} onClick={() => setTab(i)}>{t}</button>)}</div>
+        <div className="dv-panel" role="tabpanel" id={'tp-' + tab} aria-labelledby={'tt-' + tab}>
+          <div><h3>{TABS[tab][0]}</h3><p>{TABS[tab][1]}</p></div>
+          <div className="dv-mock" aria-label="Example">{TABS[tab][2]}</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ROLES = [
+  ['Administrator', 'Invites and removes members, manages billing, and can do everything a finance editor and delivery lead can.'],
+  ['Finance editor', 'Owns the budget, funding sources and forecast scenarios.'],
+  ['Delivery lead', 'Owns the programme: milestones, dates, dependencies and evidence.'],
+  ['Reviewer', 'Reads everything and independently reviews projects, milestones and snapshots. Can never approve their own work.'],
+];
+const TRUST = [
+  ['ShieldCheck', 'Verified organisations', 'We check the company and the applicant\u2019s authority before anyone is invited. A registry match alone never approves.'],
+  ['KeyRound', 'Two-step sign-in for everyone', 'Every member uses a password and an authenticator app. Invitations work once and expire after 48 hours.'],
+  ['ClipboardCheck', 'Independent review', 'The person who last edited a project, or prepared a snapshot, can\u2019t review it.'],
+  ['FileText', 'Full audit trail', 'Sign-ins, changes, reviews and every snapshot opened are recorded. RentWatch staff open a project only with temporary access approved by a second person.'],
+];
+const FAQ = [
+  ['Who is it for?', 'Residential Build-to-Rent developers in England, from site identified to construction, during our private pilot.'],
+  ['Does RentWatch raise money or introduce investors?', 'No. The workspace helps you prepare and present your scheme. It doesn\u2019t raise funds, promote your scheme to investors, or move money.'],
+  ['How long does access take?', 'A person reviews every request and emails you the outcome. If something needs correcting, we email you a link to fix just that part.'],
+  ['What files can I upload?', 'PDF, Excel, JPEG and PNG, checked by their content, up to 3 MB each during the pilot. Replacing a file keeps the earlier version.'],
+  ['Can I leave and take my work?', 'Yes. You can export approved snapshots at any time, and your work stays readable if your plan ends.'],
+  ['What does it cost?', 'The pilot is free for 30 days, then \u00a3100 a month per organisation, with unlimited projects and members.'],
+];
+function Roles() {
+  return (
+    <section className="wrap section" aria-labelledby="rl-title">
+      <SectionHead pill="Your team" id="rl-title" title="The right access for each person" />
+      <div className="dv-roles">{ROLES.map(([t, d]) => <div key={t}><h3>{t}</h3><p>{d}</p></div>)}</div>
+    </section>
+  );
+}
+function Trust() {
+  return (
+    <section className="wrap section" aria-labelledby="tr-title">
+      <SectionHead pill="Security" id="tr-title" title="Private by design" />
+      <div className="grid6 pt-grid dv-grid4">{TRUST.map(([ic, t, d]) => <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>)}</div>
+    </section>
+  );
+}
+function Pricing() {
+  return (
+    <section className="wrap section" id="pricing" aria-labelledby="pr-title">
+      <SectionHead pill="Pricing" id="pr-title" title="One simple pilot plan" />
+      <div className="dv-price">
+        <div className="dv-price-card">
+          <h3>Developer pilot</h3>
+          <p className="dv-amount"><b>£100</b> a month per organisation</p>
+          <p className="rs-muted">Free for the first 30 days. Cancel any time; your work stays readable.</p>
+          <ul className="ticks">
+            <Tick>Unlimited projects and team members</Tick>
+            <Tick>Budget, forecast, timeline and milestones</Tick>
+            <Tick>Versioned, watermarked proposal snapshots</Tick>
+            <Tick>Two-step sign-in and a full audit trail</Tick>
+            <Tick>Email support from our team</Tick>
+          </ul>
+          <Cta href="#request">Request access</Cta>
+        </div>
+      </div>
+    </section>
+  );
+}
+function Faq() {
+  return (
+    <section className="wrap section" aria-labelledby="fq-title">
+      <SectionHead pill="Questions" id="fq-title" title="Frequently asked" />
+      <div className="dv-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
+    </section>
+  );
+}
 
 function Request() {
   const [v, setV] = useState({ name: '', email: '', role: '', company: '', companyNumber: '', stage: '', privacy: false });
@@ -128,7 +231,7 @@ export default function Developers() {
           <div className="hero-in">
             <Pill tone="on-pink">For developers · Private pilot</Pill>
             <h1 id="dv-title">Prepare your Build-to-Rent scheme in one private place</h1>
-            <p>Budget the scheme, explain the funding gap, track milestones with evidence and send reviewers one consistent, dated pack. When the homes complete, hand them over to rent management in RentWatch.</p>
+            <p>Budget the scheme, explain the funding gap, forecast cash, track milestones with evidence and send reviewers one consistent, dated pack, with your whole team working from the same numbers.</p>
             <div className="hero-ctas">
               <Cta kind="tertiary" size="lg" className="btn-white" href="#request">Request access</Cta>
               <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEV_URL} icon="ArrowRight">Developer sign in</Cta>
@@ -136,7 +239,7 @@ export default function Developers() {
           </div>
           <div className="glow" aria-hidden="true" />
         </div>
-        <p className="rs-muted iv-note">For residential Build-to-Rent schemes in England. RentWatch doesn't raise money or introduce investors.</p>
+        <p className="rs-muted iv-note">For residential Build-to-Rent schemes in England. RentWatch doesn't raise money or introduce investors. <a href="#pricing">£100 a month after a 30-day free trial.</a></p>
       </section>
       <section className="wrap section" aria-labelledby="dw-title">
         <SectionHead pill="The workspace" id="dw-title" title="What you can do" />
@@ -144,12 +247,17 @@ export default function Developers() {
           {WHAT.map(([ic, t, d]) => <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>)}
         </div>
       </section>
+      <Tour />
+      <Roles />
+      <Trust />
       <section className="wrap section" aria-labelledby="ds-title">
         <SectionHead pill="How to join" id="ds-title" title="From request to workspace" />
         <ol className="pt-steps">
           {STEPS.map(([t, d], i) => <li key={t}><span className="pt-n">{i + 1}</span><div><b>{t}</b><p>{d}</p></div></li>)}
         </ol>
       </section>
+      <Pricing />
+      <Faq />
       <Request />
     </main>
   );

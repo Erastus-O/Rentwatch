@@ -12,9 +12,9 @@ void pg;
 const env = process.env;
 let app, lastJobs = 0;
 // Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
-// The developer workspace is served here too (its page, bundle and /api/v1/dev/*), so pilot developers can use it
+// The developer workspace and the investor area (illustration mode) are served here too (its page, bundle and /api/v1/dev/*), so pilot developers can use it
 // while the landlord app stays closed. Nothing else of the app.
-const SITE_DEV = /^\/(develop(\?|$)|build\/develop\.(js|css)(\?|$)|api\/v1\/dev\/)/;
+const SITE_DEV = /^\/((develop|invest)(\?|$)|build\/(develop|invest)\.(js|css)(\?|$)|api\/v1\/(dev|invest)\/)/;
 const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\/correction(\/info)?)?(\?|$)|v1\/webhooks\/stripe\/(platform|connect)(\?|$))/;
 
 // Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.

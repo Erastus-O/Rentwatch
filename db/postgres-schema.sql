@@ -466,3 +466,20 @@ CREATE TABLE IF NOT EXISTS dev_audit (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, at BIGINT NOT NULL, org_id TEXT, actor TEXT NOT NULL, role TEXT, action TEXT NOT NULL, entity TEXT, detail TEXT
 );
+
+-- investorPortal
+CREATE TABLE IF NOT EXISTS inv_users (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pw_hash TEXT NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT, acknowledged TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inv_sessions (
+  _rid BIGSERIAL,
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, mfa_ok BIGINT NOT NULL DEFAULT 0, attempts BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inv_interests (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, opportunity_id TEXT NOT NULL, created_at BIGINT NOT NULL, withdrawn_at BIGINT,
+  UNIQUE (user_id, opportunity_id)
+);
