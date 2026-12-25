@@ -491,3 +491,11 @@ CREATE TABLE IF NOT EXISTS inv_interests (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, opportunity_id TEXT NOT NULL, created_at BIGINT NOT NULL, withdrawn_at BIGINT,
   UNIQUE (user_id, opportunity_id)
 );
+
+-- onboarding
+CREATE TABLE IF NOT EXISTS onboarding_drafts (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, plan TEXT NOT NULL, doc TEXT NOT NULL, tenancies BIGINT NOT NULL,
+  status TEXT NOT NULL, session TEXT, customer TEXT, subscription TEXT, email TEXT, period_end TEXT, org_id TEXT,
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);

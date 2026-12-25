@@ -332,8 +332,8 @@ function Pricing() {
   const per = 'per tenancy a month';
   const plans = [
     { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
-    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: PREVIEW ? '#start?plan=basic' : appLink('subscribe-basic'), items: PLAN_FEATURES.basic },
-    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: PREVIEW ? '#start?plan=premium' : appLink('subscribe-premium'), featured: true, items: PLAN_FEATURES.premium },
+    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: '#start?plan=basic', items: PLAN_FEATURES.basic },
+    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: '#start?plan=premium', featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
     ['Basic', `${gbp(PRICE)} ${per}`],

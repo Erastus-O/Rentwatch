@@ -51,6 +51,13 @@ export function makeBilling(db, { secret, stripe }) {
     db.run(`UPDATE subscriptions SET state = 'pending', pending_plan = ?, checkout_session = ? WHERE org_id = ?`, plan, session, orgId);
     return { session, url: null };
   }
+  // A subscription paid before the account existed (website onboarding): the organisation starts on that plan.
+  function adopt(orgId, { plan, customer, subscription, periodEnd }) {
+    paidPlan(plan);
+    ensure(orgId);
+    db.run(`UPDATE subscriptions SET state = 'active', plan = ?, pending_plan = NULL, period_end = ?, grace_ends = NULL WHERE org_id = ?`, plan, periodEnd || addMonths(T0(), 1), orgId);
+    if (customer || subscription) setRefs(orgId, { customer, subscription });
+  }
   // Moving between Basic and Premium while subscribed takes effect now; the provider prorates the difference.
   async function changePlan(orgId, plan) {
     paidPlan(plan);
@@ -158,5 +165,5 @@ export function makeBilling(db, { secret, stripe }) {
     return webhook(raw, sign(raw));
   }
 
-  return { ensure, get, blocked, checkout, changePlan, syncQuantity, cancel, reactivate, sign, webhook, simulate, stripeEvent, live };
+  return { ensure, adopt, get, blocked, checkout, changePlan, syncQuantity, cancel, reactivate, sign, webhook, simulate, stripeEvent, live };
 }

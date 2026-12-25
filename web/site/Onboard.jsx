@@ -1,12 +1,14 @@
 // First-time landlord onboarding from the pricing plans (#start?plan=basic|premium): choose the plan, add the
 // properties and tenancies (typed in, or filled from an Excel or CSV sheet), review the monthly price for that many
 // tenancies, pay, then create the account. A progress bar shows where the landlord is.
-// In the website preview nothing is charged and no account is created; each step says so.
+// On the live site, payment is a real Stripe Checkout (test mode during the pilot) for that many tenancies, confirmed by
+// the server from Stripe before the account can be created (src/server/onboarding.js). In the self-contained website
+// preview nothing is charged and no account is created; each step says so.
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
-import { PRICE, PREMIUM_PRICE } from '../../src/shared/domain.js';
+import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit } from '../../src/shared/domain.js';
 import { gbp, appLink, PREVIEW } from './bits.jsx';
 import { readSheet, excelDate } from './sheet.js';
 
@@ -15,15 +17,25 @@ const PLANS = { basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and p
 const KEY = 'rw_onboarding';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
-const blankTenancy = propertyId => ({ id: uid(), propertyId, name: '', email: '', rent: '', dueDay: '1', start: '' });
+const blankTenancy = propertyId => ({ id: uid(), propertyId, unit: '', name: '', email: '', rent: '', dueDay: '1', start: '' });
+const blankProperty = () => ({ id: uid(), address: '', postcode: '', kind: 'house' });
+// A sheet's "property type" text to the app's property kinds.
+const kindOf = v => (/hmo|multiple occupation|shared/i.test(v) ? 'hmo' : /conver/i.test(v) ? 'conversion' : /block|building|flats\b/i.test(v) ? 'flats' : 'house');
+const api = async (path, body) => {
+  const r = await fetch('/api/v1/onboarding' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Try again.'), { status: r.status });
+  return data;
+};
 
 // Column names a landlord's sheet might use, matched loosely.
 const COLS = {
-  address: /address|property|street/i, postcode: /post\s*code|postcode|zip/i, type: /type|kind/i,
+  address: /address|property|street/i, postcode: /post\s*code|postcode|zip/i, type: /type|kind/i, unit: /flat|room|unit/i,
   name: /tenant|name/i, email: /e-?mail/i, rent: /rent|amount|£/i, dueDay: /due|day/i, start: /start|from|begin/i,
 };
-export const TEMPLATE = 'Property address,Postcode,Property type,Tenant name,Tenant email,Monthly rent (£),Rent due day,Tenancy start (YYYY-MM-DD)\n' +
-  '1 Example Street Leeds,LS1 1AA,Flat,Alex Example,alex@example.com,850,1,2027-01-01\n';
+export const TEMPLATE = 'Property address,Postcode,Property type (House / Building of flats / Converted house / HMO),Flat or room,Tenant name,Tenant email,Monthly rent (£),Rent due day,Tenancy start (YYYY-MM-DD)\n' +
+  '12 Example Road Leeds,LS6 2AB,House,,Alex Example,alex@example.com,950,1,2027-01-01\n' +
+  '4 Mill Street Leeds,LS1 4DY,Building of flats,Flat 1,Sam Example,sam@example.com,725,15,2027-01-15\n';
 
 // Rows from a sheet to properties and tenancies. Each distinct address and postcode becomes one property.
 export function fromRows(rows) {
@@ -31,7 +43,7 @@ export function fromRows(rows) {
   const head = rows[0].map(h => String(h || ''));
   const at = {};
   for (const [k, re] of Object.entries(COLS)) {
-    const i = head.findIndex((h, j) => re.test(h) && !Object.values(at).includes(j) && !(k === 'name' && /e-?mail|property/i.test(h)) && !(k === 'address' && /e-?mail/i.test(h)));
+    const i = head.findIndex((h, j) => re.test(h) && !Object.values(at).includes(j) && !(k === 'name' && /e-?mail|property/i.test(h)) && !(k === 'address' && /e-?mail/i.test(h)) && !(k === 'type' && /flat or room/i.test(h)) && !(k === 'unit' && /type|address/i.test(h)));
     if (i >= 0) at[k] = i;
   }
   if (at.address === undefined || at.name === undefined) throw new Error('The sheet needs at least a "Property address" and a "Tenant name" column. Download the template to see the layout.');
@@ -41,8 +53,9 @@ export function fromRows(rows) {
     const address = get('address');
     if (!address && !get('name')) continue;
     const key = (address + '|' + get('postcode')).toLowerCase();
-    if (!byKey[key]) { byKey[key] = { id: uid(), address, postcode: get('postcode').toUpperCase(), type: get('type') || 'House' }; properties.push(byKey[key]); }
-    if (get('name')) tenancies.push({ id: uid(), propertyId: byKey[key].id, name: get('name'), email: get('email'), rent: get('rent').replace(/[£,\s]/g, ''), dueDay: get('dueDay').replace(/\D/g, '') || '1', start: excelDate(get('start')) });
+    if (!byKey[key]) { byKey[key] = { id: uid(), address, postcode: get('postcode').toUpperCase(), kind: kindOf(get('type')) }; properties.push(byKey[key]); }
+    if (get('unit') && byKey[key].kind === 'house') byKey[key].kind = 'flats';
+    if (get('name')) tenancies.push({ id: uid(), propertyId: byKey[key].id, unit: get('unit'), name: get('name'), email: get('email'), rent: get('rent').replace(/[£,\s]/g, ''), dueDay: get('dueDay').replace(/\D/g, '') || '1', start: excelDate(get('start')) });
   }
   if (!tenancies.length) throw new Error('No tenancies found in the sheet.');
   return { properties, tenancies };
@@ -62,7 +75,7 @@ function Progress({ step }) {
 export default function Onboard({ hash }) {
   const initialPlan = new URLSearchParams(hash.split('?')[1] || '').get('plan');
   const saved = (() => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } })();
-  const [d, setD] = useState(() => saved || { step: 0, plan: PLANS[initialPlan] ? initialPlan : 'basic', properties: [{ id: uid(), address: '', postcode: '', type: 'House' }], tenancies: [], account: {} });
+  const [d, setD] = useState(() => saved || { step: 0, plan: PLANS[initialPlan] ? initialPlan : 'basic', properties: [blankProperty()], tenancies: [], account: {} });
   const [err, setErr] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false);
   const top = useRef(null);
   useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* private mode */ } }, [d]);
@@ -85,7 +98,9 @@ export default function Onboard({ hash }) {
       if (t.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) return `Check the email for ${t.name}.`;
       if (!(Number(t.rent) > 0)) return `Add the monthly rent for ${t.name}.`;
       const day = Number(t.dueDay); if (!(day >= 1 && day <= 28)) return `Rent due day for ${t.name} must be between 1 and 28.`;
-      if (!d.properties.some(p => p.id === t.propertyId)) return `Choose the property for ${t.name}.`;
+      const prop = d.properties.find(p => p.id === t.propertyId);
+      if (!prop) return `Choose the property for ${t.name}.`;
+      if (multiUnit(prop.kind) && !String(t.unit || '').trim()) return `Enter the flat or room for ${t.name} at ${prop.address}.`;
     }
     return '';
   };
@@ -122,7 +137,52 @@ export default function Onboard({ hash }) {
     </div>
   );
   const Msg = () => <>{err && <p className="rs-err" role="alert">{err}</p>}{note && <p className="ob-note" role="status">{note}</p>}</>;
-  const restart = () => { try { sessionStorage.removeItem(KEY); } catch { /* */ } setD({ step: 0, plan: d.plan, properties: [{ id: uid(), address: '', postcode: '', type: 'House' }], tenancies: [], account: {} }); setErr(''); setNote(''); };
+  // Live: save the set-up on the server, then open Stripe Checkout for that many tenancies.
+  const pay = async () => {
+    if (busy) return;
+    setErr(''); setBusy(true);
+    try {
+      if (d.account.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.account.email)) throw new Error('Enter a valid email, or leave it blank.');
+      const draft = await api('', { plan: d.plan, properties: d.properties, tenancies: d.tenancies });
+      const server = { id: draft.id, token: draft.token };
+      setD(x => ({ ...x, server }));
+      try { sessionStorage.setItem(KEY, JSON.stringify({ ...d, server })); } catch { /* */ }
+      const c = await api(`/${server.id}/checkout`, { token: server.token, email: d.account.email || '' });
+      if (c.url) { location.href = c.url; return; }
+      if (c.demo) { await api(`/${server.id}/demo-pay`, { token: server.token }); setD(x => ({ ...x, server, paid: true, step: 5 })); }
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  // Back from Stripe (#start?d=…&paid=1 or &cancelled=1): payment is confirmed by the server, from Stripe.
+  const back = new URLSearchParams(hash.split('?')[1] || '');
+  useEffect(() => {
+    const id = back.get('d');
+    if (!id || !d.server || d.server.id !== id) return;
+    if (back.get('cancelled')) { setD(x => ({ ...x, step: 4 })); setNote('Payment was cancelled. Nothing was charged; you can try again.'); return; }
+    if (!back.get('paid')) return;
+    let stop = false, tries = 0;
+    setD(x => ({ ...x, step: 4 })); setNote('Confirming your payment with Stripe…');
+    const check = async () => {
+      if (stop) return;
+      try {
+        const r = await api(`/${id}/status`, { token: d.server.token });
+        if (r.status === 'paid') { setNote(''); setD(x => ({ ...x, paid: true, step: 5 })); return; }
+        if (r.status === 'claimed') { setD(x => ({ ...x, paid: true, step: 5, account: { ...x.account, done: true } })); return; }
+      } catch (x) { setErr(x.message); return; }
+      if (++tries < 20) setTimeout(check, 2000); else setNote('Stripe hasn\u2019t confirmed the payment yet. Refresh this page in a minute; you won\u2019t be charged twice.');
+    };
+    check();
+    return () => { stop = true; };
+  }, [hash]);
+  const claim = async a => {
+    setBusy(true);
+    try {
+      const r = await api(`/${d.server.id}/account`, { token: d.server.token, name: a.name, email: a.email, password: a.password, confirm: a.confirm, terms: true, privacy: true });
+      setD(x => ({ ...x, account: { name: a.name, email: a.email, done: true, signin: r.signin } }));
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const restart = () => { try { sessionStorage.removeItem(KEY); } catch { /* */ } setD({ step: 0, plan: d.plan, properties: [blankProperty()], tenancies: [], account: {} }); setErr(''); setNote(''); };
 
   return (
     <div className="wrap section ob" ref={top}>
@@ -153,10 +213,10 @@ export default function Onboard({ hash }) {
               <legend>Property {i + 1}</legend>
               <Input label="Address" value={p.address} onChange={e => setProp(p.id, 'address', e.target.value)} />
               <Input label="Postcode" value={p.postcode} onChange={e => setProp(p.id, 'postcode', e.target.value.toUpperCase())} />
-              <label className="ob-select">Type<select value={p.type} onChange={e => setProp(p.id, 'type', e.target.value)}>{['House', 'Flat', 'HMO', 'Building with flats', 'Other'].map(t => <option key={t}>{t}</option>)}</select></label>
+              <label className="ob-select">Type<select value={p.kind} onChange={e => setProp(p.id, 'kind', e.target.value)}>{PROPERTY_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
               {d.properties.length > 1 && <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, properties: x.properties.filter(q => q.id !== p.id), tenancies: x.tenancies.filter(t => t.propertyId !== p.id) }))}>Remove</button>}
             </fieldset>))}
-          <button type="button" className="ob-add" onClick={() => setD(x => ({ ...x, properties: [...x.properties, { id: uid(), address: '', postcode: '', type: 'House' }] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add another property</button>
+          <button type="button" className="ob-add" onClick={() => setD(x => ({ ...x, properties: [...x.properties, blankProperty()] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add another property</button>
           <Upload />
           <Msg /><Nav onNext={next(checkProps)} nextLabel="Add tenancies" />
         </>}
@@ -172,6 +232,7 @@ export default function Onboard({ hash }) {
                 {list.map(t => (
                   <fieldset key={t.id} className="ob-row ob-ten">
                     <legend className="sr-only">Tenancy for {t.name || 'new tenant'}</legend>
+                    {multiUnit(p.kind) && <Input label="Flat or room" value={t.unit || ''} onChange={e => setTen(t.id, 'unit', e.target.value)} />}
                     <Input label="Tenant name" value={t.name} onChange={e => setTen(t.id, 'name', e.target.value)} />
                     <Input label="Tenant email (optional)" type="email" value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
                     <Input label="Monthly rent (£)" inputMode="decimal" value={t.rent} onChange={e => setTen(t.id, 'rent', e.target.value)} />
@@ -190,7 +251,7 @@ export default function Onboard({ hash }) {
         {d.step === 3 && <>
           <h2 id="ob-title">Review</h2>
           <table className="ob-table"><thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Due</th></tr></thead><tbody>
-            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); return <tr key={t.id}><td>{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}{t.email && <div className="rs-muted">{t.email}</div>}</td><td>{gbp(Math.round(Number(t.rent) * 100))}</td><td>Day {t.dueDay}</td></tr>; })}
+            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}{t.email && <div className="rs-muted">{t.email}</div>}</td><td>{gbp(Math.round(Number(t.rent) * 100))}</td><td>Day {t.dueDay}</td></tr>; })}
           </tbody></table>
           <div className="ob-sum">
             <div><span>Properties</span><b>{d.properties.length}</b></div>
@@ -209,20 +270,28 @@ export default function Onboard({ hash }) {
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> In this preview there is no checkout: confirming below simulates a successful payment. Nothing is charged.</p>
             <Msg /><Nav onNext={() => { setD(x => ({ ...x, paid: true })); go(5); }} nextLabel="Confirm payment (preview)" />
           </> : <>
-            <p>Online checkout for this set-up is being connected. For now, start your account in the app and add these tenancies there; your plan starts when you subscribe.</p>
-            <Msg /><div className="ob-nav"><Button variant="tertiary" onClick={() => go(3)}>Back</Button><a className="iv-btn" href={appLink('signup')}>Continue in the app</a></div>
+            <p>You pay on Stripe's secure checkout page; your card details never reach RentWatch. You'll come back here to create your account.</p>
+            <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: payments run in Stripe's test mode, so no real money is taken. Use the test card 4242 4242 4242 4242 with any future date and any 3 digits.</p>
+            <Input label="Email for your receipt" type="email" autoComplete="email" value={d.account.email || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, email: e.target.value } }))} />
+            <Msg /><Nav onNext={pay} nextLabel={busy ? 'Opening secure checkout…' : `Pay ${gbp(monthly)} a month with Stripe`} />
           </>}
         </>}
 
         {d.step === 5 && (d.account.done ? <div className="ob-done" role="status">
           <Icon name="CircleCheck" size="lg" aria-hidden="true" />
           <h2 id="ob-title">You're all set{d.account.name ? `, ${d.account.name.split(' ')[0]}` : ''}</h2>
-          <p>Your account would now open with {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'} on {plan.name}, and your tenants would be invited by email.</p>
-          {PREVIEW && <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>}
-          <div className="ob-nav"><Button variant="tertiary" onClick={restart}>Start again</Button><a className="iv-btn" href="#top">Back to the website</a></div>
+          {PREVIEW ? <>
+            <p>Your account would now open with {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'} on {plan.name}.</p>
+            <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>
+            <div className="ob-nav"><Button variant="tertiary" onClick={restart}>Start again</Button><a className="iv-btn" href="#top">Back to the website</a></div>
+          </> : <>
+            <p>Your {plan.name} plan is active and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}. We've emailed you a link to confirm your email address.</p>
+            <p className="rs-muted">Sign in to finish each tenancy's set-up (a few confirmations each), then invite your tenants. You'll set up your authenticator app at your first sign-in.</p>
+            <div className="ob-nav"><span /><a className="iv-btn" href={d.account.signin || appLink('signin')} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
+          </>}
         </div> : <>
           <h2 id="ob-title">Create your account</h2>
-          <p className="ob-note" role="status"><Icon name="CircleCheck" size="sm" aria-hidden="true" /> Payment confirmed{PREVIEW ? ' (preview)' : ''}. Last step: your sign-in details.</p>
+          <p className="ob-note" role="status"><Icon name="CircleCheck" size="sm" aria-hidden="true" /> Payment confirmed{PREVIEW ? ' (preview)' : ' by Stripe'}. Last step: your sign-in details.</p>
           <form className="pt-form" onSubmit={e => {
             e.preventDefault(); setErr('');
             const a = d.account;
@@ -231,7 +300,8 @@ export default function Onboard({ hash }) {
             if ((a.password || '').length < 10) return setErr('Use at least 10 characters for your password.');
             if (a.password !== a.confirm) return setErr('The two passwords are different.');
             if (!a.terms) return setErr('Accept the terms and privacy notice to continue.');
-            setD(x => ({ ...x, account: { name: a.name, email: a.email, done: true } }));
+            if (PREVIEW) setD(x => ({ ...x, account: { name: a.name, email: a.email, done: true } }));
+            else claim(a);
           }} noValidate>
             <Input label="Your name" autoComplete="name" value={d.account.name || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, name: e.target.value } }))} />
             <Input label="Email" type="email" autoComplete="email" value={d.account.email || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, email: e.target.value } }))} />
@@ -239,7 +309,7 @@ export default function Onboard({ hash }) {
             <Input label="Password again" type="password" autoComplete="new-password" value={d.account.confirm || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, confirm: e.target.value } }))} />
             <label className="ob-check"><input type="checkbox" checked={!!d.account.terms} onChange={e => setD(x => ({ ...x, account: { ...x.account, terms: e.target.checked } }))} /> I accept the <a href="#terms" target="_blank" rel="noopener">terms</a> and have read the <a href="#privacy" target="_blank" rel="noopener">privacy notice</a>.</label>
             <Msg />
-            <Button type="submit">Create account</Button>
+            <Button type="submit" disabled={busy}>{busy ? 'Creating your account…' : 'Create account'}</Button>
           </form>
         </>)}
       </section>

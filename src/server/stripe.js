@@ -129,5 +129,5 @@ export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, 
   }
   const signEvent = (raw, ts = Math.floor(clock() / 1000)) => `t=${ts},v1=${createHmac('sha256', webhookSecret).update(`${ts}.${raw}`).digest('hex')}`;
 
-  return { enabled, call, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, updateSubscription, coverFee, feeFor, payout, refund, verifyEvent, signEvent };
+  return { enabled, call, priceFor, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, updateSubscription, coverFee, feeFor, payout, refund, verifyEvent, signEvent };
 }

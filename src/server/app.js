@@ -9,6 +9,7 @@ import { makeOutbox } from './outbox.js';
 import { makeConsole, DECISION_CODES } from './console.js';
 import { makeDevspace } from './devspace.js';
 import { makeInvestorPortal } from './investor-portal.js';
+import { makeOnboarding } from './onboarding.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
@@ -97,6 +98,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const con = makeConsole(db, { ops, repo, collections, investments, outbox });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
   const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
+  // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
+  const appUrl = process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || '');
+  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl: process.env.SITE_URL || (publicUrl ? publicUrl.replace('//app.', '//') : ''), appLink: hash => `${appUrl}/app#${hash}` });
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
@@ -106,6 +110,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     feeCovered: orgId => feeCovered(billing.get(orgId)),
     subscription: (ev, obj) => (dev.ownsSubscription(obj.subscription || obj.id) ? dev.stripeEvent(ev, obj) : billing.stripeEvent(ev, obj)),
     dev_subscription: (ev, obj) => dev.stripeEvent(ev, obj),
+    onboarding: (ev, obj) => onboarding.stripeEvent(ev, obj),
     repair: (ev, obj) => {
       const md = obj.metadata || {};
       if (!md.tenancy || !md.repair) return { ignored: true };
@@ -529,6 +534,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // the organisation comes from the verified membership, never from the request.
   const devCookie = (res, token) => res.setHeader('Set-Cookie', `rw_dev=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const droute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, ctx: dev.context(cookies(args.req).rw_dev) }), { auth: false, ...opts });
+  // Website onboarding for first-time landlords (Basic and Premium): draft, Stripe Checkout, confirmation, account.
+  route('POST', '/api/v1/onboarding', ({ body }) => onboarding.create(body), { auth: false, bodyLimit: 400_000 });
+  route('POST', '/api/v1/onboarding/:id/checkout', ({ params, body }) => onboarding.checkout(params.id, body.token, body), { auth: false, bodyLimit: 4096 });
+  route('POST', '/api/v1/onboarding/:id/status', ({ params, body }) => onboarding.status(params.id, body.token), { auth: false, bodyLimit: 4096 });
+  route('POST', '/api/v1/onboarding/:id/demo-pay', ({ params, body }) => onboarding.demoPay(params.id, body.token), { auth: false, bodyLimit: 4096 });
+  route('POST', '/api/v1/onboarding/:id/account', async ({ params, body }) => { const r = await onboarding.claim(params.id, body.token, body); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
   // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
   const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const iroute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, u: inv.context(cookies(args.req).rw_inv) }), { auth: false, bodyLimit: 8192, ...opts });

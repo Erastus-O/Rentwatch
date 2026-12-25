@@ -1,0 +1,103 @@
+// Website onboarding for first-time landlords: draft, Stripe subscription Checkout for that many tenancies, payment
+// confirmed from Stripe (never the browser), then the account with its properties, draft tenancies and plan.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start } from './helpers.js';
+import { cleanDraft } from '../src/server/onboarding.js';
+
+const calls = [];
+let sessionState = { status: 'open', payment_status: 'unpaid' };
+async function fakeStripe(url, { method, headers, body }) {
+  const path = new URL(url).pathname.replace('/v1', ''), params = new URLSearchParams(body || new URL(url).search);
+  calls.push({ method, path, params, key: headers['Idempotency-Key'] });
+  const ok = data => ({ ok: true, status: 200, json: async () => data });
+  if (path === '/checkout/sessions' && method === 'POST') return ok({ id: 'cs_onb_1', url: 'https://checkout.stripe.com/c/pay/cs_onb_1' });
+  if (path === '/checkout/sessions/cs_onb_1') return ok({ id: 'cs_onb_1', ...sessionState, customer: 'cus_new', subscription: 'sub_new', customer_details: { email: 'lee@landlord.example' } });
+  if (path.startsWith('/subscriptions/')) return ok({ id: 'sub_new' });
+  return { ok: false, status: 404, json: async () => ({ error: { message: 'No such route' } }) };
+}
+const DRAFT = {
+  plan: 'premium',
+  properties: [{ id: 'p1', address: '12 Oak Road, Leeds', postcode: 'LS6 2AB', kind: 'house' }, { id: 'p2', address: '4 Mill Street, Leeds', postcode: 'ls14dy', kind: 'flats' }],
+  tenancies: [
+    { propertyId: 'p1', name: 'Priya Example', email: 'priya@example.com', rent: '950', dueDay: '1', start: '2026-09-01' },
+    { propertyId: 'p2', unit: 'Flat 1', name: 'Tom Example', email: '', rent: '725.50', dueDay: '15', start: '' },
+    { propertyId: 'p2', unit: 'Flat 2', name: 'Ada Example', email: 'ada@example.com', rent: '740', dueDay: '15', start: '2026-07-01' },
+  ],
+};
+
+let env;
+before(async () => { env = await start({ adminHost: null, publicUrl: 'https://rentwatch.org.uk', stripe: { secretKey: 'sk_test_x', webhookSecret: 'whsec_x', priceId: 'price_basic', premiumPriceId: 'price_premium', publicUrl: 'https://rentwatch.org.uk', fetchImpl: fakeStripe } }); });
+after(() => env.close());
+
+test('the draft is checked like the app checks properties and tenancies', () => {
+  assert.throws(() => cleanDraft({ ...DRAFT, plan: 'trial' }), /Basic or Premium/);
+  assert.throws(() => cleanDraft({ ...DRAFT, tenancies: [] }), /at least one tenancy/);
+  assert.throws(() => cleanDraft({ ...DRAFT, properties: [{ ...DRAFT.properties[0], postcode: 'nope' }] }), /postcode/i);
+  assert.throws(() => cleanDraft({ ...DRAFT, tenancies: [{ ...DRAFT.tenancies[1], unit: '' }] }), /flat or room/i);
+  assert.throws(() => cleanDraft({ ...DRAFT, tenancies: [{ ...DRAFT.tenancies[0], dueDay: '30' }] }), /between 1 and 28/);
+  const d = cleanDraft(DRAFT);
+  assert.equal(d.tenancies[1].rent, 72550);
+  assert.equal(d.properties[1].postcode, 'LS1 4DY');
+});
+
+test('checkout is a subscription for that many tenancies; the account waits for Stripe to confirm payment', async () => {
+  const c = env.client();
+  const d = (await c.post('/api/v1/onboarding', DRAFT)).data;
+  assert.equal(d.tenancies, 3); assert.equal(d.monthly, 7500); assert.ok(d.token);
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/status`, { token: 'wrong' })).status, 404);
+  const co = await c.post(`/api/v1/onboarding/${d.id}/checkout`, { token: d.token, email: 'lee@landlord.example' });
+  assert.equal(co.status, 200); assert.match(co.data.url, /^https:\/\/checkout\.stripe\.com\//);
+  const cs = calls.find(x => x.path === '/checkout/sessions' && x.method === 'POST');
+  assert.equal(cs.params.get('mode'), 'subscription');
+  assert.equal(cs.params.get('line_items[0][price]'), 'price_premium');
+  assert.equal(cs.params.get('line_items[0][quantity]'), '3');
+  assert.equal(cs.params.get('metadata[kind]'), 'onboarding');
+  assert.equal(cs.params.get('success_url'), `https://rentwatch.org.uk/#start?d=${d.id}&paid=1`);
+  // Not paid yet: no account.
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/status`, { token: d.token })).data.status, 'checkout');
+  const acct = { token: d.token, name: 'Lee Landlord', email: 'lee@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true };
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/account`, acct)).status, 402);
+  // Stripe completes the session: the status read back from Stripe marks it paid.
+  sessionState = { status: 'complete', payment_status: 'paid' };
+  const st = (await c.post(`/api/v1/onboarding/${d.id}/status`, { token: d.token })).data;
+  assert.equal(st.status, 'paid'); assert.equal(st.email, 'lee@landlord.example');
+  const r = await c.post(`/api/v1/onboarding/${d.id}/account`, acct);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.tenancies, 3); assert.equal(r.data.signin, 'https://app.rentwatch.org.uk/app#signin');
+  // The account: properties, prefilled draft tenancies, active Premium plan linked to the Stripe subscription.
+  const db = env.app.deps.db;
+  const user = db.get(`SELECT * FROM users WHERE email = 'lee@landlord.example'`);
+  assert.equal(user.role, 'owner'); assert.equal(user.verified, 0);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM properties WHERE org_id = ?', user.org_id).n, 2);
+  const tens = db.all('SELECT status, doc FROM tenancies WHERE org_id = ?', user.org_id).map(x => ({ status: x.status, ...JSON.parse(x.doc) }));
+  assert.equal(tens.length, 3);
+  assert.ok(tens.every(t => t.status === 'draft' && t.setupStep === 0 && t.fromOnboarding));
+  const tom = tens.find(t => t.tenant.name === 'Tom Example');
+  assert.equal(tom.rent, 72550); assert.equal(tom.unit, 'Flat 1'); assert.equal(tom.address, 'Flat 1, 4 Mill Street, Leeds');
+  const sub = env.app.deps.billing.get(user.org_id);
+  assert.equal(sub.state, 'active'); assert.equal(sub.plan, 'premium');
+  const settings = JSON.parse(db.get('SELECT doc FROM org_settings WHERE org_id = ?', user.org_id).doc);
+  assert.equal(settings.billing.subscription, 'sub_new');
+  const meta = calls.find(x => x.path === '/subscriptions/sub_new');
+  assert.equal(meta.params.get('metadata[org]'), user.org_id);
+  assert.ok(db.get(`SELECT 1 AS x FROM outbox WHERE kind = 'verify' AND recipient = 'lee@landlord.example'`));
+  // The set-up can't be used twice, and the stored draft is cleared.
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/account`, acct)).status, 400);
+  assert.equal(db.get('SELECT status FROM onboarding_drafts WHERE id = ?', d.id).status, 'claimed');
+  // The new landlord can sign in.
+  assert.equal((await env.client().post('/api/auth/signin', { email: 'lee@landlord.example', password: 'a long password' })).status, 200);
+});
+
+test('Stripe\'s checkout.session.completed webhook also confirms payment', async () => {
+  const c = env.client();
+  const d = (await c.post('/api/v1/onboarding', { ...DRAFT, plan: 'basic' })).data;
+  await c.post(`/api/v1/onboarding/${d.id}/checkout`, { token: d.token });
+  const raw = JSON.stringify({ id: 'evt_onb_1', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), data: { object: { id: 'cs_onb_1', status: 'complete', payment_status: 'paid', customer: 'cus_2', subscription: 'sub_2', metadata: { kind: 'onboarding', draft: d.id } } } });
+  const res = await fetch(env.base + '/api/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': env.app.deps.stripe.signEvent(raw), 'Content-Type': 'application/json' }, body: raw });
+  assert.equal(res.status, 200);
+  assert.equal(env.app.deps.db.get('SELECT status, subscription FROM onboarding_drafts WHERE id = ?', d.id).subscription, 'sub_2');
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/status`, { token: d.token })).data.status, 'paid');
+  // An email that already has an account is refused.
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/account`, { token: d.token, name: 'X', email: 'lee@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true })).status, 409);
+});
