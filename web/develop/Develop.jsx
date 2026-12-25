@@ -35,7 +35,8 @@ function Enrol({ enrol }) {
 function Access({ onDone }) {
   const invite = hashParam('invite'), reset = hashParam('reset');
   const [mode, setMode] = useState(invite ? 'invite' : reset ? 'reset' : 'signin');
-  const [v, setV] = useState({}), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [info, setInfo] = useState(null), [enrol, setEnrol] = useState(null), [busy, setBusy] = useState(false);
+  const [v, setV] = useState({}), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [info, setInfo] = useState(null), [enrol, setEnrol] = useState(null), [busy, setBusy] = useState(false), [resetOk, setResetOk] = useState(null);
+  useEffect(() => { if (reset) api('POST', '/api/v1/dev/reset/info', { token: reset }).then(setResetOk).catch(e => setErr(e.message)); }, []);
   useEffect(() => { if (invite) api('POST', '/api/v1/dev/invites/info', { token: invite }).then(i => { setInfo(i); setV(x => ({ ...x, email: i.email })); }).catch(e => setErr(e.message)); }, []);
   const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
   const run = fn => async e => { e.preventDefault(); setErr(''); setMsg(''); setBusy(true); try { await fn(); } catch (x) { setErr(x.message); } setBusy(false); };
@@ -70,16 +71,27 @@ function Access({ onDone }) {
           <Input label="6-digit code" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />
           <Err>{err}</Err><Button type="submit" disabled={busy}>Verify</Button>
         </form>}
-        {mode === 'forgot' && <form onSubmit={run(async () => { await api('POST', '/api/v1/dev/reset/request', { email: v.email }); setMsg('If that email has an account, we have sent a reset link. You will also need your authenticator app.'); })} className="dv-form">
-          <Input label="Work email" type="email" value={v.email || ''} onChange={set('email')} />
-          <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy}>Send reset link</Button>
+        {mode === 'forgot' && <form onSubmit={run(async () => { await api('POST', '/api/v1/dev/reset/request', { email: v.email }); setMsg("If that email has an account, we've sent a link to reset your password. It works once and expires in 1 hour."); })} className="dv-form">
+          <p className="ad-muted">Enter your work email. We'll send you a link to choose a new password. You'll also need your authenticator app.</p>
+          <Input label="Work email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
+          <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy || !!msg}>Send reset link</Button>
           <Button type="button" variant="tertiary" size="sm" onClick={() => setMode('signin')}>Back to sign in</Button>
         </form>}
-        {mode === 'reset' && <form onSubmit={run(async () => { await api('POST', '/api/v1/dev/reset', { token: reset, ...v }); history.replaceState(null, '', location.pathname); setMode('signin'); setMsg('Password changed. Sign in again.'); })} className="dv-form">
-          <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
-          <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
-          <Input label="Code from your authenticator app" inputMode="numeric" value={v.code || ''} onChange={set('code')} />
-          <Err>{err}</Err><Button type="submit" disabled={busy}>Change password</Button>
+        {mode === 'reset' && <form onSubmit={run(async () => {
+          if (v.password !== v.confirm) throw new Error('The two passwords are different.');
+          await api('POST', '/api/v1/dev/reset', { token: reset, ...v }); history.replaceState(null, '', location.pathname); setV({}); setMode('signin'); setMsg('Password changed. Sign in with your new password.');
+        })} className="dv-form">
+          <h2 className="dv-h">Choose a new password</h2>
+          {!resetOk && !err && <p className="ad-muted">Checking your link…</p>}
+          {resetOk && <>
+            <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
+            <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
+            {resetOk.needsCode && <Input label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />}
+            <Button type="submit" disabled={busy}>Change password</Button>
+          </>}
+          <Err>{err}</Err>
+          {err && <Button type="button" variant="tertiary" size="sm" onClick={() => { history.replaceState(null, '', location.pathname); setErr(''); setMode('forgot'); }}>Ask for a new link</Button>}
+          <p className="ad-muted">Changing your password signs you out on every device.</p>
         </form>}
         {mode === 'signin' && <Ok>{msg}</Ok>}
       </div>

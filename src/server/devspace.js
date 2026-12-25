@@ -231,23 +231,36 @@ export function makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl = '', 
   // Password reset: an emailed link, then the authenticator code (fresh verification).
   function requestReset(email) {
     const u = db.get('SELECT * FROM dev_users WHERE email = ?', String(email || '').trim().toLowerCase());
+    // At most three links an hour; the answer is the same either way, and for unknown emails.
+    if (u && db.get(`SELECT COUNT(*) AS n FROM dev_invites WHERE email = ? AND kind = 'reset' AND created_at > ?`, u.email, clock() - 3600e3).n >= 3) return { ok: true };
     if (u) {
       const token = randomBytes(24).toString('base64url');
       db.run(`INSERT INTO dev_invites (token_hash, org_id, email, role, kind, expires_at, created_by, created_at) VALUES (?, '', ?, 'reset', 'reset', ?, 'system', ?)`, sha(token), u.email, clock() + 3600e3, clock());
-      outbox.enqueue({ kind: 'devReset', channel: 'email', recipient: u.email, subject: 'Reset your RentWatch for Developers password', body: `Reset your password with this link:\n${link('reset=' + token)}\n\nIt works once and expires in 1 hour. You'll also need your authenticator app.`, dedupe: 'dev-reset:' + sha(token) });
+      outbox.enqueue({ kind: 'devReset', channel: 'email', recipient: u.email, subject: 'Reset your RentWatch for Developers password', body: `Reset your password with this link:\n${link('reset=' + token)}\n\nIt works once and expires in 1 hour.${u.totp_secret ? " You'll also need your authenticator app." : ''} If you didn't ask for this, ignore this email: your password stays the same.`, dedupe: 'dev-reset:' + sha(token) });
       return { ok: true, ...(demo ? { demoToken: token } : {}) };
     }
     return { ok: true };
   }
+  function resetInfo(token) {
+    const i = db.get(`SELECT * FROM dev_invites WHERE token_hash = ? AND kind = 'reset'`, sha(token || ''));
+    if (!i || i.used_at || i.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
+    return { needsCode: !!db.get('SELECT totp_secret FROM dev_users WHERE email = ?', i.email)?.totp_secret };
+  }
   async function resetPassword(token, { password, confirm, code }) {
     const i = db.get(`SELECT * FROM dev_invites WHERE token_hash = ? AND kind = 'reset'`, sha(token || ''));
-    if (!i || i.used_at || i.expires_at < clock()) throw bad('This link has expired or has already been used.');
+    if (!i || i.used_at || i.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
     const u = db.get('SELECT * FROM dev_users WHERE email = ?', i.email);
-    if (!u?.totp_secret || totp.check(sealer.open(u.totp_secret), code, { now: clock(), lastStep: u.totp_step ?? -1 }) === null) throw new HttpError(401, 'Enter the current code from your authenticator app.');
     if (String(password || '').length < 12 || password !== confirm) throw bad('Use at least 12 characters and type the same password twice.');
+    // Members who finished set-up need the current authenticator code; someone who never completed it sets one up at next sign-in.
+    if (u.totp_secret) {
+      const step = totp.check(sealer.open(u.totp_secret), code, { now: clock(), lastStep: u.totp_step ?? -1 });
+      if (step === null) throw new HttpError(401, 'Enter the current code from your authenticator app.');
+      db.run('UPDATE dev_users SET totp_step = ? WHERE id = ?', step, u.id);
+    }
     db.run('UPDATE dev_users SET pw_hash = ? WHERE id = ?', await hashPassword(password), u.id);
-    db.run('UPDATE dev_invites SET used_at = ? WHERE token_hash = ?', clock(), i.token_hash);
-    db.run('DELETE FROM dev_sessions WHERE user_id = ?', u.id);
+    db.run(`UPDATE dev_invites SET used_at = ? WHERE email = ? AND kind = 'reset' AND used_at IS NULL`, clock(), u.email); // every outstanding link
+    db.run('DELETE FROM dev_sessions WHERE user_id = ?', u.id); // signed out everywhere
+    fails.delete(u.email);
     audit(null, u.id, null, 'password.reset', u.id);
     return { ok: true };
   }
@@ -814,7 +827,7 @@ export function makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl = '', 
   const projectsOf = orgId => db.all('SELECT id, name, status, updated_at FROM dev_projects WHERE org_id = ? ORDER BY updated_at DESC', orgId);
 
   return {
-    approveRequest, issueInvite, inviteInfo, acceptInvite, signIn, confirmMfa, signOut, context, me, switchOrg, requestReset, resetPassword,
+    approveRequest, issueInvite, inviteInfo, acceptInvite, signIn, confirmMfa, signOut, context, me, switchOrg, requestReset, resetInfo, resetPassword,
     team, inviteMember, setMember, entitlement, checkout, stripeEvent, ownsSubscription, demoConfirm,
     projects, createProject, project, patchProject, submitForReview, reviewProject, startConstruction, forecast,
     submitEvidence, reviewMilestone, reopenMilestone, upload, files, download,

@@ -551,7 +551,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   droute('POST', '/api/v1/dev/signin', async ({ body, res }) => { const r = await dev.signIn(body.email, body.password); devCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
   droute('POST', '/api/v1/dev/mfa', ({ req, body }) => dev.confirmMfa(cookies(req).rw_dev, body.code));
   droute('POST', '/api/v1/dev/signout', ({ req, res }) => { dev.signOut(cookies(req).rw_dev); devCookie(res, null); return { ok: true }; });
-  droute('POST', '/api/v1/dev/reset/request', ({ body }) => dev.requestReset(body.email));
+  droute('POST', '/api/v1/dev/reset/request', ({ body }) => { const r = dev.requestReset(body.email); sendNow(); return r; });
+  droute('POST', '/api/v1/dev/reset/info', ({ body }) => dev.resetInfo(body.token));
   droute('POST', '/api/v1/dev/reset', ({ body }) => dev.resetPassword(body.token, body));
   droute('GET', '/api/v1/dev/me', ({ ctx }) => dev.me(ctx));
   droute('POST', '/api/v1/dev/context', ({ ctx, body }) => dev.switchOrg(ctx, body.orgId));

@@ -221,3 +221,30 @@ test('Access test: a member of A cannot see anything of B; F06: operations suspe
   assert.equal((await b.get('/api/v1/dev/projects')).status, 403);
   assert.ok((await b.get('/api/v1/dev/me')).data.suspended);
 });
+
+test('forgotten password: one-hour single-use link, authenticator code, signs out everywhere, at most three an hour', async () => {
+  const token = await applyAndApprove('rita@reset.example', 'Reset Homes Ltd');
+  const c = await join(token, 'rita@reset.example', 'Rita Reset');
+  const anon = env.client();
+  const none = await anon.post('/api/v1/dev/reset/request', { email: 'nobody@reset.example' });
+  assert.equal(none.status, 200); assert.equal(none.data.demoToken, undefined);
+  const link = (await anon.post('/api/v1/dev/reset/request', { email: 'Rita@reset.example' })).data.demoToken;
+  assert.ok(link);
+  assert.equal(D.db.get(`SELECT recipient FROM outbox WHERE kind = 'devReset' ORDER BY created_at DESC LIMIT 1`).recipient, 'rita@reset.example');
+  assert.deepEqual((await anon.post('/api/v1/dev/reset/info', { token: link })).data, { needsCode: true });
+  const body = { token: link, password: 'a brand new developer password', confirm: 'a brand new developer password' };
+  assert.equal((await anon.post('/api/v1/dev/reset', { ...body, code: '000000' })).status, 401);
+  advance(31e3);
+  assert.equal((await anon.post('/api/v1/dev/reset', { ...body, code: codeAt(secrets['rita@reset.example'], stepAt(now())) })).status, 200);
+  assert.equal((await c.get('/api/v1/dev/me')).status, 401);
+  assert.equal((await anon.post('/api/v1/dev/reset/info', { token: link })).status, 400);
+  assert.equal((await anon.post('/api/v1/dev/signin', { email: 'rita@reset.example', password: 'a long developer password' })).status, 401);
+  assert.equal((await anon.post('/api/v1/dev/signin', { email: 'rita@reset.example', password: 'a brand new developer password' })).data.mfa, 'totp');
+  // Rate limit: the first request above plus two more, then no further links this hour.
+  const t2 = (await anon.post('/api/v1/dev/reset/request', { email: 'rita@reset.example' })).data.demoToken;
+  const t3 = (await anon.post('/api/v1/dev/reset/request', { email: 'rita@reset.example' })).data.demoToken;
+  assert.ok(t2 && t3);
+  assert.equal((await anon.post('/api/v1/dev/reset/request', { email: 'rita@reset.example' })).data.demoToken, undefined);
+  advance(61 * 60e3);
+  assert.equal((await anon.post('/api/v1/dev/reset/info', { token: t3 })).status, 400); // expired
+});

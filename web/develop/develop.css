@@ -39,3 +39,4 @@
 .dv-ms-state { align-self: center; }
 :focus-visible { outline: 2px solid #b0125b; outline-offset: 2px; }
 @media (max-width: 720px) { .dv-stepper { grid-template-columns: 1fr; } .dv-steps { grid-auto-flow: column; overflow-x: auto; } .dv-head { flex-direction: column; align-items: flex-start; } }
+.dv-h { font-size: 18px; margin: 0; }
