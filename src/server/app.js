@@ -540,6 +540,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/v1/onboarding/:id/checkout', ({ params, body }) => onboarding.checkout(params.id, body.token, body), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/status', ({ params, body }) => onboarding.status(params.id, body.token), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/demo-pay', ({ params, body }) => onboarding.demoPay(params.id, body.token), { auth: false, bodyLimit: 4096 });
+  route('POST', '/api/v1/onboarding/:id/verify', ({ params, body }) => onboarding.verify(params.id, body.token, body.code), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/resend', async ({ params, body }) => { const r = await onboarding.resend(params.id, body.token); await sendNow(); return r; }, { auth: false, bodyLimit: 2048 });
   route('POST', '/api/v1/onboarding/:id/account', async ({ params, body }) => { const r = await onboarding.claim(params.id, body.token, body); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
   // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
   const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);

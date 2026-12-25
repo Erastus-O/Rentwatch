@@ -5,7 +5,8 @@
 // 4. The landlord creates the account: the organisation and owner are created, the properties added, each tenancy
 //    created as a prefilled draft (the landlord confirms scope, rent, evidence and contact in the app's setup), and
 //    the paid Stripe subscription is attached to the organisation.
-import { createHash, randomBytes } from 'node:crypto';
+// 5. A 6-digit code is emailed; entering it verifies the email address. The landlord then signs in to the app.
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { uid, bad, notFound, HttpError } from './repo.js';
 import { now, T0, addMonths, PLANS, TERMS_VERSION, PROPERTY_KINDS, multiUnit } from '../shared/domain.js';
 import { cleanProperty } from './properties.js';
@@ -16,10 +17,11 @@ export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS onboarding_drafts (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, plan TEXT NOT NULL, doc TEXT NOT NULL, tenancies INTEGER NOT NULL,
   status TEXT NOT NULL, session TEXT, customer TEXT, subscription TEXT, email TEXT, period_end TEXT, org_id TEXT,
+  user_id TEXT, code_hash TEXT, code_expires INTEGER, code_attempts INTEGER NOT NULL DEFAULT 0, code_sends INTEGER NOT NULL DEFAULT 0, code_sent_at INTEGER, verified_at INTEGER,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 `;
-const MAX_TENANCIES = 200, DRAFT_DAYS = 7;
+const MAX_TENANCIES = 200, DRAFT_DAYS = 7, CODE_MS = 15 * 60e3, CODE_TRIES = 5, CODE_SENDS = 5, RESEND_GAP = 60e3;
 const sha = s => createHash('sha256').update(String(s)).digest('hex');
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -63,6 +65,9 @@ export function cleanDraft(body) {
 
 export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, siteUrl = 'https://rentwatch.org.uk', appLink = h => `/app#${h}`, clock = now, demo = false }) {
   db.exec(SCHEMA);
+  // Email-code columns, for tables made before they existed.
+  for (const c of ['user_id TEXT', 'code_hash TEXT', 'code_expires BIGINT', 'code_attempts BIGINT NOT NULL DEFAULT 0', 'code_sends BIGINT NOT NULL DEFAULT 0', 'code_sent_at BIGINT', 'verified_at BIGINT'])
+    try { db.exec(`ALTER TABLE onboarding_drafts ADD COLUMN ${c}`); } catch { /* already there */ }
   const live = !!stripe?.enabled;
   const load = (id, token) => {
     const r = db.get('SELECT * FROM onboarding_drafts WHERE id = ?', String(id || ''));
@@ -71,7 +76,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     return r;
   };
   const doc = r => JSON.parse(sealer.open(r.doc));
-  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price });
+  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price, verified: !!r.verified_at });
 
   function create(body) {
     const d = cleanDraft(body);
@@ -169,14 +174,52 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       billing.ensure(orgId);
       billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end });
       db.run(`UPDATE onboarding_drafts SET status = 'claimed', org_id = ?, doc = ?, updated_at = ? WHERE id = ?`, orgId, sealer.seal('{}'), ts, r.id);
-      const vt = auth.issueToken('verify', userId, 864e5);
-      outbox.enqueue({ orgId, kind: 'verify', channel: 'email', recipient: email, subject: 'Welcome to RentWatch: verify your email', body: `Your ${PLANS[r.plan].name} plan is active and your ${d.properties.length} propert${d.properties.length === 1 ? 'y' : 'ies'} and ${d.tenancies.length} tenanc${d.tenancies.length === 1 ? 'y' : 'ies'} are waiting in your account.\n\nConfirm your email address:\n${appLink('verify=' + vt)}\n\nThe link works once and expires in 24 hours. Then sign in to finish setting up each tenancy.`, dedupe: 'verify:' + sha(vt) });
-      return vt;
+      return sendCode(r.id, userId, email, { orgId, plan: r.plan, props: d.properties.length, tens: d.tenancies.length }, true);
     });
     // Future invoices for this subscription belong to the new organisation.
     if (live && r.subscription) await stripe.call('POST', `/subscriptions/${r.subscription}`, { metadata: { kind: 'subscription', org: orgId } }).catch(() => {});
-    return { ok: true, signin: appLink('signin'), properties: d.properties.length, tenancies: d.tenancies.length, demo: demo ? { verifyToken } : undefined };
+    return { ok: true, email, verify: true, properties: d.properties.length, tenancies: d.tenancies.length, demo: demo ? { code: verifyToken } : undefined };
   }
 
-  return { create, checkout, status, demoPay, stripeEvent, claim };
+  // A fresh 6-digit code replaces any earlier one. Stored hashed; expires in 15 minutes.
+  function sendCode(draftId, userId, email, info = {}, first = false) {
+    const code = String(randomInt(0, 1e6)).padStart(6, '0');
+    db.run(`UPDATE onboarding_drafts SET user_id = ?, code_hash = ?, code_expires = ?, code_attempts = 0, code_sends = code_sends + 1, code_sent_at = ?, updated_at = ? WHERE id = ?`,
+      userId, sha('code:' + draftId + ':' + code), clock() + CODE_MS, clock(), clock(), draftId);
+    const intro = first && info.plan ? `Your ${PLANS[info.plan].name} plan is active and your ${info.props} propert${info.props === 1 ? 'y' : 'ies'} and ${info.tens} tenanc${info.tens === 1 ? 'y' : 'ies'} are waiting in your account.\n\n` : '';
+    outbox.enqueue({ orgId: info.orgId, kind: 'verifyCode', channel: 'email', recipient: email, subject: `${code} is your RentWatch verification code`,
+      body: `${intro}Your RentWatch verification code is ${code}.\n\nEnter it on the set-up page to verify your email address. It expires in 15 minutes. If you didn't create a RentWatch account, ignore this email.`,
+      dedupe: 'verify-code:' + draftId + ':' + clock() });
+    return code;
+  }
+  async function resend(id, token) {
+    const r = load(id, token);
+    if (r.status !== 'claimed' || !r.user_id) throw bad('Create your account first.');
+    if (r.verified_at) throw bad('Your email is already verified. Sign in to continue.');
+    if (r.code_sends >= CODE_SENDS) throw new HttpError(429, 'Too many codes requested. Contact support@rentwatch.org.uk.');
+    if (r.code_sent_at && clock() - r.code_sent_at < RESEND_GAP) throw new HttpError(429, 'Wait a minute before asking for another code.');
+    const u = db.get('SELECT email, org_id FROM users WHERE id = ?', r.user_id);
+    const code = sendCode(r.id, r.user_id, u.email, { orgId: u.org_id });
+    return { ok: true, email: u.email, demo: demo ? { code } : undefined };
+  }
+  function verify(id, token, code) {
+    const r = load(id, token);
+    if (r.status !== 'claimed' || !r.user_id) throw bad('Create your account first.');
+    if (r.verified_at) return { ok: true, verified: true, signin: appLink('signin') };
+    if (!r.code_hash || r.code_expires < clock()) throw bad('This code has expired. Ask for a new one.');
+    if (r.code_attempts >= CODE_TRIES) throw new HttpError(429, 'Too many wrong codes. Ask for a new one.');
+    const c = String(code || '').replace(/\D/g, '');
+    if (c.length !== 6 || sha('code:' + r.id + ':' + c) !== r.code_hash) {
+      db.run('UPDATE onboarding_drafts SET code_attempts = code_attempts + 1, updated_at = ? WHERE id = ?', clock(), r.id);
+      const left = CODE_TRIES - r.code_attempts - 1;
+      throw bad(left > 0 ? `That code isn't right. ${left} attempt${left === 1 ? '' : 's'} left.` : 'That code isn\u2019t right. Ask for a new one.');
+    }
+    db.tx(() => {
+      db.run('UPDATE users SET verified = 1 WHERE id = ?', r.user_id);
+      db.run('UPDATE onboarding_drafts SET verified_at = ?, code_hash = NULL, updated_at = ? WHERE id = ?', clock(), clock(), r.id);
+    });
+    return { ok: true, verified: true, signin: appLink('signin') };
+  }
+
+  return { create, checkout, status, demoPay, stripeEvent, claim, resend, verify };
 }

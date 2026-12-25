@@ -497,5 +497,6 @@ CREATE TABLE IF NOT EXISTS onboarding_drafts (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, plan TEXT NOT NULL, doc TEXT NOT NULL, tenancies BIGINT NOT NULL,
   status TEXT NOT NULL, session TEXT, customer TEXT, subscription TEXT, email TEXT, period_end TEXT, org_id TEXT,
+  user_id TEXT, code_hash TEXT, code_expires BIGINT, code_attempts BIGINT NOT NULL DEFAULT 0, code_sends BIGINT NOT NULL DEFAULT 0, code_sent_at BIGINT, verified_at BIGINT,
   created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
 );

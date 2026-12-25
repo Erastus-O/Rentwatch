@@ -2,7 +2,7 @@
 // confirmed from Stripe (never the browser), then the account with its properties, draft tenancies and plan.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { start } from './helpers.js';
+import { start, advance } from './helpers.js';
 import { cleanDraft } from '../src/server/onboarding.js';
 
 const calls = [];
@@ -64,7 +64,7 @@ test('checkout is a subscription for that many tenancies; the account waits for 
   assert.equal(st.status, 'paid'); assert.equal(st.email, 'lee@landlord.example');
   const r = await c.post(`/api/v1/onboarding/${d.id}/account`, acct);
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal(r.data.tenancies, 3); assert.equal(r.data.signin, 'https://app.rentwatch.org.uk/app#signin');
+  assert.equal(r.data.tenancies, 3); assert.equal(r.data.email, 'lee@landlord.example'); assert.equal(r.data.signin, undefined);
   // The account: properties, prefilled draft tenancies, active Premium plan linked to the Stripe subscription.
   const db = env.app.deps.db;
   const user = db.get(`SELECT * FROM users WHERE email = 'lee@landlord.example'`);
@@ -81,7 +81,20 @@ test('checkout is a subscription for that many tenancies; the account waits for 
   assert.equal(settings.billing.subscription, 'sub_new');
   const meta = calls.find(x => x.path === '/subscriptions/sub_new');
   assert.equal(meta.params.get('metadata[org]'), user.org_id);
-  assert.ok(db.get(`SELECT 1 AS x FROM outbox WHERE kind = 'verify' AND recipient = 'lee@landlord.example'`));
+  // A 6-digit code is emailed; the account is unverified until it is entered.
+  assert.equal(r.data.verify, true);
+  const mail = db.get(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND recipient = 'lee@landlord.example'`);
+  assert.match(mail.subject, /^\d{6} is your RentWatch verification code$/);
+  const code = mail.subject.slice(0, 6);
+  const wrong = code === '000000' ? '111111' : '000000';
+  const bad = await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: wrong });
+  assert.equal(bad.status, 400); assert.match(bad.data.error, /4 attempts left/);
+  assert.equal(db.get('SELECT verified FROM users WHERE id = ?', user.id).verified, 0);
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/resend`, { token: d.token })).status, 429, 'a new code only after a minute');
+  const ok = await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code });
+  assert.equal(ok.status, 200); assert.equal(ok.data.signin, 'https://app.rentwatch.org.uk/app#signin');
+  assert.equal(db.get('SELECT verified FROM users WHERE id = ?', user.id).verified, 1);
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/status`, { token: d.token })).data.verified, true);
   // The set-up can't be used twice, and the stored draft is cleared.
   assert.equal((await c.post(`/api/v1/onboarding/${d.id}/account`, acct)).status, 400);
   assert.equal(db.get('SELECT status FROM onboarding_drafts WHERE id = ?', d.id).status, 'claimed');
@@ -105,4 +118,23 @@ test('Stripe\'s checkout.session.completed webhook also confirms payment', async
 test('rent is accepted the way people type it', () => {
   for (const [typed, pence] of [['£1,200', 120000], ['950 pcm', 95000], ['£725.50 per month', 72550], ['850', 85000]])
     assert.equal(cleanDraft({ ...DRAFT, tenancies: [{ ...DRAFT.tenancies[0], rent: typed }] }).tenancies[0].rent, pence);
+});
+
+test('verification codes expire, lock after five wrong tries, and can be resent', async () => {
+  const c = env.client(), db = env.app.deps.db;
+  const d = (await c.post('/api/v1/onboarding', { ...DRAFT, plan: 'basic' })).data;
+  db.run(`UPDATE onboarding_drafts SET status = 'paid', subscription = 'sub_3', customer = 'cus_3' WHERE id = ?`, d.id);
+  const r = await c.post(`/api/v1/onboarding/${d.id}/account`, { token: d.token, name: 'Kim', email: 'kim@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true });
+  assert.equal(r.status, 200);
+  for (let i = 0; i < 5; i++) await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: '999999' === r.data.demo?.code ? '888888' : '999999' });
+  const first = db.get(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND recipient = 'kim@landlord.example'`).subject.slice(0, 6);
+  assert.equal((await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: first })).status, 429, 'locked after five wrong codes');
+  advance(61e3);
+  const again = await c.post(`/api/v1/onboarding/${d.id}/resend`, { token: d.token });
+  assert.equal(again.status, 200);
+  const codes = db.all(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND recipient = 'kim@landlord.example' ORDER BY created_at`).map(m => m.subject.slice(0, 6));
+  assert.equal(codes.length, 2);
+  if (codes[1] !== first) assert.equal((await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: first })).status, 400, 'the old code no longer works');
+  advance(16 * 60e3);
+  assert.match((await c.post(`/api/v1/onboarding/${d.id}/verify`, { token: d.token, code: codes[1] })).data.error, /expired/);
 });

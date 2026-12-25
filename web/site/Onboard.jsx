@@ -14,7 +14,9 @@ import { readSheet, excelDate } from './sheet.js';
 
 // Query values come from the page address (/start?plan=…, back from Stripe ?d=…&paid=1) or an old #start?… link.
 const query = hash => new URLSearchParams([typeof location !== 'undefined' ? location.search.slice(1) : '', hash.split('?')[1] || ''].filter(Boolean).join('&'));
-const STEPS = ['Plan', 'Property', 'Tenancies', 'Review', 'Payment', 'Account'];
+const STEPS = ['Plan', 'Property', 'Tenancies', 'Review', 'Payment', 'Account', 'Verify email'];
+const HOME = () => (PREVIEW ? 'index.html' : '/');
+const PREVIEW_CODE = '123456';
 const PLANS = { basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
 const KEY = 'rw_onboarding';
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -197,7 +199,7 @@ export default function Onboard({ hash }) {
       try {
         const r = await api(`/${id}/status`, { token: d.server.token });
         if (r.status === 'paid') { setNote(''); setD(x => ({ ...x, paid: true, step: 5 })); return; }
-        if (r.status === 'claimed') { setD(x => ({ ...x, paid: true, step: 5, account: { ...x.account, done: true } })); return; }
+        if (r.status === 'claimed') { setNote(''); setD(x => ({ ...x, paid: true, step: 6, verified: !!r.verified, account: { ...x.account, created: true } })); return; }
       } catch (x) { setErr(x.message); return; }
       if (++tries < 20) setTimeout(check, 2000); else setNote('Stripe hasn\u2019t confirmed the payment yet. Refresh this page in a minute; you won\u2019t be charged twice.');
     };
@@ -208,8 +210,26 @@ export default function Onboard({ hash }) {
     setBusy(true);
     try {
       const r = await api(`/${d.server.id}/account`, { token: d.server.token, name: a.name, email: a.email, password: a.password, confirm: a.confirm, terms: true, privacy: true });
-      setD(x => ({ ...x, account: { name: a.name, email: a.email, done: true, signin: r.signin } }));
+      setD(x => ({ ...x, account: { name: a.name, email: r.email || a.email, created: true }, code: '', step: 6 }));
+      setNote('Account created. Check your inbox for the code.');
     } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const verify = async e => {
+    e.preventDefault(); setErr(''); setNote('');
+    if (!/^\d{6}$/.test(d.code || '')) return setErr('Enter the 6-digit code from the email.');
+    if (PREVIEW) { if (d.code === PREVIEW_CODE) setD(x => ({ ...x, verified: true })); else setErr(`That code isn't right. In this preview the code is ${PREVIEW_CODE}.`); return; }
+    setBusy(true);
+    try { const r = await api(`/${d.server.id}/verify`, { token: d.server.token, code: d.code }); setD(x => ({ ...x, verified: true, signin: r.signin })); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const resend = async () => {
+    setErr(''); setNote('');
+    if (PREVIEW) return setNote(`Preview: no email is sent. Use the code ${PREVIEW_CODE}.`);
+    setBusy(true);
+    try { const r = await api(`/${d.server.id}/resend`, { token: d.server.token }); setNote(`A new code is on its way to ${r.email}. Earlier codes no longer work.`); setD(x => ({ ...x, code: '' })); }
+    catch (x) { setErr(x.message); }
     setBusy(false);
   };
   const restart = () => { try { sessionStorage.removeItem(KEY); } catch { /* */ } setD({ step: 0, plan: d.plan, properties: [blankProperty()], tenancies: [], account: {} }); setErr(''); setNote(''); };
@@ -307,19 +327,7 @@ export default function Onboard({ hash }) {
           </>}
         </>}
 
-        {d.step === 5 && (d.account.done ? <div className="ob-done" role="status">
-          <Icon name="CircleCheck" size="lg" aria-hidden="true" />
-          <h2 id="ob-title">You're all set{d.account.name ? `, ${d.account.name.split(' ')[0]}` : ''}</h2>
-          {PREVIEW ? <>
-            <p>Your account would now open with {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'} on {plan.name}.</p>
-            <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>
-            <div className="ob-nav"><Button variant="tertiary" onClick={restart}>Start again</Button><a className="iv-btn" href={PREVIEW ? 'index.html' : '/'}>Back to the website</a></div>
-          </> : <>
-            <p>Your {plan.name} plan is active and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}. We've emailed you a link to confirm your email address.</p>
-            <p className="rs-muted">Sign in to finish each tenancy's set-up (a few confirmations each), then invite your tenants. You'll set up your authenticator app at your first sign-in.</p>
-            <div className="ob-nav"><span /><a className="iv-btn" href={d.account.signin || appLink('signin')} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
-          </>}
-        </div> : <>
+        {d.step === 5 && <>
           <h2 id="ob-title">Create your account</h2>
           <p className="ob-note" role="status"><Icon name="CircleCheck" size="sm" aria-hidden="true" /> Payment confirmed{PREVIEW ? ' (preview)' : ' by Stripe'}. Last step: your sign-in details.</p>
           <form className="pt-form" onSubmit={e => {
@@ -330,17 +338,36 @@ export default function Onboard({ hash }) {
             if ((a.password || '').length < 10) return setErr('Use at least 10 characters for your password.');
             if (a.password !== a.confirm) return setErr('The two passwords are different.');
             if (!a.terms) return setErr('Accept the terms and privacy notice to continue.');
-            if (PREVIEW) setD(x => ({ ...x, account: { name: a.name, email: a.email, done: true } }));
+            if (PREVIEW) { setD(x => ({ ...x, account: { name: a.name, email: a.email, created: true } })); go(6); }
             else claim(a);
           }} noValidate>
             <Input label="Your name" autoComplete="name" value={d.account.name || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, name: e.target.value } }))} />
             <Input label="Email" type="email" autoComplete="email" value={d.account.email || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, email: e.target.value } }))} />
             <Input label="Password (at least 10 characters)" type="password" autoComplete="new-password" value={d.account.password || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, password: e.target.value } }))} />
             <Input label="Password again" type="password" autoComplete="new-password" value={d.account.confirm || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, confirm: e.target.value } }))} />
-            <label className="ob-check"><input type="checkbox" checked={!!d.account.terms} onChange={e => setD(x => ({ ...x, account: { ...x.account, terms: e.target.checked } }))} /> I accept the <a href="#terms" target="_blank" rel="noopener">terms</a> and have read the <a href="#privacy" target="_blank" rel="noopener">privacy notice</a>.</label>
+            <label className="ob-check"><input type="checkbox" checked={!!d.account.terms} onChange={e => setD(x => ({ ...x, account: { ...x.account, terms: e.target.checked } }))} /> I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</label>
             <Msg />
             <Button type="submit" disabled={busy}>{busy ? 'Creating your account…' : 'Create account'}</Button>
           </form>
+        </>}
+
+        {d.step === 6 && (d.verified ? <div className="ob-done" role="status">
+          <Icon name="CircleCheck" size="lg" aria-hidden="true" />
+          <h2 id="ob-title">Email verified{d.account.name ? `, ${d.account.name.split(' ')[0]}` : ''}</h2>
+          <p>Your {plan.name} plan is active and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
+          <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you'll set up an authenticator app, then finish each tenancy's set-up and invite your tenants.</p>
+          {PREVIEW && <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>}
+          <div className="ob-nav">{PREVIEW ? <Button variant="tertiary" onClick={restart}>Start again</Button> : <span />}<a className="iv-btn" href={PREVIEW ? appLink('signin') : (d.signin || appLink('signin'))} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
+        </div> : <>
+          <h2 id="ob-title">Verify your email</h2>
+          <p>We've sent a 6-digit code to <b>{d.account.email}</b>. Enter it below to verify your email address. The code expires in 15 minutes.</p>
+          {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Preview: no email is sent. Use the code {PREVIEW_CODE}.</p>}
+          <form className="pt-form ob-code" onSubmit={verify} noValidate>
+            <Input label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={d.code || ''} onChange={e => setD(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
+            <Msg />
+            <Button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Verify email'}</Button>
+          </form>
+          <p className="rs-muted">Didn't get it? Check your spam folder, or <button type="button" className="ob-link" onClick={resend} disabled={busy}>send a new code</button>.</p>
         </>)}
       </section>
     </div>

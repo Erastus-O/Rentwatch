@@ -561,7 +561,7 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-progress { margin-bottom: 18px; }
 .ob-bar { height: 8px; background: #f0f0f3; border-radius: 999px; overflow: hidden; }
 .ob-bar span { display: block; height: 100%; background: linear-gradient(90deg, #d6247a, #f0479a); border-radius: 999px; transition: width .3s ease; }
-.ob-steps { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 0; margin: 12px 0 4px; }
+.ob-steps { list-style: none; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 0; margin: 12px 0 4px; }
 .ob-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #71717a; }
 .ob-steps li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #f0f0f3; font-size: 12px; flex: none; }
 .ob-steps li.on { color: #18181b; font-weight: 600; }
@@ -610,7 +610,7 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-done h2, .ob-done p { color: #18181b; }
 @media (max-width: 760px) {
   .ob-plans, .ob-row, .ob-ten { grid-template-columns: 1fr; }
-  .ob-steps { grid-template-columns: repeat(3, 1fr); }
+  .ob-steps { grid-template-columns: repeat(4, 1fr); }
   .ob-upload { flex-direction: column; align-items: flex-start; }
   .ob-upload-act { align-items: flex-start; }
   .ob-card { padding: 18px; }
@@ -631,3 +631,5 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .obp-foot nav { display: flex; gap: 16px; }
 .obp-foot a { color: #71717a; }
 @media (max-width: 600px) { .obp-help span, .obp-top-act .obp-help { font-size: 0; } .obp main { padding: 20px 16px 40px; } }
+.ob-code { max-width: 320px; }
+.ob-code input { letter-spacing: .3em; font-size: 20px; }
