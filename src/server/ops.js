@@ -104,6 +104,13 @@ export function dueFrom(start, priority) {
 
 export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x, open: x => x }, outbox = null, adminUrl = '' } = {}) {
   db.exec(SCHEMA);
+  // Per-instance copies, so an optional module (Lettings, demo only) can add its team, switch and two-person action
+  // without changing what other instances (production) list.
+  const teams = [...TEAMS], teamRoles = { ...TEAM_ROLES }, switchDefs = { ...SWITCHES }, twoPerson = { ...TWO_PERSON };
+  function extend({ team, roles, switches: sw = {}, actions = {} } = {}) {
+    if (team && !teams.includes(team)) { teams.push(team); teamRoles[team] = roles; }
+    Object.assign(switchDefs, sw); Object.assign(twoPerson, actions);
+  }
   // Authenticator columns, for staff tables made before they existed (SQLite files, the first Supabase schema).
   for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) { try { db.exec(`ALTER TABLE staff ADD COLUMN ${c}`); } catch { /* already there */ } }
   try { db.exec('ALTER TABLE staff_sessions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0'); } catch { /* already there */ }
@@ -231,7 +238,7 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (roles.length && !has(s, ...roles)) throw new HttpError(403, 'Your role does not allow this.');
     return s;
   };
-  const canSeeTeam = (s, team) => has(s, ...(TEAM_ROLES[team] || [])) || has(s, 'reviewer');
+  const canSeeTeam = (s, team) => has(s, ...(teamRoles[team] || [])) || has(s, 'reviewer');
 
   /* ---------- cases ---------- */
   const caseRow = r => r && ({ id: r.id, key: r.key, type: r.type, team: r.team, priority: r.priority, status: r.status, title: r.title, reason: r.reason,
@@ -241,7 +248,7 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     rev: r.rev, createdAt: r.created_at, updatedAt: r.updated_at });
   // Opens a case, or adds to the open one with the same stable key (case type + record + triggering episode).
   function openCase({ key, type, team, priority = 'P2', title, reason, subject, tenancyId, orgId, providerPending = false, actor = 'system' }) {
-    if (!TEAMS.includes(team)) throw bad(`Team must be one of ${TEAMS.join(', ')}.`);
+    if (!teams.includes(team)) throw bad(`Team must be one of ${teams.join(', ')}.`);
     if (!TARGET_MIN[priority]) throw bad('Priority must be P0 to P3.');
     const k = key || `${type}:${subject?.id || tenancyId || uid()}`;
     return db.tx(() => {
@@ -272,12 +279,12 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   // The queue: permissions are applied before counting, so totals never reveal other teams' work.
   function queue(s, { team, owner, priority, status } = {}) {
     requireStaff(s);
-    const teams = TEAMS.filter(t => canSeeTeam(s, t) && (!team || t === team));
-    if (!teams.length) {
+    const mine = teams.filter(t => canSeeTeam(s, t) && (!team || t === team));
+    if (!mine.length) {
       if (has(s, 'manager')) return { summary: db.all(`SELECT team, priority, COUNT(*) AS n FROM cases WHERE status NOT IN ('resolved','closed') GROUP BY team, priority`), cases: [] };
       throw new HttpError(403, 'You have no queue.');
     }
-    let rows = db.all(`SELECT * FROM cases WHERE team IN (${teams.map(() => '?').join(',')}) ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END, due_at`, ...teams);
+    let rows = db.all(`SELECT * FROM cases WHERE team IN (${mine.map(() => '?').join(',')}) ORDER BY CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END, due_at`, ...mine);
     if (owner) rows = rows.filter(r => (owner === 'me' ? r.owner === s.id : owner === 'none' ? !r.owner : r.owner === owner));
     if (priority) rows = rows.filter(r => r.priority === priority);
     rows = rows.filter(r => (status ? r.status === status : !['resolved', 'closed'].includes(r.status)));
@@ -351,9 +358,9 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
 
   /* ---------- switches ---------- */
   function isOn(key) {
-    if (!SWITCHES[key]) throw bad('Unknown switch.');
+    if (!switchDefs[key]) throw bad('Unknown switch.');
     const r = db.get('SELECT enabled FROM ops_switches WHERE key = ?', key);
-    return r ? !!r.enabled : SWITCHES[key].default;
+    return r ? !!r.enabled : switchDefs[key].default;
   }
   const writeSwitch = (key, on, by, reason) => db.run('INSERT INTO ops_switches (key, enabled, reason, updated_by, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET enabled = excluded.enabled, reason = excluded.reason, updated_by = excluded.updated_by, updated_at = excluded.updated_at', key, on ? 1 : 0, reason, by, clock());
   // Pausing is immediate for engineering, managers or the owning team; switching on needs a second person.
@@ -363,14 +370,14 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     writeSwitch(key, false, s.id, reason); audit(s.id, 'switch.off', key, reason);
     return { key, enabled: false };
   }
-  const switches = () => Object.entries(SWITCHES).map(([key, d]) => ({ key, label: d.label, enabled: isOn(key) }));
+  const switches = () => Object.entries(switchDefs).map(([key, d]) => ({ key, label: d.label, enabled: isOn(key) }));
 
   /* ---------- two-person actions ---------- */
   const handlers = {};
   const onApproved = (kind, fn) => { handlers[kind] = fn; };
   function request(s, kind, payload, reason) {
     requireStaff(s);
-    if (!TWO_PERSON[kind]) throw bad('Unknown action.');
+    if (!twoPerson[kind]) throw bad('Unknown action.');
     if (!reason) throw bad('Give a reason.');
     const id = 'act_' + uid();
     db.run(`INSERT INTO ops_actions (id, kind, payload, reason, requested_by, status, created_at) VALUES (?,?,?,?,?, 'pending', ?)`, id, kind, JSON.stringify(payload), reason, s.id, clock());
@@ -385,7 +392,7 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (!a) throw notFound();
     if (a.status !== 'pending') throw conflict(`This action was already ${a.status}.`);
     if (a.requested_by === s.id) { audit(s.id, 'action.self_approval.denied', id); throw new HttpError(403, 'You can not approve your own request. A second authorised person must approve it.'); }
-    if (!has(s, ...TWO_PERSON[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${TWO_PERSON[a.kind].join(', ')}.`);
+    if (!has(s, ...twoPerson[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${twoPerson[a.kind].join(', ')}.`);
     if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id); audit(s.id, 'action.reject', id); return { id, status: 'rejected' }; }
     db.run(`UPDATE ops_actions SET status = 'approved', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id);
     audit(s.id, 'action.approve', id, a.kind);
@@ -407,11 +414,11 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
       breached: open.filter(c => c.status !== 'waiting' && c.due_at < clock()).length,
       overdueFollowUps: open.filter(c => c.status === 'waiting' && c.follow_up && c.follow_up < clock()).length,
       oldestOpen: open.length ? Math.min(...open.map(c => c.created_at)) : null,
-      byTeam: TEAMS.map(t => ({ team: t, open: open.filter(c => c.team === t).length })),
+      byTeam: teams.map(t => ({ team: t, open: open.filter(c => c.team === t).length })),
       pendingApprovals: db.get(`SELECT COUNT(*) AS n FROM ops_actions WHERE status = 'pending'`).n,
     };
   }
 
-  return { demo, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
+  return { demo, extend, canSeeTeam, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
     setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }

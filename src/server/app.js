@@ -10,6 +10,7 @@ import { makeConsole, DECISION_CODES } from './console.js';
 import { makeDevspace } from './devspace.js';
 import { makeInvestorPortal } from './investor-portal.js';
 import { makeOnboarding } from './onboarding.js';
+import { makeLettings, mountLettings, lettingsAllowed } from './lettings.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
@@ -57,7 +58,7 @@ const STATIC = {
 // staff API; every other host refuses the staff API.
 const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
-const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect'];
+const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -70,7 +71,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt = demo && process.env.RW_LETTINGS !== 'off' } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -102,9 +103,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
   const appUrl = process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || '');
   const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl: process.env.SITE_URL || (publicUrl ? publicUrl.replace('//app.', '//') : ''), appLink: hash => `${appUrl}/app#${hash}` });
+  // RentWatch Lettings (docs/lettings/PLAN.md): test mode only. Outside demo mode it is never built, whatever is asked.
+  const lettings = lettingsOpt && lettingsAllowed({ demo }) ? makeLettings(db, { repo, ops, outbox, auth, billing, sealer, demo, publicUrl, secret: webhookSecret + ':lettings', log }) : null;
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -206,13 +209,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     if (user.role === 'tenant') {
       repo.syncAll(user.org_id);
       const t = repo.load(user.tenancy_id);
-      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user) };
+      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user), ...(lettings ? { lettings: true } : {}) };
     }
     repo.syncAll(user.org_id);
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
-      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user),
+      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true } : {}),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
@@ -616,7 +619,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));
-  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles, workspaces: con.workspaces(s), decisionCodes: DECISION_CODES }; });
+  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles, workspaces: [...con.workspaces(s), ...(lettings && ops.canSeeTeam(s, 'lettings') ? ['lettings'] : [])], decisionCodes: DECISION_CODES }; });
   // Console workspaces (see console.js). Every route is staff-only, on the admin host only.
   sroute('GET', '/api/v1/ops/today', ({ staff: s }) => con.today(s));
   sroute('GET', '/api/v1/ops/colleagues', ({ staff: s }) => con.colleagues(s));
@@ -676,6 +679,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/actions/:id/decide', ({ staff: s, params, body }) => ops.approve(s, params.id, body.decision));
   sroute('POST', '/api/v1/ops/refunds', ({ staff: s, body }) => collections.requestRefund(s, body.attemptId, body));
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
+
+  if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow });
 
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });

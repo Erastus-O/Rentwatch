@@ -57,6 +57,8 @@ export function issueInvite(t, ctx) {
 /* ---------------- setup wizard ---------------- */
 export function setupStep(t, body, ctx) {
   if (t.status !== 'draft') throw bad('Setup is already complete.');
+  // A tenancy prepared in Lettings (demo mode only) is completed and started from Lettings, where its agreement lives.
+  if (t.lettings && !ctx.lettingsActivation) throw bad('This tenancy is being prepared in Lettings. Continue it from the Lettings page.');
   const s = Number(body.step), d = body.data || {};
   if (!(s >= 0 && s <= 6) || s > (t.setupStep || 0)) throw bad('Complete the earlier steps first.');
   if (s === 0) {

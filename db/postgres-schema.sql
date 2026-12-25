@@ -500,3 +500,159 @@ CREATE TABLE IF NOT EXISTS onboarding_drafts (
   user_id TEXT, code_hash TEXT, code_expires BIGINT, code_attempts BIGINT NOT NULL DEFAULT 0, code_sends BIGINT NOT NULL DEFAULT 0, code_sent_at BIGINT, verified_at BIGINT,
   created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
 );
+
+-- lettings
+CREATE TABLE IF NOT EXISTS lettings_applications (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, listing_id TEXT NOT NULL, lead_user_id TEXT NOT NULL,
+  status TEXT NOT NULL, rev BIGINT NOT NULL DEFAULT 1, rent BIGINT NOT NULL CHECK (rent > 0),
+  viewing_id TEXT, property_id TEXT, unit TEXT, current_report_id TEXT, doc TEXT NOT NULL,
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_app_one_active ON lettings_applications(listing_id, lead_user_id) WHERE status IN ('initiated','reservation_pending','assessment_in_progress','submitted','reviewing','info_required','conditional','approved');
+CREATE INDEX IF NOT EXISTS lettings_app_org ON lettings_applications(org_id, status, updated_at);
+CREATE TABLE IF NOT EXISTS lettings_participants (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL REFERENCES lettings_applications(id), user_id TEXT,
+  role TEXT NOT NULL CHECK (role IN ('lead','joint','adult_occupier','guarantor')),
+  status TEXT NOT NULL CHECK (status IN ('invited','active','removed')), invite_hash TEXT UNIQUE, invite_expires BIGINT, claimed_at BIGINT,
+  name TEXT NOT NULL, contact TEXT, sections TEXT NOT NULL, rev BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_part_once ON lettings_participants(application_id, user_id) WHERE user_id IS NOT NULL AND status != 'removed';
+CREATE TABLE IF NOT EXISTS lettings_events (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT, tenancy_id TEXT, org_id TEXT, at BIGINT NOT NULL, actor TEXT NOT NULL,
+  kind TEXT NOT NULL, text TEXT NOT NULL, vis TEXT NOT NULL CHECK (vis IN ('shared','landlord','tenant','staff'))
+);
+CREATE INDEX IF NOT EXISTS lettings_events_app ON lettings_events(application_id, at);
+CREATE TABLE IF NOT EXISTS lettings_reservations (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL UNIQUE, listing_id TEXT NOT NULL, org_id TEXT NOT NULL,
+  status TEXT NOT NULL, rev BIGINT NOT NULL DEFAULT 1, quote_pence BIGINT NOT NULL CHECK (quote_pence >= 0), quote_rev BIGINT NOT NULL DEFAULT 1,
+  expires_at BIGINT, received_at BIGINT, received_date TEXT, deadline_date TEXT, rule_version TEXT, doc TEXT NOT NULL,
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_res_one_active ON lettings_reservations(listing_id) WHERE status IN ('offered','checkout_locked','received','resolution_due');
+CREATE TABLE IF NOT EXISTS lettings_deadline_changes (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, reservation_id TEXT NOT NULL, previous_date TEXT NOT NULL, agreed_date TEXT NOT NULL,
+  proposed_by TEXT NOT NULL, proposed_side TEXT NOT NULL, proposed_at BIGINT NOT NULL, accepted_by TEXT, accepted_at BIGINT,
+  status TEXT NOT NULL CHECK (status IN ('proposed','agreed','withdrawn')), note TEXT
+);
+CREATE TABLE IF NOT EXISTS lettings_obligations (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, scope TEXT NOT NULL, application_id TEXT, tenancy_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('HOLDING','TENANCY_DEPOSIT','INITIAL_RENT')),
+  amount_pence BIGINT NOT NULL CHECK (amount_pence >= 0), currency TEXT NOT NULL DEFAULT 'GBP' CHECK (currency = 'GBP'),
+  term_rev BIGINT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (scope, kind, term_rev)
+);
+CREATE TABLE IF NOT EXISTS lettings_attempts (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, kind TEXT NOT NULL, amount_pence BIGINT NOT NULL CHECK (amount_pence > 0),
+  provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, checkout_ref TEXT, intent_ref TEXT,
+  status TEXT NOT NULL, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_att_one_active ON lettings_attempts(scope_key) WHERE status IN ('created','pending','processing','requires_action','unknown');
+CREATE TABLE IF NOT EXISTS lettings_receipts (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, attempt_id TEXT, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, provider_txn TEXT NOT NULL,
+  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), received_at BIGINT NOT NULL, received_date TEXT NOT NULL, isolated BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL, UNIQUE (provider, env, account, provider_txn)
+);
+CREATE TABLE IF NOT EXISTS lettings_allocations (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, receipt_id TEXT NOT NULL, obligation_id TEXT NOT NULL, pence BIGINT NOT NULL CHECK (pence > 0),
+  kind TEXT NOT NULL CHECK (kind IN ('payment','credit')), consent TEXT, reversal_of TEXT, at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_alloc_once ON lettings_allocations(receipt_id, obligation_id, kind) WHERE reversal_of IS NULL;
+CREATE TABLE IF NOT EXISTS lettings_journal (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, type TEXT NOT NULL, debit TEXT NOT NULL, credit TEXT NOT NULL,
+  pence BIGINT NOT NULL CHECK (pence > 0), source_id TEXT, reversal_of TEXT, at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_resolutions (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, reservation_id TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('REFUND','CREDIT_RENT','CREDIT_DEPOSIT','RETENTION')),
+  amount_pence BIGINT NOT NULL CHECK (amount_pence >= 0), status TEXT NOT NULL, trigger TEXT NOT NULL, trigger_date TEXT NOT NULL, due_date TEXT NOT NULL,
+  rule_version TEXT NOT NULL, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_resolution_open ON lettings_resolutions(reservation_id) WHERE status IN ('due','proposed','approved','processing','failed');
+CREATE TABLE IF NOT EXISTS lettings_refunds (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
+  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed')), confirmed_at BIGINT, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_inbox (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL,
+  payload TEXT NOT NULL, received_at BIGINT NOT NULL, state TEXT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0, note TEXT,
+  UNIQUE (provider, env, account, event_id)
+);
+CREATE TABLE IF NOT EXISTS lettings_checks (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL, participant_id TEXT NOT NULL, category TEXT NOT NULL, status TEXT NOT NULL,
+  rev BIGINT NOT NULL DEFAULT 1, session_ref TEXT, reviewer TEXT, finding TEXT, doc TEXT NOT NULL, verified_at BIGINT,
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lettings_checks_app ON lettings_checks(application_id, status);
+CREATE TABLE IF NOT EXISTS lettings_income_facts (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, check_id TEXT NOT NULL, application_id TEXT NOT NULL, participant_id TEXT NOT NULL, role TEXT NOT NULL,
+  source_kind TEXT NOT NULL, gross_annual BIGINT, net_annual BIGINT, amount BIGINT NOT NULL, period TEXT NOT NULL, dedupe_group TEXT,
+  status TEXT NOT NULL, created_at BIGINT NOT NULL, superseded_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS lettings_reports (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL, version BIGINT NOT NULL, policy_id TEXT NOT NULL, hash TEXT NOT NULL,
+  content TEXT NOT NULL, completeness TEXT NOT NULL, created_at BIGINT NOT NULL, superseded_at BIGINT, UNIQUE (application_id, version)
+);
+CREATE TABLE IF NOT EXISTS lettings_ai (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, report_id TEXT NOT NULL, input_hash TEXT NOT NULL, prompt_version TEXT NOT NULL, model_version TEXT NOT NULL,
+  output TEXT, validation TEXT NOT NULL, state TEXT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (report_id, prompt_version, model_version, input_hash)
+);
+CREATE TABLE IF NOT EXISTS lettings_decisions (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL, report_id TEXT NOT NULL, app_rev BIGINT NOT NULL, actor_user_id TEXT NOT NULL, actor_name TEXT NOT NULL,
+  outcome TEXT NOT NULL, doc TEXT NOT NULL, superseded_by TEXT, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_challenges (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, application_id TEXT NOT NULL, participant_id TEXT NOT NULL, decision_id TEXT, status TEXT NOT NULL,
+  reviewer TEXT, doc TEXT NOT NULL, case_id TEXT, created_at BIGINT NOT NULL, outcome_at BIGINT
+);
+CREATE TABLE IF NOT EXISTS lettings_tenancy_links (
+  _rid BIGSERIAL,
+  application_id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL UNIQUE, decision_id TEXT NOT NULL, org_id TEXT NOT NULL, stage TEXT NOT NULL,
+  rev BIGINT NOT NULL DEFAULT 1, terms_version BIGINT NOT NULL DEFAULT 1, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_terms (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, version BIGINT NOT NULL, hash TEXT NOT NULL, doc TEXT NOT NULL, created_at BIGINT NOT NULL,
+  UNIQUE (tenancy_id, version)
+);
+CREATE TABLE IF NOT EXISTS lettings_doc_items (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, applicability TEXT NOT NULL CHECK (applicability IN ('REQUIRED','NOT_REQUIRED','UNKNOWN')),
+  status TEXT NOT NULL, version BIGINT NOT NULL DEFAULT 0, doc TEXT NOT NULL, updated_at BIGINT NOT NULL, UNIQUE (tenancy_id, item)
+);
+CREATE TABLE IF NOT EXISTS lettings_envelopes (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, terms_version BIGINT NOT NULL, provider_ref TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+  hash TEXT NOT NULL, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_env_one_open ON lettings_envelopes(tenancy_id) WHERE status IN ('draft','sent','partially_signed');
+CREATE TABLE IF NOT EXISTS lettings_protection (
+  _rid BIGSERIAL,
+  tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, amount_pence BIGINT NOT NULL, receipt_date TEXT, due_date TEXT, doc TEXT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_move_in (
+  _rid BIGSERIAL,
+  tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, scheduled_at TEXT, legal_start TEXT, handed_over_at BIGINT, doc TEXT NOT NULL, updated_at BIGINT NOT NULL
+);
+
+-- lettingsSandbox
+CREATE TABLE IF NOT EXISTS lettings_sandbox (
+  _rid BIGSERIAL,
+  ref TEXT PRIMARY KEY, kind TEXT NOT NULL, idem_key TEXT UNIQUE, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
