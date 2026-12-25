@@ -12,7 +12,7 @@ void pg;
 const env = process.env;
 let app, lastJobs = 0;
 // Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
-const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\?|$)|v1\/webhooks\/stripe\/(platform|connect)(\?|$))/;
+const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\/correction(\/info)?)?(\?|$)|v1\/webhooks\/stripe\/(platform|connect)(\?|$))/;
 
 // Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.
 const derived = name => (env.APP_SECRET ? `${env.APP_SECRET}:${name}` : null);

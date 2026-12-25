@@ -7,6 +7,8 @@ import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
 import { makeConsole, DECISION_CODES } from './console.js';
+import { makeDevspace } from './devspace.js';
+import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
 import { makeMarket } from './market.js';
@@ -39,6 +41,9 @@ const STATIC = {
   '/build/app.js': ['public/build/app.js', 'text/javascript; charset=utf-8'],
   '/build/app.css': ['public/build/app.css', 'text/css; charset=utf-8'],
   '/admin': ['public/admin.html', 'text/html; charset=utf-8'],
+  '/develop': ['public/develop.html', 'text/html; charset=utf-8'],
+  '/build/develop.js': ['public/build/develop.js', 'text/javascript; charset=utf-8'],
+  '/build/develop.css': ['public/build/develop.css', 'text/css; charset=utf-8'],
   '/build/admin.js': ['public/build/admin.js', 'text/javascript; charset=utf-8'],
   '/build/admin.css': ['public/build/admin.css', 'text/css; charset=utf-8'],
 };
@@ -86,12 +91,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox });
+  const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
+  ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
+  con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
     feeCovered: orgId => feeCovered(billing.get(orgId)),
-    subscription: (ev, obj) => billing.stripeEvent(ev, obj),
+    subscription: (ev, obj) => (dev.ownsSubscription(obj.subscription || obj.id) ? dev.stripeEvent(ev, obj) : billing.stripeEvent(ev, obj)),
+    dev_subscription: (ev, obj) => dev.stripeEvent(ev, obj),
     repair: (ev, obj) => {
       const md = obj.metadata || {};
       if (!md.tenancy || !md.repair) return { ignored: true };
@@ -511,6 +520,56 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }
   route('POST', '/api/v1/webhooks/stripe/platform', ({ rawBody, req }) => stripeHook('platform', rawBody, req.headers['stripe-signature']), { auth: false });
   route('POST', '/api/v1/webhooks/stripe/connect', ({ rawBody, req }) => stripeHook('connect', rawBody, req.headers['stripe-signature']), { auth: false });
+  // For Developers: the private workspace API. Members sign in separately (rw_dev cookie) with an authenticator app;
+  // the organisation comes from the verified membership, never from the request.
+  const devCookie = (res, token) => res.setHeader('Set-Cookie', `rw_dev=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
+  const droute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, ctx: dev.context(cookies(args.req).rw_dev) }), { auth: false, ...opts });
+  route('POST', '/api/v1/access-requests/correction/info', ({ body }) => dev.correctionInfo(body.token), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/access-requests/correction', ({ body }) => dev.answerCorrection(body.token, body), { auth: false, bodyLimit: 8192 });
+  droute('POST', '/api/v1/dev/invites/info', ({ body }) => dev.inviteInfo(body.token));
+  droute('POST', '/api/v1/dev/invites/accept', async ({ body, res }) => { const r = await dev.acceptInvite(body.token, body); devCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
+  droute('POST', '/api/v1/dev/signin', async ({ body, res }) => { const r = await dev.signIn(body.email, body.password); devCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
+  droute('POST', '/api/v1/dev/mfa', ({ req, body }) => dev.confirmMfa(cookies(req).rw_dev, body.code));
+  droute('POST', '/api/v1/dev/signout', ({ req, res }) => { dev.signOut(cookies(req).rw_dev); devCookie(res, null); return { ok: true }; });
+  droute('POST', '/api/v1/dev/reset/request', ({ body }) => dev.requestReset(body.email));
+  droute('POST', '/api/v1/dev/reset', ({ body }) => dev.resetPassword(body.token, body));
+  droute('GET', '/api/v1/dev/me', ({ ctx }) => dev.me(ctx));
+  droute('POST', '/api/v1/dev/context', ({ ctx, body }) => dev.switchOrg(ctx, body.orgId));
+  droute('GET', '/api/v1/dev/team', ({ ctx }) => dev.team(ctx));
+  droute('POST', '/api/v1/dev/team/invite', ({ ctx, body }) => dev.inviteMember(ctx, body));
+  droute('POST', '/api/v1/dev/team/:id', ({ ctx, params, body }) => dev.setMember(ctx, params.id, body));
+  droute('POST', '/api/v1/dev/billing/checkout', ({ ctx }) => dev.checkout(ctx), { async: true });
+  droute('POST', '/api/v1/dev/billing/demo-confirm', ({ ctx }) => dev.demoConfirm(ctx));
+  droute('GET', '/api/v1/dev/projects', ({ ctx }) => dev.projects(ctx));
+  droute('POST', '/api/v1/dev/projects', ({ ctx, body, req }) => dev.createProject(ctx, body, req.headers['idempotency-key']));
+  droute('GET', '/api/v1/dev/projects/:id', ({ ctx, params }) => dev.project(ctx, params.id));
+  droute('POST', '/api/v1/dev/projects/:id/save', ({ ctx, params, body }) => dev.patchProject(ctx, params.id, body), { bodyLimit: 1e6 });
+  droute('POST', '/api/v1/dev/projects/:id/submit', ({ ctx, params }) => dev.submitForReview(ctx, params.id));
+  droute('POST', '/api/v1/dev/projects/:id/review', ({ ctx, params, body }) => dev.reviewProject(ctx, params.id, body));
+  droute('POST', '/api/v1/dev/projects/:id/construction', ({ ctx, params }) => dev.startConstruction(ctx, params.id));
+  droute('POST', '/api/v1/dev/projects/:id/milestones/:mid/evidence', ({ ctx, params, body }) => dev.submitEvidence(ctx, params.id, params.mid, body));
+  droute('POST', '/api/v1/dev/projects/:id/milestones/:mid/review', ({ ctx, params, body }) => dev.reviewMilestone(ctx, params.id, params.mid, body));
+  droute('POST', '/api/v1/dev/projects/:id/milestones/:mid/reopen', ({ ctx, params, body }) => dev.reopenMilestone(ctx, params.id, params.mid, body));
+  droute('GET', '/api/v1/dev/files', ({ ctx, url }) => dev.files(ctx, url.searchParams.get('project')));
+  droute('POST', '/api/v1/dev/projects/:id/files', ({ ctx, params, body }) => dev.upload(ctx, params.id, body), { bodyLimit: 4.4e6 });
+  droute('GET', '/api/v1/dev/files/:id/download', ({ ctx, params, res }) => {
+    const f = dev.download(ctx, params.id);
+    res.setHeader('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w. -]/g, '_')}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return { raw: f.data, type: f.mime === 'application/pdf' || f.mime.startsWith('image/') ? f.mime : 'application/octet-stream' };
+  });
+  droute('POST', '/api/v1/dev/projects/:id/packs', ({ ctx, params }) => dev.createPack(ctx, params.id));
+  droute('GET', '/api/v1/dev/packs', ({ ctx, url }) => dev.packs(ctx, url.searchParams.get('project')));
+  droute('GET', '/api/v1/dev/packs/:id', ({ ctx, params }) => dev.openPack(ctx, params.id, 'view'));
+  droute('GET', '/api/v1/dev/packs/:id/export', ({ ctx, params, res }) => {
+    const k = dev.openPack(ctx, params.id, 'export');
+    res.setHeader('Content-Disposition', `attachment; filename="proposal-pack-r${k.rev}.html"`);
+    return { raw: renderPack(k), type: 'text/html; charset=utf-8' };
+  });
+  droute('POST', '/api/v1/dev/packs/:id/review', ({ ctx, params, body }) => dev.reviewPack(ctx, params.id, body));
+  droute('POST', '/api/v1/dev/packs/:id/grants', ({ ctx, params, body }) => dev.grant(ctx, params.id, body));
+  droute('POST', '/api/v1/dev/grants/:id/revoke', ({ ctx, params }) => dev.revokeGrant(ctx, params.id));
+
   // Staff console API. Staff sign in separately (rw_staff cookie) and must confirm MFA.
   const staff = req => ops.session(cookies(req).rw_staff);
   const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];
@@ -525,6 +584,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('GET', '/api/v1/ops/colleagues', ({ staff: s }) => con.colleagues(s));
   sroute('POST', '/api/v1/ops/claim-next', ({ staff: s }) => con.claimNext(s));
   sroute('GET', '/api/v1/ops/search', ({ staff: s, url }) => con.search(s, url.searchParams.get('q')));
+  const devStaff = s => { ops.requireStaff(s); if (!ops.has(s, 'verification', 'reviewer', 'manager')) throw new HttpError(403, 'Developer organisations are for verification, reviewers and managers.'); return s; };
+  sroute('GET', '/api/v1/ops/dev-orgs', ({ staff: s }) => { devStaff(s); return dev.staffOrgs(); });
+  sroute('GET', '/api/v1/ops/dev-orgs/:id', ({ staff: s, params }) => { devStaff(s); return { projects: dev.projectsOf(params.id), audit: dev.orgAudit(params.id).slice(0, 50) }; });
+  sroute('POST', '/api/v1/ops/dev-orgs/:id/status', ({ staff: s, params, body }) => { devStaff(s); return dev.setOrgStatus(s.id, params.id, body.status, body.reason); });
+  sroute('POST', '/api/v1/ops/dev-orgs/:id/reissue', ({ staff: s, params }) => { devStaff(s); return dev.reissueFounding(s.id, params.id); });
+  sroute('POST', '/api/v1/ops/dev-orgs/:id/support', ({ staff: s, params, body }) => { devStaff(s); return ops.request(s, 'support_access', { orgId: params.id, projectId: body.projectId || null, reason: body.reason, scope: 'read', hours: Number(body.hours) || 24 }, body.reason); });
+  sroute('GET', '/api/v1/ops/dev-projects/:id', ({ staff: s, params }) => { devStaff(s); return dev.supportView(s.id, params.id); });
   sroute('GET', '/api/v1/ops/orgs/:id', ({ staff: s, params }) => con.organisation(s, params.id));
   sroute('GET', '/api/v1/ops/tenancies/:id', ({ staff: s, params }) => con.tenancy(s, params.id));
   sroute('POST', '/api/v1/ops/tenancies/:id/holds', ({ staff: s, params, body }) => con.applyHold(s, params.id, body.reason));

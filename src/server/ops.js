@@ -85,6 +85,7 @@ export const TWO_PERSON = {
   live_publication: ['compliance', 'reviewer'],
   switch_on: ['manager', 'engineering'],
   refund: ['finance', 'reviewer'],
+  support_access: ['reviewer', 'manager'],
 };
 
 const sha = s => createHash('sha256').update(String(s)).digest('hex');

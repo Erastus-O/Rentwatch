@@ -407,3 +407,62 @@ CREATE TABLE IF NOT EXISTS partner_events (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, received_at BIGINT NOT NULL, UNIQUE (provider, event_id)
 );
+
+-- devspace
+CREATE TABLE IF NOT EXISTS dev_orgs (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, company_number TEXT, request_id TEXT, status TEXT NOT NULL,
+  plan_state TEXT NOT NULL, trial_ends BIGINT, paid_through BIGINT, stripe_customer TEXT, stripe_subscription TEXT,
+  created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_users (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, email CITEXT NOT NULL UNIQUE, name TEXT NOT NULL, pw_hash TEXT NOT NULL,
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_memberships (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at BIGINT NOT NULL,
+  UNIQUE (org_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS dev_invites (
+  _rid BIGSERIAL,
+  token_hash TEXT PRIMARY KEY, org_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL,
+  expires_at BIGINT NOT NULL, used_at BIGINT, cancelled_at BIGINT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_sessions (
+  _rid BIGSERIAL,
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, org_id TEXT, mfa_ok BIGINT NOT NULL DEFAULT 0, attempts BIGINT NOT NULL DEFAULT 0,
+  created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_projects (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, rev BIGINT NOT NULL DEFAULT 1,
+  doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, updated_by TEXT
+);
+CREATE TABLE IF NOT EXISTS dev_files (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
+  size BIGINT NOT NULL, sha256 TEXT NOT NULL, data TEXT NOT NULL, version BIGINT NOT NULL, supersedes TEXT, status TEXT NOT NULL,
+  scan TEXT NOT NULL, expires_on TEXT, uploaded_by TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_packs (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT NOT NULL, rev BIGINT NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL,
+  draft BIGINT NOT NULL, status TEXT NOT NULL, created_by TEXT NOT NULL, reviewer TEXT, reviewed_at BIGINT, review_note TEXT,
+  superseded_reason TEXT, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_grants (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, pack_id TEXT NOT NULL, user_id TEXT NOT NULL, action TEXT NOT NULL, expires_at BIGINT NOT NULL,
+  revoked_at BIGINT, revoked_reason TEXT, created_by TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_support_access (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT, staff_id TEXT NOT NULL, reason TEXT NOT NULL, scope TEXT NOT NULL,
+  expires_at BIGINT NOT NULL, approved_by TEXT, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dev_audit (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, at BIGINT NOT NULL, org_id TEXT, actor TEXT NOT NULL, role TEXT, action TEXT NOT NULL, entity TEXT, detail TEXT
+);

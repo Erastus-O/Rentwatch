@@ -181,7 +181,9 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, c
   }
   // Approve, decline or ask for a correction without reopening the whole application. The developer workspace is not
   // launched yet, so approval records the decision; the bound invitation is issued when it launches.
-  function decideDeveloper(s, id, { decision, note }) {
+  const hooks = {};
+  const setHooks = h => Object.assign(hooks, h);
+  function decideDeveloper(s, id, { decision, note, source, checkedOn }) {
     need(s, 'developments');
     const d = db.get('SELECT * FROM developer_requests WHERE id = ?', id);
     if (!d) throw notFound();
@@ -189,10 +191,16 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, c
     if (!status) throw bad('Choose approve, decline or request changes.');
     if (!String(note || '').trim()) throw bad('Record the reason for the decision.');
     if (['approved', 'declined'].includes(d.status)) throw bad(`This request was already ${d.status}.`);
+    // F02: record the evidence source and date; a registry match alone cannot approve.
+    if (status === 'approved' && (!String(source || '').trim() || !checkedOn)) throw bad('Record the verification evidence (source and date checked) before approving.');
     db.run('UPDATE developer_requests SET status = ? WHERE id = ?', status, id);
-    if (d.case_id) ops.event(d.case_id, s.id, 'decision', `${status}: ${note}${status === 'approved' ? ' Invitation to be issued when the developer workspace launches.' : ''}`);
+    const evidence = source ? ` Evidence: ${source} (checked ${checkedOn || 'date not given'}).` : '';
+    let extra = {};
+    if (status === 'approved' && hooks.devApproved) extra = hooks.devApproved(d, s.id) || {};
+    if (status === 'corrections' && hooks.devCorrections) extra = hooks.devCorrections(d, note, s.id) || {};
+    if (d.case_id) ops.event(d.case_id, s.id, 'decision', `${status}: ${note}.${evidence}${status === 'approved' ? ' Organisation created; a single-use 48-hour invitation was sent to the applicant.' : status === 'corrections' ? ' The applicant was sent a correction link only they can use.' : ''}`);
     ops.audit(s.id, 'developer.decide', id, status);
-    return { id, status };
+    return { id, status, ...extra };
   }
   function partnerApplications(s) {
     need(s, 'support');
@@ -327,6 +335,6 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, c
     return { ok: true };
   }
 
-  return { workspaces, colleagues, today, claimNext, search, organisation, tenancy, applyHold, releaseHold, requestReview, developerRequests, decideDeveloper,
+  return { setHooks, workspaces, colleagues, today, claimNext, search, organisation, tenancy, applyHold, releaseHold, requestReview, developerRequests, decideDeveloper,
     partnerApplications, decidePartner, investorsView, unsubscribeInvestor, finance, openSupportCase, staffList, addStaff, setStaff, resetMfa, auditLog, failedJobs, retryJob };
 }
