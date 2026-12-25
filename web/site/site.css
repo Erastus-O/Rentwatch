@@ -551,3 +551,67 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
   .lg-doc h2 { font-size: 24px; margin-top: 40px; }
   .lg-doc h3 { font-size: 18px; }
 }
+
+/* First-time onboarding (#start) */
+.ob { max-width: 920px; }
+.ob-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+.ob-head h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.02em; margin: 0; }
+.ob-kicker { color: #b0125b; font-weight: 600; font-size: 14px; margin: 0; }
+.ob-preview { display: flex; gap: 8px; align-items: flex-start; background: #fff7e6; border: 1px solid #f5d48a; color: #5c4200; border-radius: 12px; padding: 10px 14px; font-size: 14px; margin: 4px 0; }
+.ob-progress { margin-bottom: 18px; }
+.ob-bar { height: 8px; background: #f0f0f3; border-radius: 999px; overflow: hidden; }
+.ob-bar span { display: block; height: 100%; background: linear-gradient(90deg, #d6247a, #f0479a); border-radius: 999px; transition: width .3s ease; }
+.ob-steps { list-style: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 0; margin: 12px 0 4px; }
+.ob-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #71717a; }
+.ob-steps li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #f0f0f3; font-size: 12px; flex: none; }
+.ob-steps li.on { color: #18181b; font-weight: 600; }
+.ob-steps li.on span { background: #d6247a; color: #fff; }
+.ob-steps li.done span { background: #fde7f1; color: #b0125b; }
+.ob-count { font-size: 13px; color: #71717a; margin: 0; }
+.ob-card { background: #fff; border: 1px solid #ececef; border-radius: 20px; padding: 26px; display: flex; flex-direction: column; gap: 14px; }
+.ob-card h2 { margin: 0; font-size: 22px; }
+.ob-plans { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ob-plan { border: 1px solid #ececef; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; position: relative; }
+.ob-plan input { position: absolute; top: 16px; right: 16px; accent-color: #d6247a; }
+.ob-plan.on { border-color: #d6247a; box-shadow: 0 0 0 2px #fbd3e6; }
+.ob-price { font-size: 24px; font-weight: 600; }
+.ob-price small { font-size: 14px; font-weight: 400; color: #71717a; }
+.ob-upload { display: flex; justify-content: space-between; align-items: center; gap: 16px; background: #fafafa; border: 1px dashed #d9d9de; border-radius: 14px; padding: 14px 16px; }
+.ob-upload b { display: inline-flex; gap: 6px; align-items: center; }
+.ob-upload p { margin: 4px 0 0; font-size: 14px; color: #52525b; }
+.ob-upload-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.ob-file { position: relative; background: #18181b; color: #fff; border-radius: 999px; padding: 9px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+.ob-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ob-file:focus-within { outline: 2px solid #d6247a; outline-offset: 2px; }
+.ob-link { background: none; border: 0; color: #b0125b; font: inherit; font-size: 14px; cursor: pointer; text-decoration: underline; padding: 0; }
+.ob-row { border: 1px solid #ececef; border-radius: 14px; padding: 14px; margin: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; min-width: 0; }
+.ob-row > * { min-width: 0; }
+.ob-row legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
+.ob-ten { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ob-ten .ob-link { justify-self: start; padding-bottom: 10px; }
+.ob-select { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.ob-select select { font: inherit; padding: 8px 10px; border: 1px solid #d9d9de; border-radius: 8px; background: #fff; }
+.ob-add { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; background: none; border: 1px solid #d9d9de; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.ob-prop { display: flex; flex-direction: column; gap: 10px; }
+.ob-prop h3 { margin: 6px 0 0; font-size: 17px; display: flex; gap: 8px; align-items: center; }
+.ob-total { font-weight: 600; margin: 0; }
+.ob-note { display: flex; gap: 6px; align-items: center; color: #067647; font-size: 14px; margin: 0; }
+.ob-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ob-table th, .ob-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #f0f0f3; vertical-align: top; }
+.ob-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #71717a; }
+.ob-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.ob-sum div { background: #fafafa; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.ob-sum span { font-size: 13px; color: #71717a; }
+.ob-sum b { font-size: 20px; }
+.ob-nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; }
+.ob-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.ob-check input { accent-color: #d6247a; margin-top: 3px; }
+.ob-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 10px 0; color: #067647; }
+.ob-done h2, .ob-done p { color: #18181b; }
+@media (max-width: 760px) {
+  .ob-plans, .ob-row, .ob-ten { grid-template-columns: 1fr; }
+  .ob-steps { grid-template-columns: repeat(3, 1fr); }
+  .ob-upload { flex-direction: column; align-items: flex-start; }
+  .ob-upload-act { align-items: flex-start; }
+  .ob-card { padding: 18px; }
+}

@@ -10,7 +10,8 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
 import Developers from './Developers.jsx';
 import Investors from './Investors.jsx';
-import { appLink, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
+import Onboard from './Onboard.jsx';
+import { appLink, PREVIEW, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
 import Legal, { LEGAL_PAGES } from './Legal.jsx';
@@ -27,7 +28,7 @@ const LANDLORD_MENU = [
   ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
 ];
 // The legal pages (#terms, #privacy, #cookies) also answer for their sections: #terms/1-who-we-are.
-export const pageOf = hash => (/^#(terms|privacy|cookies)(\/|$)/.test(hash) ? hash.slice(1).split('/')[0] : /^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
+export const pageOf = hash => (/^#start(\?|$)/.test(hash) ? 'start' : /^#(terms|privacy|cookies)(\/|$)/.test(hash) ? hash.slice(1).split('/')[0] : /^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
 
 function TopNav({ page }) {
   const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
@@ -331,8 +332,8 @@ function Pricing() {
   const per = 'per tenancy a month';
   const plans = [
     { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: appLink('signup'), items: PLAN_FEATURES.trial },
-    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: appLink('subscribe-basic'), items: PLAN_FEATURES.basic },
-    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: appLink('subscribe-premium'), featured: true, items: PLAN_FEATURES.premium },
+    { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: PREVIEW ? '#start?plan=basic' : appLink('subscribe-basic'), items: PLAN_FEATURES.basic },
+    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: PREVIEW ? '#start?plan=premium' : appLink('subscribe-premium'), featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
     ['Basic', `${gbp(PRICE)} ${per}`],
@@ -475,14 +476,14 @@ export default function Site() {
     else if (LEGAL_PAGES[page] && id.includes('/')) requestAnimationFrame(() => document.getElementById(id.replace('/', '-'))?.scrollIntoView());
     else if (page !== shown || id === 'top') scrollTo({ top: 0, behavior: 'instant' });
     setShown(page);
-    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch' }[page] || LEGAL_PAGES[page].title + ' · RentWatch';
+    document.title = { alerts: 'Home alerts · RentWatch', rent: 'Rent a space · RentWatch', partners: 'For inventory companies · RentWatch', developers: 'For developers · RentWatch', investors: 'For investors · RentWatch', landlords: 'RentWatch', start: 'Get started · RentWatch' }[page] || (LEGAL_PAGES[page]?.title || 'RentWatch') + ' · RentWatch';
   }, [hash]);
   return (
     <>
       <a className="skip" href="#content">Skip to content</a>
       <TopNav page={page} />
       <main id="content" tabIndex={-1}>
-        {page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : LEGAL_PAGES[page] ? <Legal page={page} /> : <Landlords />}
+        {page === 'start' ? <Onboard hash={hash} /> : page === 'rent' ? <RentSpace hash={hash} /> : page === 'alerts' ? <AlertLanding hash={hash} /> : page === 'partners' ? <Partners /> : page === 'developers' ? <Developers /> : page === 'investors' ? <Investors /> : LEGAL_PAGES[page] ? <Legal page={page} /> : <Landlords />}
       </main>
       <Footer />
     </>

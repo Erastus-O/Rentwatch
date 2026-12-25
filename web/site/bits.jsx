@@ -7,6 +7,8 @@ import { Icon } from '@nokgridcore/ui/icon';
 export const DEMO = typeof __RW_DEMO_URL__ !== 'undefined' ? __RW_DEMO_URL__ : '/app';
 export const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/app';
 const APP_IS_DEMO = APP === DEMO && /^https?:/.test(APP);
+// The self-contained website preview (the app buttons open the clickable demo): flows there are simulated.
+export const PREVIEW = APP_IS_DEMO;
 export const appLink = hash => (APP_IS_DEMO ? APP : APP + (hash ? '#' + hash : ''));
 // Areas served by the website itself.
 export const DEVELOP = '/develop';
