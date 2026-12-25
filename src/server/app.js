@@ -6,6 +6,7 @@ import { openDb, wipe } from './db.js';
 import { makeRepo, uid, sha256, bad, notFound, HttpError } from './repo.js';
 import { makeAuth, hashPassword, verifyPassword, normCode } from './auth.js';
 import { makeOutbox } from './outbox.js';
+import { makeConsole, DECISION_CODES } from './console.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
 import { makeMarket } from './market.js';
@@ -84,6 +85,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const ops = makeOps(db, { demo, sealer });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
+  const con = makeConsole(db, { ops, repo, collections, investments, outbox });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
@@ -517,10 +519,44 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));
-  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles }; });
+  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles, workspaces: con.workspaces(s), decisionCodes: DECISION_CODES }; });
+  // Console workspaces (see console.js). Every route is staff-only, on the admin host only.
+  sroute('GET', '/api/v1/ops/today', ({ staff: s }) => con.today(s));
+  sroute('GET', '/api/v1/ops/colleagues', ({ staff: s }) => con.colleagues(s));
+  sroute('POST', '/api/v1/ops/claim-next', ({ staff: s }) => con.claimNext(s));
+  sroute('GET', '/api/v1/ops/search', ({ staff: s, url }) => con.search(s, url.searchParams.get('q')));
+  sroute('GET', '/api/v1/ops/orgs/:id', ({ staff: s, params }) => con.organisation(s, params.id));
+  sroute('GET', '/api/v1/ops/tenancies/:id', ({ staff: s, params }) => con.tenancy(s, params.id));
+  sroute('POST', '/api/v1/ops/tenancies/:id/holds', ({ staff: s, params, body }) => con.applyHold(s, params.id, body.reason));
+  sroute('POST', '/api/v1/ops/tenancies/:id/review', ({ staff: s, params, body }) => con.requestReview(s, params.id, body));
+  sroute('POST', '/api/v1/ops/holds/:id/release', ({ staff: s, params, body }) => con.releaseHold(s, params.id, body.reason));
+  sroute('GET', '/api/v1/ops/developer-requests', ({ staff: s }) => con.developerRequests(s));
+  sroute('POST', '/api/v1/ops/developer-requests/:id/decide', ({ staff: s, params, body }) => con.decideDeveloper(s, params.id, body));
+  sroute('GET', '/api/v1/ops/partner-applications', ({ staff: s }) => con.partnerApplications(s));
+  sroute('POST', '/api/v1/ops/partner-applications/:id/status', ({ staff: s, params, body }) => con.decidePartner(s, params.id, body.status));
+  sroute('GET', '/api/v1/ops/investors', ({ staff: s }) => con.investorsView(s));
+  sroute('POST', '/api/v1/ops/investors/unsubscribe', ({ staff: s, body }) => con.unsubscribeInvestor(s, body.email));
+  sroute('GET', '/api/v1/ops/finance', ({ staff: s }) => con.finance(s));
+  sroute('POST', '/api/v1/ops/cases', ({ staff: s, body }) => con.openSupportCase(s, body));
+  sroute('GET', '/api/v1/ops/staff', ({ staff: s }) => con.staffList(s));
+  sroute('POST', '/api/v1/ops/staff', ({ staff: s, body }) => con.addStaff(s, body));
+  sroute('POST', '/api/v1/ops/staff/:id', ({ staff: s, params, body }) => con.setStaff(s, params.id, body));
+  sroute('POST', '/api/v1/ops/staff/:id/reset-mfa', ({ staff: s, params }) => con.resetMfa(s, params.id));
+  sroute('GET', '/api/v1/ops/audit', ({ staff: s, url }) => con.auditLog(s, Object.fromEntries(url.searchParams)));
+  sroute('GET', '/api/v1/ops/jobs', ({ staff: s }) => con.failedJobs(s));
+  sroute('POST', '/api/v1/ops/jobs/:kind/:id/retry', ({ staff: s, params }) => con.retryJob(s, params.kind, params.id));
   sroute('GET', '/api/v1/ops/queue', ({ staff: s, url }) => ops.queue(s, Object.fromEntries(url.searchParams)));
   sroute('GET', '/api/v1/ops/scorecard', ({ staff: s }) => ops.scorecard(s));
-  sroute('GET', '/api/v1/cases/:id', ({ staff: s, params }) => ops.viewCase(s, params.id));
+  sroute('GET', '/api/v1/cases/:id', ({ staff: s, params }) => {
+    const c = ops.viewCase(s, params.id);
+    // Active holds and the related record sit above the evidence; nothing sensitive is copied into the case.
+    if (c.tenancyId) {
+      const t = repo.load(c.tenancyId);
+      c.related = t ? { kind: 'tenancy', id: t.id, title: t.address, detail: `ref ${t.ref || '—'} · ${t.status} · landlord ${t.orgName}` } : null;
+      c.holds = db.all('SELECT id, type, reason, opened_at FROM holds WHERE tenancy_id = ? AND cleared IS NULL', c.tenancyId).map(h => ({ id: h.id, type: h.type, reason: h.reason, openedAt: h.opened_at }));
+    } else c.holds = [];
+    return c;
+  });
   sroute('POST', '/api/v1/cases/:id/claim', ({ staff: s, params }) => ops.claim(s, params.id));
   sroute('POST', '/api/v1/cases/:id/review', ({ staff: s, params, body }) => ops.review(s, params.id, body.rev));
   sroute('POST', '/api/v1/cases/:id/handoff', ({ staff: s, params, body }) => ops.handoff(s, params.id, body.to, body.reason, body.rev));
