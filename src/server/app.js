@@ -490,8 +490,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }, { idempotent: true, async: true });
   route('POST', '/api/v1/tenancies/:id/payment-reports', ({ user, params, body }) => collections.reportPayment(user, params.id, body), { idempotent: true });
   // Stripe: separate endpoints and signing secrets for platform and connected-account events. Verified, stored, acknowledged.
-  route('POST', '/api/v1/webhooks/stripe/platform', ({ rawBody, req }) => collections.receive('platform', rawBody, req.headers['stripe-signature']), { auth: false });
-  route('POST', '/api/v1/webhooks/stripe/connect', ({ rawBody, req }) => collections.receive('connect', rawBody, req.headers['stripe-signature']), { auth: false });
+  // Stripe sends every event to one of two endpoints (platform account, connected accounts). The signature is checked
+  // with that endpoint's own secret; the event is stored for the collections worker and, when Stripe is configured,
+  // also given to the card/subscription/inventory handlers. Each acts only on payments it knows (and skips repeats).
+  async function stripeHook(scope, rawBody, sig) {
+    const r = collections.receive(scope, rawBody, sig);
+    if (stripe.enabled) await payments.stripeEvent(JSON.parse(rawBody)); // a failure answers 500 so Stripe retries
+    return r;
+  }
+  route('POST', '/api/v1/webhooks/stripe/platform', ({ rawBody, req }) => stripeHook('platform', rawBody, req.headers['stripe-signature']), { auth: false });
+  route('POST', '/api/v1/webhooks/stripe/connect', ({ rawBody, req }) => stripeHook('connect', rawBody, req.headers['stripe-signature']), { auth: false });
   // Staff console API. Staff sign in separately (rw_staff cookie) and must confirm MFA.
   const staff = req => ops.session(cookies(req).rw_staff);
   const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];

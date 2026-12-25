@@ -28,11 +28,14 @@ authorised person (manager or engineering). Investment features have their own s
 
 1. Set `STRIPE_SECRET_KEY` (a test key), `PAYMENT_ENV=test` and `PUBLIC_URL` on the host. Never commit them.
 2. In Stripe (test mode), add two webhook endpoints:
-   - `https://app.rentwatch.org.uk/api/v1/webhooks/stripe/platform` (platform events);
-   - `https://app.rentwatch.org.uk/api/v1/webhooks/stripe/connect` (connected-account events).
+   - `https://rentwatch.org.uk/api/v1/webhooks/stripe/platform` (events on your account);
+   - `https://rentwatch.org.uk/api/v1/webhooks/stripe/connect` (events on connected accounts).
 
-   Put each endpoint's signing secret on the host as `STRIPE_PLATFORM_WEBHOOK_SECRET` and
-   `STRIPE_CONNECT_WEBHOOK_SECRET`.
+   They point at the website project, which is public, because the app is behind Vercel's sign-in until launch; the
+   website stores them in the shared database. Put each endpoint's signing secret as `STRIPE_PLATFORM_WEBHOOK_SECRET`
+   and `STRIPE_CONNECT_WEBHOOK_SECRET`, with `STRIPE_SECRET_KEY`, on both the `rentwatch` and `rentwatch-app` projects.
+   Both endpoints feed the collections inbox and the card, subscription and inventory handlers; each acts only on
+   its own payments. `STRIPE_WEBHOOK_SECRET` (the older single endpoint) is no longer needed.
 3. Subscribe to these events:
    - `account.updated`, `payout.paid`, `payout.failed`;
    - `checkout.session.completed`, `checkout.session.expired`;

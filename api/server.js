@@ -11,7 +11,8 @@ import { createApp } from '../src/server/app.js';
 void pg;
 const env = process.env;
 let app, lastJobs = 0;
-const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\?|$))/;
+// Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
+const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\?|$)|v1\/webhooks\/stripe\/(platform|connect)(\?|$))/;
 
 // Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.
 const derived = name => (env.APP_SECRET ? `${env.APP_SECRET}:${name}` : null);
@@ -40,7 +41,7 @@ function jobs() {
   lastJobs = Date.now();
   waitUntil((async () => {
     try { await app.deps.outbox.process(); } catch (e) { console.error('outbox', e); }
-    if (env.RW_SURFACE === 'app') { try { await app.deps.collections.processInbox(); } catch (e) { console.error('stripe inbox', e); } }
+    if (env.RW_SURFACE !== 'admin') { try { await app.deps.collections.processInbox(); } catch (e) { console.error('stripe inbox', e); } }
   })());
 }
 

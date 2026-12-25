@@ -17,7 +17,8 @@ all three; the environment variable `RW_SURFACE` picks what each builds (`script
 | rentwatch-admin (staff platform) | admin | https://admin.rentwatch.org.uk | `prj_CXGsklhE5N2Q1yh4IWp1xqvxMMsj` |
 
 The website project answers only its public form API (`SITE_API` in `api/server.js`: home listings, enquiries and
-viewings, alerts, partner applications, investor updates, developer access requests) from the same database.
+viewings, alerts, partner applications, investor updates, developer access requests) and Stripe's two webhook
+endpoints (`/api/v1/webhooks/stripe/platform|connect`, since the app is behind Vercel's sign-in) from the same database.
 
 The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
 console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
@@ -30,7 +31,7 @@ Postgres, and `npm run test:pg` runs the suite on in-memory Postgres.
 **Secrets the Founder sets in Vercel (never in git or chat):** `DATABASE_URL` (Supabase connection string, session
 pooler), `APP_SECRET`, `CRON_SECRET`, and Stripe test keys (`STRIPE_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`,
 `STRIPE_CONNECT_WEBHOOK_SECRET`), and `BREVO_API_KEY` for email. `DATABASE_URL` and `APP_SECRET` are needed on all three
-projects (the same `APP_SECRET` everywhere); without them the app, admin and the website's forms answer 503.
+projects (the same `APP_SECRET` everywhere), and the Stripe keys on both `rentwatch` and `rentwatch-app`; without them the app, admin and the website's forms answer 503.
 
 **DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `www` and `staging` →
 `5b0d9ffa46a20552.vercel-dns-017.com` (`www` redirects to the root), `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
