@@ -9,7 +9,10 @@ export const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/ap
 const APP_IS_DEMO = APP === DEMO && /^https?:/.test(APP);
 // The self-contained website preview (the app buttons open the clickable demo): flows there are simulated.
 export const PREVIEW = APP_IS_DEMO;
-export const appLink = hash => (APP_IS_DEMO ? APP : APP + (hash ? '#' + hash : ''));
+// Sign-in always opens the real sign-in page, even in the preview: the app is open (D-0004) and the demo has no
+// sign-in screen to land on.
+const LIVE_APP = 'https://app.rentwatch.org.uk/app';
+export const appLink = hash => (APP_IS_DEMO ? (hash === 'signin' ? LIVE_APP + '#signin' : APP) : APP + (hash ? '#' + hash : ''));
 // Areas served by the website itself.
 export const DEVELOP = '/develop';
 export const INVEST = '/invest';
