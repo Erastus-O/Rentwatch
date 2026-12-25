@@ -19,7 +19,7 @@ const NAV = [
 const OPEN_TO_ALL = ['today', 'queue', 'approvals'];
 
 /* ---------- sign-in ---------- */
-function SignIn({ onDone, mfaOnly }) {
+function SignIn({ onDone, mfaOnly, notice, onForgot }) {
   const [step, setStep] = useState(mfaOnly ? 'mfa' : 'password');
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState('');
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [enrol, setEnrol] = useState(null);
@@ -49,7 +49,62 @@ function SignIn({ onDone, mfaOnly }) {
           <Input label="Six-digit code from your authenticator" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} required />
         </>)}
         {err && <p className="ad-err" role="alert">{err}</p>}
+        {notice && <p className="ad-ok" role="status">{notice}</p>}
         <Button type="submit" disabled={busy}>{step === 'password' ? 'Continue' : 'Verify'}</Button>
+        {step === 'password' && <Button type="button" variant="tertiary" size="sm" onClick={onForgot}>Forgotten password?</Button>}
+      </form>
+    </main>
+  );
+}
+
+// Forgotten password: ask for a link, then (from the emailed link, #reset=…) choose a new password with the
+// authenticator code. Links work once and expire after 30 minutes.
+function Forgot({ onBack }) {
+  const [email, setEmail] = useState(''), [err, setErr] = useState(''), [sent, setSent] = useState(false), [busy, setBusy] = useState(false);
+  const submit = async e => { e.preventDefault(); setErr(''); setBusy(true); try { await api('POST', '/api/v1/ops/reset/request', { email }); setSent(true); } catch (x) { setErr(x.message); } setBusy(false); };
+  return (
+    <main className="ad-auth">
+      <form className="ad-auth-card" onSubmit={submit} noValidate>
+        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <h2 className="ad-h">Reset your password</h2>
+        <p className="ad-muted">Enter your staff email. We'll send a link that works once and expires in 30 minutes. You'll also need your authenticator app.</p>
+        <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
+        {err && <p className="ad-err" role="alert">{err}</p>}
+        {sent && <p className="ad-ok" role="status">If that email belongs to a staff account, we've sent a reset link. Check your inbox.</p>}
+        <Button type="submit" disabled={busy || sent}>Send reset link</Button>
+        <Button type="button" variant="tertiary" size="sm" onClick={onBack}>Back to sign in</Button>
+      </form>
+    </main>
+  );
+}
+function Reset({ token, onDone }) {
+  const [info, setInfo] = useState(null), [v, setV] = useState({}), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { api('POST', '/api/v1/ops/reset/info', { token }).then(setInfo).catch(x => setErr(x.message)); }, [token]);
+  const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
+  const submit = async e => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      if (v.password !== v.confirm) throw new Error('The two passwords are different.');
+      await api('POST', '/api/v1/ops/reset', { token, ...v });
+      onDone('Password changed and every session signed out. Sign in with your new password.');
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <main className="ad-auth">
+      <form className="ad-auth-card" onSubmit={submit} noValidate>
+        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <h2 className="ad-h">Choose a new password</h2>
+        {!info && !err && <p className="ad-muted">Checking your link…</p>}
+        {info && <>
+          <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} required />
+          <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} required />
+          {info.needsCode && <Input label="Six-digit code from your authenticator" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} required />}
+          <Button type="submit" disabled={busy}>Change password</Button>
+        </>}
+        {err && <p className="ad-err" role="alert">{err}</p>}
+        {err && !info && <Button type="button" variant="tertiary" size="sm" onClick={() => onDone(null, true)}>Ask for a new link</Button>}
+        <p className="ad-muted">Changing your password signs you out everywhere and is recorded in the audit log.</p>
       </form>
     </main>
   );
@@ -102,13 +157,17 @@ function Account() {
 }
 
 export default function Admin() {
-  const [me, setMe] = useState(undefined), [mfa, setMfa] = useState(false);
+  const [me, setMe] = useState(undefined), [mfa, setMfa] = useState(false), [notice, setNotice] = useState(''), [forgot, setForgot] = useState(false);
   const pageOf = () => (location.hash.slice(1).split('?')[0] || 'today');
   const [page, setPage] = useState(pageOf), [, bump] = useState(0);
   const load = () => api('GET', '/api/v1/ops/me').then(m => { setMe(m); setMfa(false); }).catch(x => { setMe(null); setMfa(x.status === 403); });
   useEffect(() => { load(); const on = () => { setPage(pageOf()); bump(x => x + 1); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
   if (me === undefined) return <p className="ad-muted" style={{ padding: 24 }}>Loading…</p>;
-  if (!me) return <SignIn mfaOnly={mfa} onDone={load} />;
+  const resetToken = location.hash.startsWith('#reset=') ? location.hash.slice(7) : null;
+  const leave = (msg, again) => { history.replaceState(null, '', location.pathname); setNotice(msg || ''); setForgot(!!again); load(); };
+  if (resetToken) return <Reset token={resetToken} onDone={leave} />;
+  if (!me && forgot) return <Forgot onBack={() => setForgot(false)} />;
+  if (!me) return <SignIn mfaOnly={mfa} onDone={load} notice={notice} onForgot={() => { setNotice(''); setForgot(true); }} />;
   const signOut = async () => { await api('POST', '/api/v1/ops/signout').catch(() => {}); setMe(null); };
   const nav = NAV.filter(([k]) => OPEN_TO_ALL.includes(k) || (me.workspaces || []).includes(k));
   const allowed = page === 'account' || nav.some(([k]) => k === page);

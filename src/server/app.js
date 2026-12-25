@@ -91,7 +91,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const insurance = makeInsurance(db, repo, { outbox });
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
-  const ops = makeOps(db, { demo, sealer });
+  const ops = makeOps(db, { demo, sealer, outbox, adminUrl: adminHost ? `https://${adminHost}/` : `${publicUrl || ''}/admin` });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox });
@@ -596,6 +596,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const S = (fn, opts = {}) => [args => fn({ ...args, staff: staff(args.req) }), { auth: false, ...opts }];
   const sroute = (m, p, fn, opts) => route(m, p, ...S(fn, opts));
   sroute('POST', '/api/v1/ops/signin', async ({ body, res }) => { const r = await ops.signIn(body.email, body.password); res.setHeader('Set-Cookie', `rw_staff=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${8 * 3600}${secureCookies ? '; Secure' : ''}`); return { mfaRequired: true, method: r.method, enrol: r.enrol }; });
+  sroute('POST', '/api/v1/ops/reset/request', ({ body }) => { const r = ops.requestReset(body.email); sendNow(); return r; }, { bodyLimit: 2048 });
+  sroute('POST', '/api/v1/ops/reset/info', ({ body }) => ops.resetInfo(body.token), { bodyLimit: 2048 });
+  sroute('POST', '/api/v1/ops/reset', ({ body }) => ops.resetPassword(body.token, body), { bodyLimit: 4096 });
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));

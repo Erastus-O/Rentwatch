@@ -79,3 +79,4 @@ body { margin: 0; background: #f7f7f8; color: var(--nok-color-text-primary, #111
 .k-decision { border-left-color: #12b76a !important; }
 .k-reply { border-left-color: #2e90fa !important; }
 p.ad-why { max-width: none; margin: 0 0 10px; }
+.ad-h { font-size: 18px; margin: 0; }

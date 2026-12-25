@@ -31,6 +31,8 @@ authenticator app (forgotten password: a one-hour single-use emailed link plus t
 (no amount, reservation or payment) and see a sample portfolio. Every screen says "Illustration only. No investment is
 available." Real offers need an FCA-authorised partner and stay behind the switches in `src/server/investments.js`.
 
+Staff reset forgotten passwords from the admin sign-in (30-minute single-use emailed link plus authenticator code; `src/server/ops.js`). The admin project has no email key, so its emails are sent by the website or app (`leaveForSender` in `src/server/outbox.js`) unless `BREVO_API_KEY` is added to rentwatch-admin.
+
 The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
 console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
 

@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS staff (
   roles TEXT NOT NULL, mfa INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL,
   totp_secret TEXT, totp_pending TEXT, totp_step INTEGER
 );
+CREATE TABLE IF NOT EXISTS staff_resets (
+  token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS staff_sessions (
   token_hash TEXT PRIMARY KEY, staff_id TEXT NOT NULL REFERENCES staff(id), mfa_ok INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
@@ -99,7 +102,7 @@ export function dueFrom(start, priority) {
   return t;
 }
 
-export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x, open: x => x } } = {}) {
+export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x, open: x => x }, outbox = null, adminUrl = '' } = {}) {
   db.exec(SCHEMA);
   // Authenticator columns, for staff tables made before they existed (SQLite files, the first Supabase schema).
   for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) { try { db.exec(`ALTER TABLE staff ADD COLUMN ${c}`); } catch { /* already there */ } }
@@ -170,6 +173,49 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     const ended = Number(db.run('DELETE FROM staff_sessions WHERE staff_id = ? AND token_hash <> ?', s.id, sha(token)).changes);
     audit(s.id, 'staff.password_changed', s.id, ended ? `${ended} other session(s) signed out` : null);
     return { ok: true, signedOut: ended };
+  }
+  // Forgotten password. A single-use link, emailed to the staff address, that expires in 30 minutes (at most three an
+  // hour; the same answer for unknown or inactive addresses). Setting the new password also needs the current
+  // authenticator code, ends every session and every other link, is audited, and is confirmed by email.
+  const resetLink = token => `${adminUrl}#reset=${token}`;
+  function requestReset(email) {
+    const s = db.get('SELECT * FROM staff WHERE email = ? AND active = 1', String(email || '').trim());
+    if (!s) return { ok: true };
+    if (db.get('SELECT COUNT(*) AS n FROM staff_resets WHERE staff_id = ? AND created_at > ?', s.id, clock() - 3600e3).n >= 3) { audit(s.id, 'staff.reset_limited', s.id); return { ok: true }; }
+    const token = randomBytes(32).toString('base64url');
+    db.run('INSERT INTO staff_resets (token_hash, staff_id, expires_at, created_at) VALUES (?,?,?,?)', sha(token), s.id, clock() + 30 * 60e3, clock());
+    audit(s.id, 'staff.reset_requested', s.id);
+    outbox?.enqueue({ kind: 'staffReset', channel: 'email', recipient: s.email, subject: 'Reset your RentWatch Admin password',
+      body: `Someone asked to reset the password for your RentWatch Admin account.\n\nChoose a new password with this link:\n${resetLink(token)}\n\nIt works once and expires in 30 minutes.${s.totp_secret ? " You'll also need your authenticator app." : ''}\n\nIf this wasn't you, ignore this email and tell the Founder: your password stays the same.`,
+      dedupe: 'staff-reset:' + sha(token) });
+    return { ok: true, ...(demo ? { demoToken: token } : {}) };
+  }
+  function resetInfo(token) {
+    const r = db.get('SELECT * FROM staff_resets WHERE token_hash = ?', sha(token || ''));
+    const s = r && staffById(r.staff_id);
+    if (!r || !s || r.used_at || r.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
+    return { needsCode: demo || !!s.totp_secret };
+  }
+  async function resetPassword(token, { password, confirm, code }) {
+    const r = db.get('SELECT * FROM staff_resets WHERE token_hash = ?', sha(token || ''));
+    const s = r && staffById(r.staff_id);
+    if (!r || !s || r.used_at || r.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
+    const pw = String(password || '');
+    if (pw.length < 12 || pw !== confirm) throw bad('Use at least 12 characters and type the same password twice.');
+    if (demo) { if (!/^\d{6}$/.test(String(code || ''))) throw new HttpError(401, 'Enter the current code from your authenticator app.'); }
+    else if (s.totp_secret) {
+      const step = totp.check(sealer.open(s.totp_secret), code, { now: clock(), lastStep: s.totp_step ?? -1 });
+      if (step === null) { audit(s.id, 'staff.reset_code_failed', s.id); throw new HttpError(401, 'Enter the current code from your authenticator app.'); }
+      db.run('UPDATE staff SET totp_step = ? WHERE id = ?', step, s.id);
+    }
+    if (await verifyPassword(pw, s.pw_hash)) throw bad('Choose a password you have not used here.');
+    db.run('UPDATE staff SET pw_hash = ? WHERE id = ?', await hashPassword(pw), s.id);
+    db.run('UPDATE staff_resets SET used_at = ? WHERE staff_id = ? AND used_at IS NULL', clock(), s.id);
+    const ended = Number(db.run('DELETE FROM staff_sessions WHERE staff_id = ?', s.id).changes);
+    audit(s.id, 'staff.password_reset', s.id, ended ? `${ended} session(s) signed out` : null);
+    outbox?.enqueue({ kind: 'staffPasswordChanged', channel: 'email', recipient: s.email, subject: 'Your RentWatch Admin password was changed',
+      body: `The password for your RentWatch Admin account was just changed with a reset link, and every session was signed out.\n\nIf this wasn't you, tell the Founder straight away.`, dedupe: 'staff-pw-changed:' + sha(token) });
+    return { ok: true };
   }
   const signOut = token => { if (token) db.run('DELETE FROM staff_sessions WHERE token_hash = ?', sha(token)); };
   function session(token) {
@@ -366,6 +412,6 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     };
   }
 
-  return { demo, addStaff, signIn, confirmMfa, session, signOut, changePassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
+  return { demo, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
     setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }
