@@ -1,5 +1,5 @@
 {
-  "next": 5,
+  "next": 6,
   "items": [
     {
       "id": "D-0001",
@@ -75,6 +75,29 @@
       "title": "Open the app and link the website to it",
       "decision": "Supersedes D-0002. app.rentwatch.org.uk opens to the public (Vercel Authentication removed on production) and every landlord and tenant button on rentwatch.org.uk opens the real app screens. \"Try the live demo\" keeps opening the clickable demo.",
       "rationale": "Founder choice in chat, 2026-12-25 (\"Open app and link it\"). Open gaps known: no published terms or privacy notice, email in allow-list mode, no support inbox, no housing-solicitor check of the possession wording. Rent collection, recovery messages, refunds and all investment features stay off; payments in Stripe test mode.",
+      "level": "founder",
+      "by": "founder",
+      "status": "Approved",
+      "project": "Launch",
+      "supersedes": "",
+      "created": "2026-12-24",
+      "version": 1,
+      "updated": "2026-12-25",
+      "history": [
+        {
+          "version": 1,
+          "at": "2026-12-24T21:00:56.065Z",
+          "by": "founder",
+          "changes": {},
+          "note": "Recorded"
+        }
+      ]
+    },
+    {
+      "id": "D-0005",
+      "title": "Email goes live",
+      "decision": "EMAIL_MODE=live on rentwatch, rentwatch-app and rentwatch-admin, so every address receives RentWatch emails. The allow list no longer applies.",
+      "rationale": "Founder choice in chat, 2026-12-25 (\"Switch email to live\"), after opening the app (D-0004). The queue was empty when switched. Recovery messages stay off.",
       "level": "founder",
       "by": "founder",
       "status": "Approved",
