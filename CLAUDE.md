@@ -61,6 +61,14 @@ trial: up to 2 tenancies, no payment); Sign in opens `https://app.rentwatch.org.
 `#invite`; developer and investor buttons open `/develop` and `/invest`, and "Try the live demo" opens the clickable demo (`RW_APP_URL`,
 `RW_DEMO_URL` in `scripts/build-site-preview.mjs`; previews keep the demo for every app button).
 
+**Lettings (test mode only, 25 Dec 2026):** viewing to active tenancy for prospective tenants, built from the Founder's
+Lettings implementation pack. Plan, requirement mapping, gates and ADRs: `docs/lettings/PLAN.md`. Code: `src/shared/lettings.js`
+(rules), `src/server/lettings.js` (module, routes `/api/lettings/*` and staff `/api/v1/ops/lettings*`),
+`src/server/lettings-sandbox.js` (sandbox payments, checks, signatures, AI stub; no network), `web/lettings.jsx`,
+`web/admin/lettings.jsx`, tests `test/lettings-*.test.js`. It is built only in demo mode (`lettingsAllowed`): production
+registers no routes, writes no tables and shows nothing, whatever `RW_LETTINGS` says. Live flags in `LIVE` are frozen
+false; the advisory AI switch `lettings_ai_advice` defaults off. The browser demo passes `lettings: false`.
+
 ## AI executive team
 
 The company also runs an AI executive team (CEO, Executive Assistant, CPO, CTO, CFO, CMO, CHRO, CLO, Head of Customer Support)

@@ -17,6 +17,9 @@ export const PAGES = [
   ['settings', 'Settings', 'Settings'],
 ];
 export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
+// Shown only when the server has Lettings on (demo mode, test data).
+const LETTINGS_OWNER = ['lettings', 'Lettings', 'ClipboardList'];
+const LETTINGS_TENANT = ['applications', 'Applications', 'ClipboardList'];
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
 // A link-style menu item: a real <a href="#…"> for keyboards and screen readers, handled in the page.
@@ -38,18 +41,18 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
   const page = ['tenancy', 'setup'].includes(ui.view) ? null : ui.view;
   return (
     <Sidebar className="sidebar" collapsed={collapsed} onCollapsedChange={onCollapsedChange} showBorder={false} aria-label="Main">
-      <SidebarHeader logo="Home" title="RentWatch" subtext={owner ? org.name : 'Tenant account'} showChevron={false} trailing={trailing} />
+      <SidebarHeader logo="Home" title="RentWatch" subtext={owner ? org.name : S.tenancy ? 'Tenant account' : 'Renter account'} showChevron={false} trailing={trailing} />
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+            {(S.lettings ? [...PAGES.slice(0, 5), LETTINGS_OWNER, ...PAGES.slice(5)] : PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
               active={page === k || (k === 'portfolio' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
               badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null })} />)}
           </SidebarGroup>
         ) : (
-          <SidebarGroup label="Your tenancy" showLabel>
-            {TENANT_PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={k === 'homes' ? ui.view === 'homes' : ui.view !== 'homes'} onSelect={() => nav(k, { home: null })} />)}
+          <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
+            {(S.lettings ? (S.tenancy ? [...TENANT_PAGES, LETTINGS_TENANT] : [LETTINGS_TENANT]) : TENANT_PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={k === 'homes' ? ui.view === 'homes' : k === 'applications' ? ui.view === 'applications' || !S.tenancy : ui.view !== 'homes' && ui.view !== 'applications'} onSelect={() => nav(k, { home: null })} />)}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

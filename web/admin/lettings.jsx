@@ -1,0 +1,94 @@
+// Staff Lettings workspace (test mode only; docs/lettings/PLAN.md). Exceptions first: cases, statutory dates, checks to
+// review, challenges for an independent reviewer, holding deposit resolutions, deposit protection and move-in problems.
+// Statutory dates are shown as they are; waiting on a case never moves them. Nothing here decides for a landlord.
+import { useState } from 'react';
+import { Button } from '@nokgridcore/ui/button';
+import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList } from './shared.jsx';
+
+const Section = ({ title, intro, children, actions }) => (
+  <section className="ad-section">
+    <div className="ad-section-head"><div><h2>{title}</h2>{intro && <p className="ad-muted">{intro}</p>}</div>{actions}</div>
+    {children}
+  </section>
+);
+const Table = ({ cols, rows, empty = 'Nothing to show.' }) => (
+  <table className="ad-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
+    <tbody>{rows.length ? rows : <tr><td colSpan={cols.length} className="ad-muted">{empty}</td></tr>}</tbody></table>
+);
+const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span></div>)}</div>;
+const CAT = { identity: 'Identity', right_to_rent: 'Right to rent', income: 'Income', credit: 'Credit', rental_history: 'Rental history' };
+const days = d => (d ? Math.round((Date.parse(d) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5) : null);
+const Due = ({ d }) => { const n = days(d); return d ? <span className={n !== null && n <= 2 ? 'ad-late' : ''}>{date(d)}{n !== null ? ` (${n < 0 ? `${-n} days ago` : n === 0 ? 'today' : `in ${n} days`})` : ''}</span> : '—'; };
+
+export function Lettings({ me }) {
+  const { data: d, err, load } = useLoad('/api/v1/ops/lettings');
+  const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [k, setK] = useState(0);
+  const done = async (fn, text) => { setE2(''); setMsg(''); try { await fn(); setForm(null); setMsg(text); load(); setK(x => x + 1); } catch (x) { setE2(x.message); } };
+  return (<>
+    <p className="ad-test" role="note"><b>Test mode.</b> {(d?.testMode || 'Fictional data only.').replace(/^Test mode: /, '')} Statutory dates are calendar dates in London time; staff targets and waiting never move them.</p>
+    <Err>{err || e2}</Err><Ok>{msg}</Ok>
+    {d && <>
+      <Tiles items={[
+        [d.cases.length, 'Open Lettings cases', d.cases.some(c => c.priority === 'P0')],
+        [d.checks.length, 'Checks to review'],
+        [d.challenges.length, 'Challenges open', d.challenges.length > 0],
+        [d.resolutions.length, 'Holding deposits to resolve', d.resolutions.some(r => days(r.due) <= 2)],
+        [d.payments.unknown + d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds, 'Payment exceptions', d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds > 0],
+        [d.journalBalanced.total === 0 ? 'Balanced' : 'Check', 'Lettings journal', d.journalBalanced.total !== 0],
+      ]} />
+      <Section title="Lettings cases" intro="Claim a case before working it. Deadlines shown on the related record are statutory and are never paused."
+        actions={<Button size="sm" variant="secondary" onClick={() => done(() => api('POST', '/api/v1/ops/lettings/sweep'), 'Deadlines checked and provider events reconciled.')}>Check deadlines now</Button>}>
+        <CaseList key={k} me={me} filters={{ team: 'lettings' }} empty="No open Lettings cases." />
+      </Section>
+      <Section title="Holding deposits: statutory dates" intro="Agreement deadline: 15th day from receipt unless both sides agreed another date in writing.">
+        <Table cols={['Amount', 'Received', 'Agreement deadline', 'Reservation', 'Application']} empty="No holding deposits held."
+          rows={d.deadlines.map(r => <tr key={r.id}><td>{gbp(r.amountPence)}</td><td>{date(r.receivedDate)}</td><td><Due d={r.deadline} /></td><td>{r.status.replace('_', ' ')}</td><td>{r.applicationStatus?.replace('_', ' ')}</td></tr>)} />
+      </Section>
+      <Section title="Holding deposit resolutions" intro="Refund is the default. Keeping a deposit needs a lawful ground, written reasons, and a second authorised person (Approvals) before the refund date.">
+        <Table cols={['Type', 'Amount', 'Trigger', 'Refund due', 'State', '']} empty="Nothing to resolve."
+          rows={d.resolutions.map(r => <tr key={r.id}><td>{r.type}{r.retention && <div className="ad-muted">Retention asked: {r.retention.ground.replace(/_/g, ' ')}. “{r.retention.reasons}”</div>}</td><td>{gbp(r.amountPence)}</td><td>{r.trigger.replace(/_/g, ' ')} · {date(r.triggerDate)}</td><td><Due d={r.due} /></td><td>{r.status}</td>
+            <td className="ad-row-actions">
+              {['due', 'failed'].includes(r.status) && <Button size="sm" onClick={() => done(() => api('POST', `/api/v1/ops/lettings/resolutions/${r.id}/refund`), 'Refund started (sandbox). It shows as returned only when confirmed.')}>Refund</Button>}
+              {r.status === 'proposed' && (form === 'ret' + r.id
+                ? <ReasonForm label="Legal review note (ground, evidence, written reasons checked)" submitLabel="Ask a second person to approve" onCancel={() => setForm(null)} onSubmit={v => done(() => api('POST', `/api/v1/ops/lettings/resolutions/${r.id}/retention-approval`, { reason: v.reason }), 'Approval requested. A different authorised person approves it under Approvals.')} />
+                : <><Button size="sm" variant="secondary" onClick={() => setForm('ret' + r.id)}>Review retention</Button><Button size="sm" variant="tertiary" onClick={() => done(() => api('POST', `/api/v1/ops/lettings/resolutions/${r.id}/retention-refuse`), 'Retention refused: refund stands.')}>Refuse: refund</Button></>)}
+            </td></tr>)} />
+      </Section>
+      <Section title="Checks to review" intro="Record a result only from permitted evidence. Unavailable is never adverse. Income: verified gross amounts in pence with a dedupe group, so the same salary is counted once.">
+        <Table cols={['Check', 'Who', 'Status', 'Waiting', '']} empty="No checks waiting."
+          rows={d.checks.map(c => <tr key={c.id}><td>{CAT[c.category] || c.category}</td><td>{c.role.replace('_', ' ')}</td><td><Tag tone={c.status === 'disputed' ? 'warning' : 'info'}>{c.status.replace('_', ' ')}</Tag></td><td>{Math.round(c.age / 36e5)} h</td>
+            <td>{form === 'chk' + c.id
+              ? <ReasonForm label="Evidence reviewed and reason" submitLabel="Record result" onCancel={() => setForm(null)}
+                fields={[{ name: 'status', label: 'Result', value: 'verified', options: [['verified', 'Verified'], ['action_required', 'Action needed from the applicant'], ['unavailable', 'Unavailable (not adverse)'], ['not_applicable', 'Not applicable']] },
+                  ...(c.category === 'income' ? [{ name: 'amount', label: 'Verified gross annual income (£)', type: 'number' }, { name: 'group', label: 'Dedupe group (e.g. salary)' }] : []),
+                  ...(c.category === 'credit' ? [{ name: 'finding', label: 'Finding', value: 'none', options: [['none', 'No material findings'], ['material', 'A verified, material finding']] }] : [])]}
+                onSubmit={v => done(() => api('POST', `/api/v1/ops/lettings/checks/${c.id}/review`, { status: v.status || 'verified', reason: v.reason, finding: v.finding, facts: c.category === 'income' && v.amount ? [{ amount: Math.round(Number(v.amount) * 100), period: 'annual', dedupeGroup: v.group || 'salary' }] : undefined }), 'Result recorded; the report was rebuilt.')} />
+              : <Button size="sm" variant="secondary" onClick={() => setForm('chk' + c.id)}>Review</Button>}</td></tr>)} />
+      </Section>
+      <Section title="Challenges" intro="Independent review: you can't decide a challenge on an application whose checks you reviewed. Upheld sends it back to the landlord on a fresh report.">
+        <Table cols={['Opened', 'What the applicant says', '']} empty="No challenges open."
+          rows={d.challenges.map(c => <tr key={c.id}><td>{when(c.createdAt)}</td><td>{c.text}</td>
+            <td>{form === 'chl' + c.id
+              ? <ReasonForm label="Outcome explained for the applicant" submitLabel="Record outcome" onCancel={() => setForm(null)} fields={[{ name: 'outcome', label: 'Outcome', value: 'upheld', options: [['upheld', 'Upheld: landlord reviews again'], ['not_upheld', 'Not upheld']] }]}
+                onSubmit={v => done(() => api('POST', `/api/v1/ops/lettings/challenges/${c.id}/review`, { outcome: v.outcome || 'upheld', note: v.reason }), 'Challenge outcome recorded.')} />
+              : <Button size="sm" variant="secondary" onClick={() => setForm('chl' + c.id)}>Review</Button>}</td></tr>)} />
+      </Section>
+      <Section title="Deposit protection" intro="Due 30 days from receipt (shown conservatively as receipt + 29 days). The task stays open until scheme proof and prescribed information are recorded.">
+        <Table cols={['Amount', 'Received', 'Due', 'Status']} empty="Nothing outstanding."
+          rows={d.protection.map(p => <tr key={p.tenancyId}><td>{gbp(p.amountPence)}</td><td>{date(p.receiptDate)}</td><td><Due d={p.due} /></td><td>{p.status.replace('_', ' ')}</td></tr>)} />
+      </Section>
+      <Section title="Move-in and handover" intro="Legal start and key handover are separate. A problem is an urgent case for a person; nothing locks anyone out.">
+        <Table cols={['Legal start', 'Appointment', 'Status', 'Problems']} empty="No move-ins in progress."
+          rows={d.moveIns.map(m => <tr key={m.tenancyId}><td>{date(m.legalStart)}</td><td>{m.scheduledAt ? m.scheduledAt.replace('T', ' ') : '—'}</td><td>{m.status.replace('_', ' ')}</td><td>{m.problems ? <span className="ad-late">{m.problems}</span> : 0}</td></tr>)} />
+      </Section>
+      <Section title="Payments (sandbox) and advisory AI">
+        <Tiles items={[[d.payments.unknown, 'Outcome unknown'], [d.payments.quarantined, 'Quarantined events', d.payments.quarantined > 0], [d.payments.isolated, 'Late money kept apart', d.payments.isolated > 0], [d.payments.failedRefunds, 'Failed refunds', d.payments.failedRefunds > 0],
+          [d.ai.switchOn ? 'On (stub)' : 'Off', 'Advisory AI'], [d.ai.invalid, 'Advice hidden (failed checks)']]} />
+        <p className="ad-muted">Prompt {d.ai.promptVersion}, model {d.ai.modelVersion}. Switch it under Controls (two people to switch on). Advice never decides and is hidden if it fails validation.</p>
+      </Section>
+      <Section title="Funnel (aggregate, groups under 10 suppressed)">
+        <Table cols={['Stage', 'Count']} rows={Object.entries(d.funnel).map(([k2, v]) => <tr key={k2}><td>{k2.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td>{v}</td></tr>)} />
+      </Section>
+    </>}
+  </>);
+}

@@ -158,11 +158,12 @@ test('activation runs the existing setup once: one first charge, the initial ren
   const t = env.app.deps.repo.load(tid);
   assert.equal(t.status, 'active');
   assert.equal(t.entries.filter(e => e.type === 'charge').length, 1);
-  assert.equal(t.entries.filter(e => e.type === 'receipt').length, 1); assert.equal(t.entries.find(e => e.type === 'receipt').p, 120000);
+  assert.equal(t.entries.filter(e => e.type === 'receipt').length, 1); assert.equal(t.entries.find(e => e.type === 'receipt').p, -120000, 'receipts are negative in the rent ledger');
+  assert.equal(t.entries.reduce((n, e) => n + e.p, 0), 0, 'nothing outstanding after the first month was paid');
   assert.equal(t.deposit, 138461); assert.equal(t.evidence.terms.ref, 'TERMS-FICTIONAL-1');
   const s = (await a.get('/api/state')).data;
   assert.equal(s.tenancy.id, tid, 'the applicant signs in to their rent account with the same login');
-  assert.equal(s.tenancy.entries.reduce((n, e) => n + (e.type === 'charge' ? e.p : e.type === 'receipt' ? -e.p : 0), 0), 0, 'first month paid');
+  assert.equal(s.tenancy.entries.reduce((n, e) => n + e.p, 0), 0, 'first month paid');
 });
 
 test('the tenant keeps their documents and rent records if the landlord’s subscription lapses (AT25)', async () => {

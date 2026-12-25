@@ -613,3 +613,8 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .overlay-layer { position: relative; z-index: 1000; }
 .auth-cta { display: flex; justify-content: center; width: 100%; box-sizing: border-box; background: var(--nok-color-action-primary-default, #d6247a); color: #fff; border-radius: var(--nok-spacing-radius-md, 10px); padding: 12px 16px; font-weight: 600; text-decoration: none; margin: 0 0 var(--nok-space-4); }
 .auth-cta:hover { filter: brightness(.95); }
+/* Lettings (test mode only) */
+.lt-section { padding: var(--nok-space-2) 0; }
+.lt-choices { display: flex; flex-wrap: wrap; gap: var(--nok-space-2) var(--nok-space-5); margin: var(--nok-space-2) 0 var(--nok-space-3); }
+.lt-choice { display: inline-flex; align-items: center; gap: var(--nok-space-2); font-size: 14px; min-height: 32px; }
+.lt-advice { margin-top: var(--nok-space-4); }

@@ -17,11 +17,13 @@ import { Inventories } from './inventory.jsx';
 import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
 import { Tenants } from './tenants.jsx';
+import { TenantLettings, LandlordLettings } from './lettings.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
-const NAV = [...PAGES, ...TENANT_PAGES];
+// Lettings pages exist only when the server has Lettings on (demo mode); otherwise their hashes fall back.
+const NAV = [...PAGES, ...TENANT_PAGES, ['lettings'], ['applications']];
 const ACCESS = ['signin', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
@@ -31,6 +33,7 @@ export function App() {
   const [dialog, setDialog] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [demo, setDemo] = useState(false);
+  const [lettingsOn, setLettingsOn] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const toastTimer = useRef(null);
@@ -82,9 +85,12 @@ export function App() {
   useEffect(() => {
     setUnauthorisedHandler(() => setS(null));
     (async () => {
-      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); } catch { /* offline */ }
+      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      // A Lettings invitation (#lettings-invite=…) waits through sign-in and is claimed on the Applications page.
+      const inv = (v.match(/^lettings-invite=([\w-]{16,})$/) || [])[1];
+      if (inv) { try { sessionStorage.setItem('rw_lettings_invite', inv); } catch { /* private mode */ } setUI({ view: 'applications' }); history.replaceState(null, '', location.pathname); }
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
       // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
@@ -121,15 +127,15 @@ export function App() {
     let p = null; try { p = sessionStorage.getItem('rw_plan'); } catch { /* private mode */ }
     if (p) setUI({ view: 'settings', stab: 'subscription' });
   }, [S?.user?.id]);
-  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
+  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
 
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S) body = <Access />;
-  else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
+  else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.lettings && (ui.view === 'applications' || !S.tenancy) ? <TenantLettings /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
+    const View = { portfolio: Portfolio, ...(S.lettings ? { lettings: LandlordLettings } : {}), tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;

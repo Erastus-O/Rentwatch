@@ -12,6 +12,7 @@ export async function startDemoServer() {
   const app = createApp({
     dbFile: ':memory:', demo: true, webhookSecret: 'browser-demo-secret', secureCookies: false,
     dispatchDelayMs: 8000, log: (level, e) => console.error(level, e),
+    lettings: false, // Lettings (test mode) stays out of the public clickable demo until the Founder decides to show it
   });
   handler = lastHandler;
   await app.seed();

@@ -1418,7 +1418,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     const t = repo.load(tid);
     if (t?.status !== 'active') return null;
     return repo.mutate(tid, tt => {
-      const e = repo.addEntry(tt, { type: 'receipt', p: obl.amount_pence, d: tt.start, ref: 'Initial rent (Lettings, sandbox)', src: 'Paid before the start through RentWatch Lettings (test mode)', sourceEvent: 'lettings-initial:' + obl.id }, 'RentWatch');
+      const e = repo.addEntry(tt, { type: 'receipt', p: -obl.amount_pence, d: tt.start, ref: 'Initial rent (Lettings, sandbox)', src: 'Paid before the start through RentWatch Lettings (test mode)', sourceEvent: 'lettings-initial:' + obl.id }, 'RentWatch');
       if (e) { tt.rev++; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: 'RentWatch', vis: 'shared', text: `Initial rent of ${gbp(obl.amount_pence)} paid before the start recorded once (test mode).` }); }
       return e?.id || null;
     });

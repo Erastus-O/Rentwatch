@@ -223,7 +223,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       listings: market.forOwner(user),
     };
   });
-  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo }), { auth: false });
+  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, ...(lettings ? { lettings: true } : {}) }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
   // Viewings: free slots for a live advert, and booking one (from the website, or the tenant app when signed in).

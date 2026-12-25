@@ -8,13 +8,14 @@ import { Icon } from '@nokgridcore/ui/icon';
 
 import { api, when } from './shared.jsx';
 import { Today, Queues, People, Rent, Developments, Investors, Finance, Support, Controls } from './workspaces.jsx';
+import { Lettings } from './lettings.jsx';
 
 // Navigation follows the operations document's workspaces. Each person sees only those their roles allow; Queues and
 // Approvals are for everyone.
 const NAV = [
   ['today', 'Today', 'LayoutDashboard'], ['queue', 'Queues', 'Inbox'], ['approvals', 'Approvals', 'UserCheck'],
   ['people', 'People and organisations', 'Users'], ['rent', 'Properties and rent', 'Home'], ['developments', 'Developments', 'Building2'],
-  ['investors', 'Investors', 'TrendingUp'], ['finance', 'Finance', 'Wallet'], ['support', 'Support', 'MessageSquare'], ['controls', 'Controls', 'SlidersHorizontal'],
+  ['investors', 'Investors', 'TrendingUp'], ['lettings', 'Lettings (test mode)', 'ClipboardList'], ['finance', 'Finance', 'Wallet'], ['support', 'Support', 'MessageSquare'], ['controls', 'Controls', 'SlidersHorizontal'],
 ];
 const OPEN_TO_ALL = ['today', 'queue', 'approvals'];
 
@@ -172,7 +173,7 @@ export default function Admin() {
   const nav = NAV.filter(([k]) => OPEN_TO_ALL.includes(k) || (me.workspaces || []).includes(k));
   const allowed = page === 'account' || nav.some(([k]) => k === page);
   const title = page === 'account' ? 'Change password' : (NAV.find(p => p[0] === page) || NAV[0])[1];
-  const views = { today: Today, queue: Queues, approvals: Approvals, people: People, rent: Rent, developments: Developments, investors: Investors, finance: Finance, support: Support, controls: Controls };
+  const views = { today: Today, queue: Queues, approvals: Approvals, people: People, rent: Rent, developments: Developments, investors: Investors, lettings: Lettings, finance: Finance, support: Support, controls: Controls };
   const View = page === 'account' ? Account : allowed ? views[page] || Today : null;
   return (
     <div className="ad-shell">
