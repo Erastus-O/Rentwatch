@@ -95,7 +95,8 @@ export function makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl = '', 
   db.exec(SCHEMA);
   const audit = (orgId, actor, role, action, entity, detail) => db.run('INSERT INTO dev_audit (id, at, org_id, actor, role, action, entity, detail) VALUES (?,?,?,?,?,?,?,?)', uid(), clock(), orgId || null, actor, role || null, action, entity || null, detail ? String(detail).slice(0, 500) : null);
   const need = key => { if (!ops.isOn(key)) throw new HttpError(503, 'Developer workspace changes are paused. Your work is safe; try again later.'); };
-  const link = hash => `${publicUrl}/develop#${hash}`;
+  // The workspace is public on the website (rentwatch.org.uk/develop) while the landlord app is closed.
+  const link = hash => `${process.env.DEVELOP_URL || publicUrl + '/develop'}#${hash}`;
 
   /* ---------- organisations, invitations (F02, F03) ---------- */
   // Called by operations when a request is approved: creates the organisation and one bound invitation.

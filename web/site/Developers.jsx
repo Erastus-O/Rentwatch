@@ -75,8 +75,8 @@ function Request() {
   );
 }
 
-// The private workspace lives in the RentWatch app. Members are invited; there is no self sign-up.
-const DEV_URL = 'https://app.rentwatch.org.uk/develop';
+// The private workspace is at rentwatch.org.uk/develop. Members are invited; there is no self sign-up.
+const DEV_URL = '/develop';
 
 // A correction request emailed to the applicant lands here (#for-developers?correct=…). Only that link can answer it.
 function Correction({ token }) {

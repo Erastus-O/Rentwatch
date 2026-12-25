@@ -50,7 +50,7 @@ function Access({ onDone }) {
           <Input label="Password" type="password" autoComplete="current-password" value={v.password || ''} onChange={set('password')} />
           <Err>{err}</Err><Button type="submit" disabled={busy}>Continue</Button>
           <Button type="button" variant="tertiary" size="sm" onClick={() => { setMode('forgot'); setErr(''); }}>Forgotten password?</Button>
-          <p className="ad-muted">New here? <a href="https://rentwatch.org.uk/#for-developers">Request access</a>. Only approved organisations are invited.</p>
+          <p className="ad-muted">New here? <a href="/#for-developers">Request access</a>. Only approved organisations are invited.</p>
         </form>}
         {mode === 'invite' && <form onSubmit={run(async () => afterPassword(await api('POST', '/api/v1/dev/invites/accept', { token: invite, ...v })))} className="dv-form">
           {info ? <p>You've been invited to <b>{info.org}</b> as <b>{info.role.toLowerCase()}</b>.</p> : !err && <p className="ad-muted">Checking your invitation…</p>}

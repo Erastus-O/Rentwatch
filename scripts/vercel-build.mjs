@@ -14,6 +14,7 @@ if (surface === 'site') {
   const live = process.env.VERCEL_ENV === 'production';
   execSync('npm run build:site-preview', { stdio: 'inherit', env: { ...process.env, ...(live ? { RW_SITE_LIVE: '1' } : {}) } });
   cpSync('dist/site', 'dist/vercel', { recursive: true });
+  run('npm run build'); // client bundles in public/build, for the developer workspace the website also serves
 } else if (surface === 'app' || surface === 'admin') {
   run('npm run build');
   writeFileSync('dist/vercel/.keep', '');

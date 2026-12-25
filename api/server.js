@@ -12,6 +12,9 @@ void pg;
 const env = process.env;
 let app, lastJobs = 0;
 // Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
+// The developer workspace is served here too (its page, bundle and /api/v1/dev/*), so pilot developers can use it
+// while the landlord app stays closed. Nothing else of the app.
+const SITE_DEV = /^\/(develop(\?|$)|build\/develop\.(js|css)(\?|$)|api\/v1\/dev\/)/;
 const SITE_API = /^\/api\/(public\/(homes|alerts|partners|investors)(\/|\?|$)|v1\/access-requests(\/correction(\/info)?)?(\?|$)|v1\/webhooks\/stripe\/(platform|connect)(\?|$))/;
 
 // Internal webhook secrets default to values derived from one APP_SECRET, so a deploy needs only that one.
@@ -58,7 +61,7 @@ export default function handler(req, res) {
   if (env.RW_SURFACE === 'app' && (req.url === '/' || req.url.startsWith('/?'))) req.url = '/app' + req.url.slice(1); // the app's home is the app, not the website
   // The website serves static pages; this function answers only its public forms (home listings, enquiries and
   // viewings, alerts, partner applications, investor updates, developer access requests). Nothing else of the app.
-  if (env.RW_SURFACE === 'site' && !SITE_API.test(req.url)) { res.statusCode = 404; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('Not found'); }
+  if (env.RW_SURFACE === 'site' && !SITE_API.test(req.url) && !SITE_DEV.test(req.url)) { res.statusCode = 404; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('Not found'); }
   if (!app) {
     try { app = make(); } catch (e) {
       // Don't keep a broken app: the next request tries again (after the setting is fixed and redeployed).
