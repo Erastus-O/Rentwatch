@@ -50,7 +50,17 @@ export default function handler(req, res) {
   const p = u.searchParams.get('__p');
   if (p !== null) { u.searchParams.delete('__p'); req.url = (p.startsWith('/') ? p : '/' + p) + (u.search || ''); }
   if (env.RW_SURFACE === 'app' && (req.url === '/' || req.url.startsWith('/?'))) req.url = '/app' + req.url.slice(1); // the app's home is the app, not the website
-  app ||= make();
+  if (!app) {
+    try { app = make(); } catch (e) {
+      // Don't keep a broken app: the next request tries again (after the setting is fixed and redeployed).
+      console.error('RentWatch could not start:', e.code || '', e.message);
+      res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.setHeader('Retry-After', '60');
+      const why = e.code === '28P01' ? 'The database refused the password in DATABASE_URL.'
+        : /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT/.test(e.code || e.message) ? 'The database address in DATABASE_URL could not be reached.'
+        : 'The database connection failed.';
+      return res.end(`RentWatch is being set up. ${why}`);
+    }
+  }
   res.on('finish', jobs);
   app.server.emit('request', req, res);
 }
