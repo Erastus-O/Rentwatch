@@ -64,3 +64,11 @@ test('admin platform separation: with ADMIN_HOST set, only the admin host serves
     assert.match(root.headers.get('x-robots-tag') || '', /noindex/);
   } finally { env2.close(); }
 });
+
+test('demo data is never loaded into a real Postgres database', async () => {
+  const { createApp } = await import('../src/server/app.js');
+  // A Postgres URL that is never reached: the refusal comes before any query.
+  let app;
+  try { app = createApp({ database: { driver: 'pg', url: 'postgresql://nobody@127.0.0.1:1/none' } }); } catch { return; /* could not even connect: nothing seeded */ }
+  await assert.rejects(app.seed(), /Refusing to load the fictional demo data/);
+});

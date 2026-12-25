@@ -6,7 +6,8 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createApp } from '../src/server/app.js';
 
 // The preview has no server, so it carries a snapshot of the demo's live adverts for its Homes to rent section.
-const demoApp = createApp({ dispatchDelayMs: 60e3 });
+// Always a throwaway in-memory database, whatever DATABASE_URL the build environment has.
+const demoApp = createApp({ dispatchDelayMs: 60e3, database: {}, dbFile: ':memory:' });
 await demoApp.seed();
 const homes = demoApp.deps.market.publicHomes();
 const slots = Object.fromEntries(homes.filter(h => h.openViewings).map(h => [h.id, demoApp.deps.market.freeSlots(h.id)]));

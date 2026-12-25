@@ -740,7 +740,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }
 
   const server = createServer((req, res) => { handle(req, res).catch(e => { log('error', e); if (!res.headersSent) send(res, 500, { error: 'Server error.' }); }); });
-  return { server, deps, seed: async () => { await seed(deps); properties.migrate(); if (demo) await seedStaff(ops); }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
+  // Demo data never goes into a real Postgres database (Supabase): only SQLite or the in-memory test database.
+  const seedAllowed = database?.driver !== 'pg';
+  return { server, deps, seed: async () => {
+    if (!seedAllowed) throw new Error('Refusing to load the fictional demo data into a Postgres database (DATABASE_URL). Use SQLite or RW_DB=pglite.');
+    await seed(deps); properties.migrate(); if (demo) await seedStaff(ops);
+  }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
 }
 
 // Demo staff for the admin console (demo mode only). Two people, so the two-person rule can be tried.
