@@ -584,7 +584,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('GET', '/api/v1/ops/colleagues', ({ staff: s }) => con.colleagues(s));
   sroute('POST', '/api/v1/ops/claim-next', ({ staff: s }) => con.claimNext(s));
   sroute('GET', '/api/v1/ops/search', ({ staff: s, url }) => con.search(s, url.searchParams.get('q')));
-  const devStaff = s => { ops.requireStaff(s); if (!ops.has(s, 'verification', 'reviewer', 'manager')) throw new HttpError(403, 'Developer organisations are for verification, reviewers and managers.'); return s; };
+  const devStaff = s => { ops.requireStaff(s); if (!ops.has(s, 'verification', 'reviewer')) throw new HttpError(403, 'Developer organisations are for verification staff and reviewers.'); return s; };
   sroute('GET', '/api/v1/ops/dev-orgs', ({ staff: s }) => { devStaff(s); return dev.staffOrgs(); });
   sroute('GET', '/api/v1/ops/dev-orgs/:id', ({ staff: s, params }) => { devStaff(s); return { projects: dev.projectsOf(params.id), audit: dev.orgAudit(params.id).slice(0, 50) }; });
   sroute('POST', '/api/v1/ops/dev-orgs/:id/status', ({ staff: s, params, body }) => { devStaff(s); return dev.setOrgStatus(s.id, params.id, body.status, body.reason); });

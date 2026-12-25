@@ -473,7 +473,9 @@ export function makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl = '', 
       const cp = b.contingencyPhasing || [], cpTotal = cp.reduce((a, x) => a + x, 0), cpScale = cpTotal ? f.contingency / cpTotal : 0;
       const costRow = Array.from({ length: months }, (_, i) => Math.round(b.costs.reduce((a, c) => a + (c.phasing[i] || 0) * scale(c), 0) + (cp[i] || 0) * cpScale));
       const inRow = Array.from({ length: months }, (_, i) => committed.reduce((a, s) => a + ((s.draws || [])[i] || 0), 0));
-      const cash = months ? cashTiming({ costs: costRow, inflows: inRow, facilityLimit: committed.find(s => s.facilityLimit)?.facilityLimit ?? null }) : { periods: [], peakNeed: 0, peakPeriod: null };
+      const cash = months ? cashTiming({ costs: costRow, inflows: inRow }) : { periods: [], peakNeed: 0, peakPeriod: null };
+      // A draw above a facility's own limit is flagged in the month it happens (each facility checked on its own).
+      for (const s of committed.filter(x => x.facilityLimit)) { let drawn = 0; cash.periods.forEach((per, i) => { drawn += (s.draws || [])[i] || 0; if (drawn > s.facilityLimit) per.overFacility = true; }); }
       const ops = sc.homes && sc.monthlyRent ? stabilised({ homes: sc.homes, monthlyRent: sc.monthlyRent, occupancyBp: sc.occupancyBp, operatingCosts: sc.operatingCosts }) : null;
       const money = p => '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
       out[key] = {

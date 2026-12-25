@@ -20,6 +20,11 @@ The website project answers only its public form API (`SITE_API` in `api/server.
 viewings, alerts, partner applications, investor updates, developer access requests) and Stripe's two webhook
 endpoints (`/api/v1/webhooks/stripe/platform|connect`, since the app is behind Vercel's sign-in) from the same database.
 
+The developer workspace (For Developers, FRD F01–F19) is served by the app at `/develop` (`web/develop`,
+`src/server/devspace.js`, API `/api/v1/dev/*`). Developer members have their own identity, authenticator app and
+memberships; operations approve access requests in the admin platform (Developments), which creates the organisation
+and emails a single-use 48-hour invitation. Partner, investment and handover capabilities (F20–F32) stay off.
+
 The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
 console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
 

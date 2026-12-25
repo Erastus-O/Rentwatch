@@ -1,13 +1,13 @@
 // For Developers: the private workspace for residential Build-to-Rent developers in England (private pilot).
 // Access is by request and verification only: no instant workspace (F01–F03).
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { Cta, Pill, SectionHead, appLink } from './bits.jsx';
+import { Cta, Pill, SectionHead } from './bits.jsx';
 
 const PRIVACY_VERSION = 'developer-access-2026-12';
 const WHAT = [
@@ -63,7 +63,7 @@ function Request() {
             <Input label="Company" autoComplete="organization" value={v.company} onChange={set('company')} required />
             <Input label="Company number (optional)" value={v.companyNumber} onChange={set('companyNumber')} />
             <Select label="Project stage" value={v.stage} onValueChange={set('stage')} placeholder="Choose a stage">
-              {STAGES.map(s => <Option key={s} value={s}>{s}</Option>)}
+              {STAGES.map(s => <Option key={s} value={s} label={s}>{s}</Option>)}
             </Select>
             <Checkbox label="I've read how RentWatch uses these details to review my request." checked={v.privacy} onChange={set('privacy')} />
             {err && <p className="rs-err" role="alert">{err}</p>}
@@ -75,7 +75,52 @@ function Request() {
   );
 }
 
+// The private workspace lives in the RentWatch app. Members are invited; there is no self sign-up.
+const DEV_URL = 'https://app.rentwatch.org.uk/develop';
+
+// A correction request emailed to the applicant lands here (#for-developers?correct=…). Only that link can answer it.
+function Correction({ token }) {
+  const [info, setInfo] = useState(null), [v, setV] = useState({}), [err, setErr] = useState(''), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
+  const preview = typeof window !== 'undefined' && window.__RW_HOMES__;
+  useEffect(() => {
+    if (preview) return setErr('This is a preview of the website, so nothing is stored here.');
+    fetch('/api/v1/access-requests/correction/info', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ token }) })
+      .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'This link is not valid.'); setInfo(d); setV({ role: d.role, companyNumber: d.companyNumber, company: d.company }); })
+      .catch(e => setErr(e.message));
+  }, [token]);
+  const send = async e => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      const r = await fetch('/api/v1/access-requests/correction', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: JSON.stringify({ token, ...v }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Something went wrong. Try again.');
+      setDone(true);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  return (
+    <section className="wrap section rs-landing" aria-live="polite">
+      <div className="rs-card">
+        {done ? <><h1>Thank you</h1><p className="rs-muted">We've received your correction and will continue reviewing your request. We'll reply by email.</p></>
+          : !info ? <><h1>{err ? "That link didn't work" : 'One moment…'}</h1>{err && <p className="rs-muted">{err} If you still need to correct your request, reply to our email.</p>}</>
+          : <form className="pt-form" onSubmit={send} noValidate>
+            <h1>Correct your request</h1>
+            {info.asked && <p><b>What we asked:</b> {info.asked}</p>}
+            <Input label="Company name" value={v.company || ''} onChange={e => setV(x => ({ ...x, company: e.target.value }))} />
+            <Input label="Company registration number" value={v.companyNumber || ''} onChange={e => setV(x => ({ ...x, companyNumber: e.target.value }))} />
+            <Input label="Your role" value={v.role || ''} onChange={e => setV(x => ({ ...x, role: e.target.value }))} />
+            <Input label="What you corrected" value={v.message || ''} onChange={e => setV(x => ({ ...x, message: e.target.value }))} />
+            {err && <p className="rs-err" role="alert">{err}</p>}
+            <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send correction'}</Button>
+          </form>}
+      </div>
+    </section>
+  );
+}
+
 export default function Developers() {
+  const correct = typeof location !== 'undefined' ? new URLSearchParams(location.hash.split('?')[1] || '').get('correct') : null;
+  if (correct) return <main id="main"><Correction token={correct} /></main>;
   return (
     <main id="main">
       <section className="wrap" aria-labelledby="dv-title">
@@ -86,7 +131,7 @@ export default function Developers() {
             <p>Budget the scheme, explain the funding gap, track milestones with evidence and send reviewers one consistent, dated pack. When the homes complete, hand them over to rent management in RentWatch.</p>
             <div className="hero-ctas">
               <Cta kind="tertiary" size="lg" className="btn-white" href="#request">Request access</Cta>
-              <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink('signin')} icon="ArrowRight">Member sign in</Cta>
+              <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEV_URL} icon="ArrowRight">Developer sign in</Cta>
             </div>
           </div>
           <div className="glow" aria-hidden="true" />

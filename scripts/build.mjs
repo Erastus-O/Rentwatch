@@ -2,7 +2,7 @@
 import * as esbuild from 'esbuild';
 
 const options = {
-  entryPoints: { app: 'web/main.jsx', site: 'web/site/main.jsx', admin: 'web/admin/main.jsx' },
+  entryPoints: { app: 'web/main.jsx', site: 'web/site/main.jsx', admin: 'web/admin/main.jsx', develop: 'web/develop/main.jsx' },
   bundle: true,
   outdir: 'public/build',
   format: 'esm',

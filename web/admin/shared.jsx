@@ -47,7 +47,7 @@ export function ReasonForm({ label = 'Reason', fields = [], submitLabel = 'Confi
   return (
     <form className="ad-form" onSubmit={submit} noValidate>
       {fields.map(f => f.options
-        ? <Select key={f.name} label={f.label} value={v[f.name] ?? f.value ?? ''} onValueChange={x => setV(s => ({ ...s, [f.name]: x }))}>{f.options.map(([k, l]) => <Option key={k} value={k}>{l}</Option>)}</Select>
+        ? <Select key={f.name} label={f.label} value={v[f.name] ?? f.value ?? ''} onValueChange={x => setV(s => ({ ...s, [f.name]: x }))}>{f.options.map(([k, l]) => <Option key={k} value={k} label={l}>{l}</Option>)}</Select>
         : <Input key={f.name} label={f.label} type={f.type || 'text'} value={v[f.name] ?? ''} onChange={e => setV(s => ({ ...s, [f.name]: e.target.value }))} />)}
       {label && <Input label={label} value={v.reason || ''} onChange={e => setV(s => ({ ...s, reason: e.target.value }))} />}
       <Err>{err}</Err>

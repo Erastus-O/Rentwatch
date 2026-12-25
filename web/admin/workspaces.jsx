@@ -55,9 +55,9 @@ export function Queues({ me }) {
   const [f, setF] = useState({ team: '', priority: '', owner: '' });
   return (<>
     <div className="ad-filters">
-      <Select label="Team" placeholder="All my teams" value={f.team} onValueChange={v => setF(x => ({ ...x, team: v }))}>{[['', 'All my teams'], ...TEAMS.map(t => [t, t])].map(([v, l]) => <Option key={v || 'all'} value={v}>{l}</Option>)}</Select>
-      <Select label="Priority" placeholder="Any" value={f.priority} onValueChange={v => setF(x => ({ ...x, priority: v }))}>{['', 'P0', 'P1', 'P2', 'P3'].map(p => <Option key={p || 'any'} value={p}>{p || 'Any'}</Option>)}</Select>
-      <Select label="Owner" placeholder="Anyone" value={f.owner} onValueChange={v => setF(x => ({ ...x, owner: v }))}>{[['', 'Anyone'], ['me', 'Me'], ['none', 'Unassigned']].map(([v, l]) => <Option key={v || 'any'} value={v}>{l}</Option>)}</Select>
+      <Select label="Team" placeholder="All my teams" value={f.team} onValueChange={v => setF(x => ({ ...x, team: v }))}>{[['', 'All my teams'], ...TEAMS.map(t => [t, t])].map(([v, l]) => <Option key={v || 'all'} value={v} label={l}>{l}</Option>)}</Select>
+      <Select label="Priority" placeholder="Any" value={f.priority} onValueChange={v => setF(x => ({ ...x, priority: v }))}>{['', 'P0', 'P1', 'P2', 'P3'].map(p => <Option key={p || 'any'} value={p} label={p || 'Any'}>{p || 'Any'}</Option>)}</Select>
+      <Select label="Owner" placeholder="Anyone" value={f.owner} onValueChange={v => setF(x => ({ ...x, owner: v }))}>{[['', 'Anyone'], ['me', 'Me'], ['none', 'Unassigned']].map(([v, l]) => <Option key={v || 'any'} value={v} label={l}>{l}</Option>)}</Select>
     </div>
     <CaseList me={me} filters={f} />
   </>);
@@ -143,17 +143,47 @@ function TenancyView({ id, me }) {
 /* ---------- Developments ---------- */
 export function Developments() {
   const { data, err, load } = useLoad('/api/v1/ops/developer-requests');
-  const [form, setForm] = useState(null), [msg, setMsg] = useState('');
+  const orgs = useLoad('/api/v1/ops/dev-orgs');
+  const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [support, setSupport] = useState(null);
   const label = { approve: 'Approve', changes: 'Request changes', decline: 'Decline' };
+  const done = text => { setForm(null); setMsg(text); load(); orgs.load(); };
+  const orgAct = async (fn, text) => { setMsg(''); setE2(''); try { await fn(); done(text); } catch (x) { setE2(x.message); } };
   return (<>
-    <p className="ad-muted">Private developer applications. Ask for a correction without reopening the whole application. The developer workspace isn't launched yet: approving records the decision, and the bound invitation (with two-step sign-in) is issued at launch.</p>
-    <Err>{err}</Err><Ok>{msg}</Ok>
-    {data && <Table cols={['Company', 'Applicant', 'Stage', 'Received', 'Status', '']} empty="No applications."
-      rows={data.map(d => <tr key={d.id}><td><b>{d.company}</b>{d.companyNumber && <div className="ad-muted">Company no. {d.companyNumber}</div>}</td><td>{d.name} · {d.role}<div className="ad-muted">{d.email}</div></td><td>{d.stage}</td><td>{when(d.createdAt)}</td>
-        <td><Tag tone={d.status === 'approved' ? 'success' : d.status === 'declined' ? 'error' : d.status === 'corrections' ? 'warning' : 'info'}>{d.status}</Tag></td>
-        <td>{['pending', 'corrections'].includes(d.status) && (form?.id === d.id
-          ? <ReasonForm label="Reason (recorded with the decision)" submitLabel={label[form.decision]} onCancel={() => setForm(null)} onSubmit={async v => { await api('POST', `/api/v1/ops/developer-requests/${d.id}/decide`, { decision: form.decision, note: v.reason }); setForm(null); setMsg(`${d.company}: ${label[form.decision].toLowerCase()} recorded.`); load(); }} />
-          : <div className="ad-row-actions">{Object.entries(label).map(([k, l]) => <Button key={k} size="sm" variant={k === 'approve' ? 'secondary' : 'tertiary'} onClick={() => setForm({ id: d.id, decision: k })}>{l}</Button>)}</div>)}</td></tr>)} />}
+    <p className="ad-muted">Private developer applications. Verify incorporation and the applicant's authority; a registry match alone can't approve. Approving creates the organisation and sends a single-use invitation that expires in 48 hours. A correction request goes only to the applicant and keeps the application.</p>
+    <Err>{err || e2}</Err><Ok>{msg}</Ok>
+    <Section title="Access requests">
+      {data && <Table cols={['Company', 'Applicant', 'Stage', 'Received', 'Status', '']} empty="No applications."
+        rows={data.map(d => <tr key={d.id}><td><b>{d.company}</b>{d.companyNumber && <div className="ad-muted">Company no. {d.companyNumber}</div>}</td><td>{d.name} · {d.role}<div className="ad-muted">{d.email}</div></td><td>{d.stage}</td><td>{when(d.createdAt)}</td>
+          <td><Tag tone={d.status === 'approved' ? 'success' : d.status === 'declined' ? 'error' : d.status === 'corrections' ? 'warning' : 'info'}>{d.status}</Tag></td>
+          <td>{['pending', 'corrections'].includes(d.status) && (form?.id === d.id
+            ? <ReasonForm label={form.decision === 'changes' ? 'What the applicant must correct (sent to them)' : 'Reason (recorded with the decision)'} fields={form.decision === 'approve' ? [{ name: 'source', label: 'Verification evidence (for example Companies House officer record)' }, { name: 'checkedOn', label: 'Date checked', type: 'date' }] : []}
+              submitLabel={label[form.decision]} onCancel={() => setForm(null)}
+              onSubmit={async v => { await api('POST', `/api/v1/ops/developer-requests/${d.id}/decide`, { decision: form.decision, note: v.reason, source: v.source, checkedOn: v.checkedOn }); done(`${d.company}: ${form.decision === 'approve' ? 'approved; organisation created and invitation sent' : form.decision === 'changes' ? 'correction request sent to the applicant' : 'declined'}.`); }} />
+            : <div className="ad-row-actions">{Object.entries(label).map(([k, l]) => <Button key={k} size="sm" variant={k === 'approve' ? 'secondary' : 'tertiary'} onClick={() => setForm({ id: d.id, decision: k })}>{l}</Button>)}</div>)}</td></tr>)} />}
+    </Section>
+    <Section title="Developer organisations" intro="Suspending an organisation stops developer access only; nothing else the people hold is touched. Verification staff see no project financials. Temporary support access needs a reason, a scope, an expiry and a second person's approval.">
+      <Err>{orgs.err}</Err>
+      {orgs.data && <Table cols={['Organisation', 'Status', 'Plan', 'Members', 'Projects', '']} empty="No organisations yet."
+        rows={orgs.data.map(o => <tr key={o.id}><td><b>{o.name}</b>{o.companyNumber && <div className="ad-muted">Company no. {o.companyNumber}</div>}{o.pendingInvite && <div className="ad-muted">Invitation not yet accepted</div>}</td>
+          <td><Tag tone={o.status === 'active' ? 'success' : 'error'}>{o.status}</Tag></td><td>{o.plan}{o.paidThrough ? ` · to ${date(o.paidThrough)}` : o.trialEnds ? ` · trial to ${date(o.trialEnds)}` : ''}</td><td>{o.members}</td><td>{o.projects}</td>
+          <td>{form?.org === o.id ? <ReasonForm label={form.kind === 'support' ? 'Why support needs access' : 'Reason'} fields={form.kind === 'support' ? [{ name: 'hours', label: 'For how long', value: '4', options: [['4', '4 hours'], ['24', '24 hours'], ['72', '72 hours']] }] : []}
+              submitLabel={form.kind === 'support' ? 'Ask for approval' : o.status === 'active' ? 'Suspend' : 'Reactivate'} onCancel={() => setForm(null)}
+              onSubmit={async v => { if (form.kind === 'support') { await api('POST', `/api/v1/ops/dev-orgs/${o.id}/support`, { reason: v.reason, hours: Number(v.hours || 4) }); done('Support access requested. A second person approves it under Approvals.'); } else { await api('POST', `/api/v1/ops/dev-orgs/${o.id}/status`, { status: o.status === 'active' ? 'suspended' : 'active', reason: v.reason }); done(o.status === 'active' ? 'Suspended. Members are refused on their next request.' : 'Reactivated.'); } }} />
+            : <div className="ad-row-actions">
+              <Button size="sm" variant="tertiary" onClick={() => setForm({ org: o.id, kind: 'status' })}>{o.status === 'active' ? 'Suspend' : 'Reactivate'}</Button>
+              {o.pendingInvite || o.members === 0 ? <Button size="sm" variant="tertiary" onClick={() => orgAct(() => api('POST', `/api/v1/ops/dev-orgs/${o.id}/reissue`), 'A new invitation was sent; the old one no longer works.')}>Reissue invitation</Button> : null}
+              <Button size="sm" variant="tertiary" onClick={() => setForm({ org: o.id, kind: 'support' })}>Support access</Button>
+              <Button size="sm" variant="tertiary" onClick={async () => { setE2(''); try { setSupport({ org: o, ...(await api('GET', `/api/v1/ops/dev-orgs/${o.id}`)) }); } catch (x) { setE2(x.message); } }}>Projects</Button>
+            </div>}</td></tr>)} />}
+    </Section>
+    {support && <Section title={`${support.org.name}: projects`} intro="Opening a project needs approved, time-limited support access. Every view is recorded." actions={<Button size="sm" variant="tertiary" onClick={() => setSupport(null)}>Close</Button>}>
+      <Table cols={['Project', 'Status', 'Updated', '']} empty="No projects." rows={support.projects.map(pr => <tr key={pr.id}><td>{pr.name}</td><td>{pr.status}</td><td>{when(pr.updated_at)}</td>
+        <td><Button size="sm" variant="tertiary" onClick={async () => { setE2(''); try { const v = await api('GET', `/api/v1/ops/dev-projects/${pr.id}`); setSupport(s => ({ ...s, view: v })); } catch (x) { setE2(x.message); } }}>Open (needs support access)</Button></td></tr>)} />
+      {support.view && <><h3>{support.view.name} · revision {support.view.rev} · access until {when(support.view.accessUntil)}</h3>
+        <Table cols={['Field', 'Value']} rows={[['Site', support.view.details.site], ['Planning reference', support.view.planning.reference], ['Planning status', support.view.planning.status], ['Milestones', support.view.milestones.map(m => `${m.name} (${m.status})`).join(', ') || '—']].map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)} /></>}
+      <h3>Recent activity</h3>
+      <Table cols={['When', 'Action', 'Detail']} rows={support.audit.map((a, i) => <tr key={i}><td>{when(a.at)}</td><td>{a.action}</td><td className="ad-muted">{a.detail || ''}</td></tr>)} />
+    </Section>}
   </>);
 }
 
@@ -225,7 +255,7 @@ export function Support({ me }) {
       <Err>{partners.err}</Err>
       {partners.data && <Table cols={['Company', 'Contact', 'Received', 'Status']} empty="No applications."
         rows={partners.data.map(p => <tr key={p.id}><td><b>{p.company}</b></td><td>{p.contact}<div className="ad-muted">{p.email}</div></td><td>{when(p.createdAt)}</td>
-          <td><Select label="" aria-label={`Status for ${p.company}`} value={p.status} onValueChange={async v => { await api('POST', `/api/v1/ops/partner-applications/${p.id}/status`, { status: v }).catch(() => {}); partners.load(); }}>{['new', 'reviewing', 'approved', 'declined'].map(s => <Option key={s} value={s} disabled={s === 'new'}>{s}</Option>)}</Select></td></tr>)} />}
+          <td><Select label="" aria-label={`Status for ${p.company}`} value={p.status} onValueChange={async v => { await api('POST', `/api/v1/ops/partner-applications/${p.id}/status`, { status: v }).catch(() => {}); partners.load(); }}>{['new', 'reviewing', 'approved', 'declined'].map(s => <Option key={s} value={s} disabled={s === 'new'} label={s}>{s}</Option>)}</Select></td></tr>)} />}
     </Section>
     {open && <CaseView id={open} me={me} onClose={() => setOpen(null)} onChanged={() => setK(x => x + 1)} />}
   </>);
@@ -287,7 +317,7 @@ function Audit() {
   const [action, setAction] = useState('');
   const { data, err } = useLoad('/api/v1/ops/audit' + (action ? '?action=' + encodeURIComponent(action) : ''));
   return (<>
-    <div className="ad-filters"><Select label="Show" placeholder="Everything" value={action} onValueChange={setAction}>{[['', 'Everything'], ['staff.', 'Staff access and sign-ins'], ['case.', 'Cases'], ['action.', 'Approvals'], ['switch', 'Switches'], ['console.', 'Record views and searches'], ['hold.', 'Holds'], ['job.', 'Job retries']].map(([k, l]) => <Option key={k || 'all'} value={k}>{l}</Option>)}</Select></div>
+    <div className="ad-filters"><Select label="Show" placeholder="Everything" value={action} onValueChange={setAction}>{[['', 'Everything'], ['staff.', 'Staff access and sign-ins'], ['case.', 'Cases'], ['action.', 'Approvals'], ['switch', 'Switches'], ['console.', 'Record views and searches'], ['hold.', 'Holds'], ['job.', 'Job retries']].map(([k, l]) => <Option key={k || 'all'} value={k} label={l}>{l}</Option>)}</Select></div>
     <Err>{err}</Err>
     {data && <Table cols={['When', 'Who', 'Action', 'Record', 'Detail']} rows={data.map((a, i) => <tr key={i}><td>{when(a.at)}</td><td>{a.actor}</td><td>{a.action}</td><td className="ad-muted">{a.target || ''}</td><td>{a.detail || ''}</td></tr>)} />}
   </>);
