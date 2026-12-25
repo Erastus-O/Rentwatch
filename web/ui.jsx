@@ -1,5 +1,6 @@
 // Thin wrappers that map RentWatch's screen patterns onto NokGridCore components.
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { TextArea } from '@nokgridcore/ui/textarea';
@@ -207,7 +208,8 @@ export function Dialog({ spec, onClose: close }) {
     if (typeof r === 'string') { setErr(r); return; }
     close();
   };
-  return (
+  // Rendered on the page body above everything (sidebar, top bar), so the backdrop covers the whole screen.
+  return createPortal(<div className="overlay-layer">
     <Modal ref={ref} size="small" aria-label={spec.title} className="dlg">
       <form onSubmit={submit} className="dlg-form" noValidate>
         <ModalHeader title={spec.title} showSubtitle={false} showArtwork={false} closeButtonPosition="inline" onClose={onClose} />
@@ -227,7 +229,7 @@ export function Dialog({ spec, onClose: close }) {
         />
       </form>
     </Modal>
-  );
+  </div>, document.body);
 }
 
 // Shown on Premium features when the account is on the free trial or Basic.

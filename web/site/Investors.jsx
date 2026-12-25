@@ -4,6 +4,7 @@
 // investment stays off until an FCA-authorised partner is in place). Figures come from src/shared/develop.js and
 // src/shared/invest-demo.js, the same code the server uses.
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
@@ -88,7 +89,7 @@ const STATUS = { open: 'Open', closing: 'Closing soon', funded: 'Fully funded' }
 // Asked before anything is recorded: registering interest needs an investor account.
 function InterestDialog({ op, onClose }) {
   useEffect(() => { const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
-  return (
+  return createPortal(
     <div className="iv-modal" role="presentation" onClick={onClose}>
       <div className="iv-dialog" role="dialog" aria-modal="true" aria-labelledby="int-title" onClick={e => e.stopPropagation()}>
         <h3 id="int-title">Register interest in {op.name}</h3>
@@ -100,7 +101,8 @@ function InterestDialog({ op, onClose }) {
         </div>
         <button className="iv-close" onClick={onClose} aria-label="Close"><Icon name="X" size="sm" aria-hidden="true" /></button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

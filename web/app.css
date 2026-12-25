@@ -608,3 +608,6 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .dd-points li { margin: 4px 0; }
 .dd-reports { list-style: none; padding: 0; margin: 4px 0 8px; }
 .dd-reports li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border, #eee); }
+
+/* Overlays sit above every part of the page, navigation included. */
+.overlay-layer { position: relative; z-index: 1000; }

@@ -2,6 +2,7 @@
 // type and more filters, sorting, saved searches and saved homes (kept in this browser), and an enquiry form that
 // goes straight to the landlord. The search lives in the address, so it can be bookmarked or shared.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
@@ -285,7 +286,7 @@ function Dialog({ title, sub, onClose, children }) {
     addEventListener('keydown', key);
     return () => { removeEventListener('keydown', key); back.current?.focus?.(); };
   }, []);
-  return (
+  return createPortal(
     <div className="rs-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="rs-dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-title" ref={ref}>
         <div className="rs-dlg-head">
@@ -294,7 +295,8 @@ function Dialog({ title, sub, onClose, children }) {
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -423,7 +425,7 @@ function AskDialog({ h, kind, onClose }) {
     setBusy(false);
   };
   const title = booking ? 'Book a viewing' : kind === 'viewing' ? 'Ask for a viewing' : 'Ask the landlord a question';
-  return (
+  return createPortal(
     <div className="rs-scrim" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="rs-dlg" role="dialog" aria-modal="true" aria-labelledby="ask-title" ref={ref}>
         <div className="rs-dlg-head">
@@ -457,6 +459,7 @@ function AskDialog({ h, kind, onClose }) {
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

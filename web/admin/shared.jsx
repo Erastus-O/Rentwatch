@@ -1,6 +1,7 @@
 // Shared pieces of the staff console: the API call, small display helpers, an inline reason form (instead of browser
 // prompts), the case list and the case workspace.
 import { useEffect, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
@@ -116,15 +117,18 @@ export function CaseView({ id, me, onClose, onChanged = () => {} }) {
     catch (x) { setErr(x.message); if (x.status === 409) load(); throw x; }
   };
   const safe = p => p.catch(() => {});
-  if (!c) return <aside className="ad-drawer"><p>{err || 'Loading…'}</p></aside>;
+  useEffect(() => { const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
+  // The case panel and its backdrop sit above the whole console, navigation included; the backdrop closes the panel.
+  const layer = panel => createPortal(<div className="ad-overlay"><div className="ad-scrim" aria-hidden="true" onClick={onClose} />{panel}</div>, document.body);
+  if (!c) return layer(<aside className="ad-drawer"><p>{err || 'Loading…'}</p></aside>);
   const mine = c.owner === me.id, done = ['resolved', 'closed'].includes(c.status);
   const notOwner = !c.owner ? 'Claim the case first.' : !mine ? 'Only the case owner can do this.' : null;
   const next = !c.owner ? 'Claim this case to work on it.' : c.pendingOwner === me.id ? 'Accept the handoff to take it over.' : !mine ? `${c.ownerName || 'A colleague'} owns this case.`
     : c.status === 'assigned' ? 'Start the review: compare the evidence.' : c.status === 'in_review' ? (c.providerPending ? 'Waiting for the provider before resolving.' : 'Record the decision, or wait for a named dependency.')
     : c.status === 'waiting' ? `Follow up with ${c.dependency} by ${when(c.followUp)}.` : c.status === 'resolved' ? 'Check the result is confirmed, then close.' : 'Closed. A reply or reversal reopens it.';
   const internal = c.events.filter(e => e.vis !== 'customer' && e.kind !== 'decision'), replies = c.events.filter(e => e.vis === 'customer'), decisions = c.events.filter(e => e.kind === 'decision');
-  return (
-    <aside className="ad-drawer" aria-label="Case">
+  return layer(
+    <aside className="ad-drawer" role="dialog" aria-modal="true" aria-label="Case">
       <header className="ad-drawer-head">
         <div><Pri p={c.priority} /> <span className="ad-muted">{c.team} · {STATUS[c.status]}</span><h2>{c.title}</h2></div>
         <Button variant="tertiary" size="sm" onClick={onClose} aria-label="Close"><Icon name="X" size="sm" /></Button>
