@@ -1,5 +1,6 @@
 // Small pieces shared by the website's sections: links into the app, buttons as links, headings.
 import { Icon } from '@nokgridcore/ui/icon';
+import { appOrigin } from '../hosts.js';
 
 /* Where the landlord and tenant app lives. Production: https://app.rentwatch.org.uk/app, opening the right screen
    (#signin, #signup, #invite, #subscribe-basic, #subscribe-premium). The self-contained preview build points these at
@@ -11,7 +12,7 @@ const APP_IS_DEMO = APP === DEMO && /^https?:/.test(APP);
 export const PREVIEW = APP_IS_DEMO;
 // Sign-in always opens the real sign-in page, even in the preview: the app is open (D-0004) and the demo has no
 // sign-in screen to land on.
-const LIVE_APP = 'https://app.rentwatch.org.uk/app';
+const LIVE_APP = `${appOrigin()}/app`;
 export const appLink = hash => (APP_IS_DEMO ? (hash === 'signin' ? LIVE_APP + '#signin' : APP) : APP + (hash ? '#' + hash : ''));
 // Areas served by the website itself.
 export const DEVELOP = '/develop';

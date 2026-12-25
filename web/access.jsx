@@ -1,6 +1,7 @@
 // Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
+import { siteOrigin } from './hosts.js';
 import { gbp, PRICE, PREMIUM_PRICE, TRIAL_DAYS, TRIAL_LIMIT } from '../src/shared/domain.js';
 import { api, BROWSER_DEMO } from './core.js';
 import { useApp } from './App.jsx';
@@ -8,7 +9,7 @@ import { Btn, Row, Note, Fields, useValues, trim } from './ui.jsx';
 
 // New landlord accounts are created through the website's onboarding (properties, tenancies, payment or free trial,
 // account, email code). The in-app form stays for the demo only.
-export const onboardingUrl = (plan = 'trial') => `${typeof location !== 'undefined' && /(^|\.)rentwatch\.org\.uk$/.test(location.hostname) ? 'https://rentwatch.org.uk' : ''}/start?plan=${plan}`;
+export const onboardingUrl = (plan = 'trial') => `${siteOrigin()}/start?plan=${plan}`;
 const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', reset: 'signin', verify: 'signup', 'invite-confirm': 'invite' };
 
 // Working data for the access flow lives in memory only, never in storage.
@@ -16,8 +17,8 @@ const A_ = {};
 
 // The published terms and privacy notice on the website (version 0.2, 25 December 2026). They open in a new tab so the
 // form keeps what has been typed.
-const LEGAL = 'https://rentwatch.org.uk/';
-const LegalLink = ({ to, children }) => <a href={LEGAL + '#' + to} target="_blank" rel="noopener noreferrer">{children}</a>;
+const LEGAL = () => `${siteOrigin()}/`;
+const LegalLink = ({ to, children }) => <a href={LEGAL() + '#' + to} target="_blank" rel="noopener noreferrer">{children}</a>;
 
 // Links in RentWatch emails: /app#verify=TOKEN confirms the email address; /app#reset=TOKEN opens the new-password form.
 // The token is taken out of the address bar straight away.

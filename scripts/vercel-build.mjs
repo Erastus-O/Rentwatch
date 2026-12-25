@@ -11,7 +11,8 @@ rmSync('dist/vercel', { recursive: true, force: true });
 mkdirSync('dist/vercel', { recursive: true });
 if (surface === 'site') {
   // Production: the live website, whose forms reach the public API. Previews (staging) keep the self-contained demo.
-  const live = process.env.VERCEL_ENV === 'production';
+  // Production and the staging branch build the live website; other previews keep the self-contained demo.
+  const live = process.env.VERCEL_ENV === 'production' || process.env.VERCEL_GIT_COMMIT_REF === 'staging';
   execSync('npm run build:site-preview', { stdio: 'inherit', env: { ...process.env, ...(live ? { RW_SITE_LIVE: '1' } : {}) } });
   cpSync('dist/site', 'dist/vercel', { recursive: true });
   run('npm run build'); // client bundles in public/build, for the developer workspace the website also serves
