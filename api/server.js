@@ -10,7 +10,10 @@ import { createApp } from '../src/server/app.js';
 
 void pg;
 const env = process.env;
-let app, lastJobs = 0;
+let app, lastJobs = 0, seeding = null;
+// A private demo deployment (DEMO_MODE=true with RW_DB=pglite, preview only): an in-memory database loaded with the
+// fictional demo data. createApp refuses to seed a real Postgres database, so this can't touch Supabase.
+const DEMO_DB = env.DEMO_MODE === 'true' && env.RW_DB === 'pglite';
 // Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
 // The developer workspace and the investor area (illustration mode) are served here too (its page, bundle and /api/v1/dev/*), so pilot developers can use it
 // while the landlord app stays closed. Nothing else of the app.
@@ -48,7 +51,7 @@ function jobs() {
   })());
 }
 
-export default function handler(req, res) {
+export default async function handler(req, res) {
   if (!['app', 'admin', 'site'].includes(env.RW_SURFACE)) { res.statusCode = 404; return res.end('Not found'); }
   if (!env.DATABASE_URL || !(env.WEBHOOK_SECRET || env.APP_SECRET)) {
     res.statusCode = 503; res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -74,5 +77,9 @@ export default function handler(req, res) {
     }
   }
   res.on('finish', jobs);
+  if (DEMO_DB) {
+    seeding ||= app.seed().catch(e => { console.error('demo seed', e); seeding = null; });
+    await seeding;
+  }
   app.server.emit('request', req, res);
 }
