@@ -10,7 +10,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, PAY_FEES, CLEAR_DAYS } from '../../src/shared/domain.js';
 import Developers from './Developers.jsx';
 import Investors from './Investors.jsx';
-import { appLink, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
+import { appLink, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
 
@@ -37,6 +37,12 @@ function TopNav({ page }) {
   }, []);
   const close = () => { setMenu(false); setSub(false); };
   const cur = k => (page === k || (k === 'rent' && page === 'alerts') ? { 'aria-current': 'page', className: 'pn-link on' } : { className: 'pn-link' });
+  // Sign in and the main button lead to the area of the page you're on.
+  const area = page === 'developers' ? { signin: DEVELOP, signinLabel: 'Developer sign in', main: ['#request', 'Request access'] }
+    : page === 'investors' ? { signin: INVEST + '#signin', signinLabel: 'Investor log in', main: [INVEST + '#signup', 'Investor sign up'] }
+    : page === 'rent' || page === 'alerts' ? { signin: appLink('signin'), signinLabel: 'Sign in', main: [appLink('signup'), 'Advertise a home'] }
+    : page === 'partners' ? { signin: appLink('signin'), signinLabel: 'Sign in', main: ['#apply', 'Apply to join'] }
+    : { signin: appLink('signin'), signinLabel: 'Sign in', main: [appLink('signup'), 'Start free trial'] };
   return (
     <nav className="topnav" aria-label="Main">
       <div className="wrap topnav-in">
@@ -56,16 +62,12 @@ function TopNav({ page }) {
           <li><a href="#rent" {...cur('rent')} onClick={close}>Rent a space</a></li>
           <li><a href="#for-developers" {...cur('developers')} onClick={close}>For developers</a></li>
           <li><a href="#for-investors" {...cur('investors')} onClick={close}>For investors</a></li>
-          <li className="links-cta"><Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta></li>
-          <li className="links-cta"><Cta size="sm" href={appLink('signup')}>Start free trial</Cta></li>
+          <li className="links-cta"><Cta kind="tertiary" size="sm" href={area.signin}>{area.signinLabel}</Cta></li>
+          <li className="links-cta"><Cta size="sm" href={area.main[0]}>{area.main[1]}</Cta></li>
         </ul>
         <div className="topnav-ctas">
-          <Cta kind="tertiary" size="sm" href={appLink('signin')}>Sign in</Cta>
-          {page === 'rent' || page === 'alerts' ? <Cta size="sm" href={appLink('signup')}>Advertise a home</Cta>
-            : page === 'partners' ? <Cta size="sm" href="#apply">Apply to join</Cta>
-            : page === 'developers' ? <Cta size="sm" href="#request">Request access</Cta>
-            : page === 'investors' ? <Cta size="sm" href="#updates">Get updates</Cta>
-            : <Cta size="sm" href={appLink('signup')}>Start free trial</Cta>}
+          <Cta kind="tertiary" size="sm" href={area.signin}>{area.signinLabel}</Cta>
+          <Cta size="sm" href={area.main[0]}>{area.main[1]}</Cta>
         </div>
         <Button className="menu-btn" variant="tertiary" size="sm" icon={menu ? 'X' : 'Menu'} iconPosition="only"
           aria-label={menu ? 'Close menu' : 'Open menu'} aria-expanded={menu} aria-controls="site-menu" onClick={() => setMenu(m => !m)} />
@@ -86,7 +88,7 @@ function Hero() {
           <p>One rent account that you and your tenant both see. RentWatch spots a shortfall the day after rent is due and helps you sort it out early and fairly.</p>
           <div className="hero-ctas">
             <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start your {TRIAL_DAYS}-day free trial</Cta>
-            <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink()} icon="ArrowRight">Try the live demo</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEMO} icon="ArrowRight" {...ext(DEMO)}>Try the live demo</Cta>
           </div>
           <p className="hero-small">From {PRICE_GBP} per tenancy a month after the trial. Free for tenants. No card needed to start.</p>
         </div>
@@ -395,7 +397,7 @@ function Closing() {
           <p>Set up takes about ten minutes. Try it free for {TRIAL_DAYS} days, or click around the demo first.</p>
           <div className="hero-ctas">
             <Cta kind="tertiary" size="lg" className="btn-white" href={appLink('signup')}>Start free trial</Cta>
-            <Cta kind="tertiary" size="lg" className="btn-ghost" href={appLink()} icon="ArrowRight">Try the live demo</Cta>
+            <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEMO} icon="ArrowRight" {...ext(DEMO)}>Try the live demo</Cta>
           </div>
         </div>
         <div className="glow" aria-hidden="true" />
@@ -408,9 +410,9 @@ function Closing() {
 /* ---------- footer ---------- */
 function Footer() {
   const cols = [
-    ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [appLink(), 'Live demo']]],
+    ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [DEMO, 'Live demo']]],
     ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], ['#for-developers', 'For developers'], ['#for-investors', 'For investors']]],
-    ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Sign in'], [appLink('invite'), 'I have a tenant invite']]],
+    ['Get started', [[appLink('signup'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], [DEVELOP, 'Developer sign in'], [INVEST + '#signin', 'Investor log in']]],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
   ];
   return (

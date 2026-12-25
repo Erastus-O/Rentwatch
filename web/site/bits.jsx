@@ -1,11 +1,18 @@
 // Small pieces shared by the website's sections: links into the app, buttons as links, headings.
 import { Icon } from '@nokgridcore/ui/icon';
 
-/* Where the app lives. The self-contained preview build points these at the clickable demo. */
+/* Where the landlord and tenant app lives. Production: https://app.rentwatch.org.uk/app, opening the right screen
+   (#signin, #signup, #invite, #subscribe-basic, #subscribe-premium). The self-contained preview build points these at
+   the clickable demo, which has no screens to open, so the hash is dropped there. */
+export const DEMO = typeof __RW_DEMO_URL__ !== 'undefined' ? __RW_DEMO_URL__ : '/app';
 export const APP = typeof __RW_APP_URL__ !== 'undefined' ? __RW_APP_URL__ : '/app';
-export const EXTERNAL_APP = /^https?:/.test(APP);
-export const appLink = hash => (EXTERNAL_APP ? APP : APP + (hash ? '#' + hash : ''));
-export const ext = href => (/^https?:/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
+const APP_IS_DEMO = APP === DEMO && /^https?:/.test(APP);
+export const appLink = hash => (APP_IS_DEMO ? APP : APP + (hash ? '#' + hash : ''));
+// Areas served by the website itself.
+export const DEVELOP = '/develop';
+export const INVEST = '/invest';
+// Other sites open in a new tab; RentWatch's own addresses (the app, the website) open in the same tab.
+export const ext = href => (/^https?:/.test(href) && !/^https:\/\/([a-z-]+\.)?rentwatch\.org\.uk(\/|$)/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
 
 /* Hero photo: a London rooftop terrace at dusk. A relative path, so it works at / and in the preview. */
 export const HERO_IMG = 'images/hero.jpg';

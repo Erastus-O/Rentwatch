@@ -50,8 +50,10 @@ projects (the same `APP_SECRET` everywhere), and the Stripe keys on both `rentwa
 `5b0d9ffa46a20552.vercel-dns-017.com` (`www` redirects to the root), `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
 `cfa82b6fcf9bd117.vercel-dns-017.com`.
 
-Until the app is live, the website's sign-in, sign-up and demo buttons open the clickable demo (`RW_APP_URL` sets where
-they go).
+The app is open (Founder decision D-0004, 25 Dec 2026). The live website's landlord and tenant buttons open the real app
+screens (`https://app.rentwatch.org.uk/app#signin|signup|invite|subscribe-basic|subscribe-premium`), developer and
+investor buttons open `/develop` and `/invest`, and "Try the live demo" opens the clickable demo (`RW_APP_URL`,
+`RW_DEMO_URL` in `scripts/build-site-preview.mjs`; previews keep the demo for every app button).
 
 ## AI executive team
 

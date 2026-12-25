@@ -7,7 +7,7 @@ import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { Cta, Pill, SectionHead, Tick } from './bits.jsx';
+import { Cta, Pill, SectionHead, Tick, DEVELOP } from './bits.jsx';
 import { EXAMPLE, exampleFigures } from '../../src/shared/develop.js';
 
 const PRIVACY_VERSION = 'developer-access-2026-12';
@@ -179,7 +179,6 @@ function Request() {
 }
 
 // The private workspace is at rentwatch.org.uk/develop. Members are invited; there is no self sign-up.
-const DEV_URL = '/develop';
 
 // A correction request emailed to the applicant lands here (#for-developers?correct=…). Only that link can answer it.
 function Correction({ token }) {
@@ -234,7 +233,7 @@ export default function Developers() {
             <p>Budget the scheme, explain the funding gap, forecast cash, track milestones with evidence and send reviewers one consistent, dated pack, with your whole team working from the same numbers.</p>
             <div className="hero-ctas">
               <Cta kind="tertiary" size="lg" className="btn-white" href="#request">Request access</Cta>
-              <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEV_URL} icon="ArrowRight">Developer sign in</Cta>
+              <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEVELOP} icon="ArrowRight">Developer sign in</Cta>
             </div>
           </div>
           <div className="glow" aria-hidden="true" />

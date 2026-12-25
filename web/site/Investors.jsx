@@ -10,7 +10,7 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
 import { EXAMPLE, exampleFigures, allocate } from '../../src/shared/develop.js';
 import { OPPORTUNITIES, pct } from '../../src/shared/invest-demo.js';
-import { Cta, Pill, SectionHead } from './bits.jsx';
+import { Cta, Pill, SectionHead, INVEST } from './bits.jsx';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
 const LABEL = 'Illustration only. No investment is available.';
@@ -84,7 +84,6 @@ function Example() {
 
 
 const STATUS = { open: 'Open', closing: 'Closing soon', funded: 'Fully funded' };
-const INVEST = '/invest';
 
 // Asked before anything is recorded: registering interest needs an investor account.
 function InterestDialog({ op, onClose }) {

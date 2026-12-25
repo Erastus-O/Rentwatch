@@ -16,11 +16,14 @@ demoApp.close();
 // RW_SITE_LIVE=1 (the production website on Vercel): no demo snapshot, so the homes list and every form use the live
 // public API, which the website project serves from the same database as the app.
 const LIVE = process.env.RW_SITE_LIVE === '1';
-const APP_URL = process.env.RW_APP_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
+// The clickable demo ("Try the live demo"). The app buttons open the real app on the live website and the demo in
+// previews (staging and the artifact), unless RW_APP_URL says otherwise.
+const DEMO_URL = process.env.RW_DEMO_URL || 'https://claude.ai/artifact/3cQJbRBAjzL7qypxSzKiYh';
+const APP_URL = process.env.RW_APP_URL || (LIVE ? 'https://app.rentwatch.org.uk/app' : DEMO_URL);
 const r = await esbuild.build({
   entryPoints: ['web/site/main.jsx'], bundle: true, format: 'iife', jsx: 'automatic', minify: true, write: false,
   outdir: 'dist/site', target: ['es2022'],
-  define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL) },
+  define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL), __RW_DEMO_URL__: JSON.stringify(DEMO_URL) },
 });
 const js = r.outputFiles.find(f => f.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');
 const css = r.outputFiles.find(f => f.path.endsWith('.css')).text.replace(/<\/style/gi, '<\\/style');
