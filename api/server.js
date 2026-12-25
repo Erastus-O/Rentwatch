@@ -5,6 +5,7 @@
 // The server keeps its synchronous database interface; on Vercel it talks to Supabase Postgres (DATABASE_URL) through
 // the worker in src/server/pg.js. Deploy functions in Dublin (dub1), next to the Supabase project in eu-west-1.
 import pg from 'pg'; // traced into the bundle for the database worker
+import { waitUntil } from '@vercel/functions';
 import { createApp } from '../src/server/app.js';
 
 void pg;
@@ -32,12 +33,15 @@ function make() {
 }
 
 // Light background work after a request, at most once a minute per instance (the daily cron does the rest).
+// Vercel pauses a function once it has answered, so background work is registered with waitUntil: queued emails
+// (form confirmations, receipts) and Stripe events are sent before the instance sleeps. At most every 10 seconds.
 function jobs() {
-  if (Date.now() - lastJobs < 60e3) return;
+  if (Date.now() - lastJobs < 10e3) return;
   lastJobs = Date.now();
-  setImmediate(() => {
-    try { app.deps.outbox.process(); app.deps.collections.processInbox().catch(e => console.error(e)); } catch (e) { console.error(e); }
-  });
+  waitUntil((async () => {
+    try { await app.deps.outbox.process(); } catch (e) { console.error('outbox', e); }
+    if (env.RW_SURFACE === 'app') { try { await app.deps.collections.processInbox(); } catch (e) { console.error('stripe inbox', e); } }
+  })());
 }
 
 export default function handler(req, res) {
