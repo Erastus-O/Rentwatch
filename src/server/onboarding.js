@@ -48,7 +48,7 @@ export function cleanDraft(body) {
     if (!name) throw bad('Every tenancy needs the tenant\u2019s name.');
     const email = str(t.email, 200);
     if (email && !EMAIL.test(email)) throw bad(`Check the email for ${name}.`);
-    const rent = Math.round(Number(String(t.rent ?? '').replace(/[£,\s]/g, '')) * 100);
+    const rent = Math.round(Number(String(t.rent ?? '').toLowerCase().replace(/pcm|per\s*month|a\s*month|p\/m|\/\s*month|£|,|\s/g, '')) * 100);
     if (!(rent >= 100 && rent <= 10_000_00)) throw bad(`Check the monthly rent for ${name}.`);
     const dueDay = Number(t.dueDay);
     if (!(Number.isInteger(dueDay) && dueDay >= 1 && dueDay <= 28)) throw bad(`Rent due day for ${name} must be between 1 and 28.`);

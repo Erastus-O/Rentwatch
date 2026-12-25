@@ -18,6 +18,8 @@ const KEY = 'rw_onboarding';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 const blankTenancy = propertyId => ({ id: uid(), propertyId, unit: '', name: '', email: '', rent: '', dueDay: '1', start: '' });
+// Rent as people type it: "£1,200", "950.50", "850 pcm" or "£850 per month".
+const rentNum = v => Number(String(v ?? '').toLowerCase().replace(/pcm|per\s*month|a\s*month|p\/m|\/\s*month|£|,|\s/g, ''));
 const blankProperty = () => ({ id: uid(), address: '', postcode: '', kind: 'house' });
 // A sheet's "property type" text to the app's property kinds.
 const kindOf = v => (/hmo|multiple occupation|shared/i.test(v) ? 'hmo' : /conver/i.test(v) ? 'conversion' : /block|building|flats\b/i.test(v) ? 'flats' : 'house');
@@ -96,7 +98,7 @@ export default function Onboard({ hash }) {
     for (const t of d.tenancies) {
       if (!t.name.trim()) return 'Every tenancy needs the tenant\u2019s name.';
       if (t.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) return `Check the email for ${t.name}.`;
-      if (!(Number(t.rent) > 0)) return `Add the monthly rent for ${t.name}.`;
+      if (!(rentNum(t.rent) > 0)) return `Add the monthly rent for ${t.name} as a number of pounds, for example 950.`;
       const day = Number(t.dueDay); if (!(day >= 1 && day <= 28)) return `Rent due day for ${t.name} must be between 1 and 28.`;
       const prop = d.properties.find(p => p.id === t.propertyId);
       if (!prop) return `Choose the property for ${t.name}.`;
@@ -143,7 +145,7 @@ export default function Onboard({ hash }) {
     setErr(''); setBusy(true);
     try {
       if (d.account.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.account.email)) throw new Error('Enter a valid email, or leave it blank.');
-      const draft = await api('', { plan: d.plan, properties: d.properties, tenancies: d.tenancies });
+      const draft = await api('', { plan: d.plan, properties: d.properties, tenancies: d.tenancies.map(t => ({ ...t, rent: String(rentNum(t.rent)) })) });
       const server = { id: draft.id, token: draft.token };
       setD(x => ({ ...x, server }));
       try { sessionStorage.setItem(KEY, JSON.stringify({ ...d, server })); } catch { /* */ }
@@ -235,7 +237,7 @@ export default function Onboard({ hash }) {
                     {multiUnit(p.kind) && <Input label="Flat or room" value={t.unit || ''} onChange={e => setTen(t.id, 'unit', e.target.value)} />}
                     <Input label="Tenant name" value={t.name} onChange={e => setTen(t.id, 'name', e.target.value)} />
                     <Input label="Tenant email (optional)" type="email" value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
-                    <Input label="Monthly rent (£)" inputMode="decimal" value={t.rent} onChange={e => setTen(t.id, 'rent', e.target.value)} />
+                    <Input label="Monthly rent (£)" inputMode="decimal" value={t.rent} onChange={e => setTen(t.id, 'rent', e.target.value)} onBlur={() => { const n = rentNum(t.rent); if (n > 0 && String(n) !== String(t.rent)) setTen(t.id, 'rent', String(n)); }} />
                     <Input label="Rent due day (1–28)" inputMode="numeric" value={t.dueDay} onChange={e => setTen(t.id, 'dueDay', e.target.value)} />
                     <Input label="Tenancy start" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
                     <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, tenancies: x.tenancies.filter(q => q.id !== t.id) }))}>Remove</button>
@@ -251,7 +253,7 @@ export default function Onboard({ hash }) {
         {d.step === 3 && <>
           <h2 id="ob-title">Review</h2>
           <table className="ob-table"><thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Due</th></tr></thead><tbody>
-            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}{t.email && <div className="rs-muted">{t.email}</div>}</td><td>{gbp(Math.round(Number(t.rent) * 100))}</td><td>Day {t.dueDay}</td></tr>; })}
+            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}{t.email && <div className="rs-muted">{t.email}</div>}</td><td>{gbp(Math.round(rentNum(t.rent) * 100))}</td><td>Day {t.dueDay}</td></tr>; })}
           </tbody></table>
           <div className="ob-sum">
             <div><span>Properties</span><b>{d.properties.length}</b></div>

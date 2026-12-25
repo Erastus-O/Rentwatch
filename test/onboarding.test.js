@@ -101,3 +101,8 @@ test('Stripe\'s checkout.session.completed webhook also confirms payment', async
   // An email that already has an account is refused.
   assert.equal((await c.post(`/api/v1/onboarding/${d.id}/account`, { token: d.token, name: 'X', email: 'lee@landlord.example', password: 'a long password', confirm: 'a long password', terms: true, privacy: true })).status, 409);
 });
+
+test('rent is accepted the way people type it', () => {
+  for (const [typed, pence] of [['£1,200', 120000], ['950 pcm', 95000], ['£725.50 per month', 72550], ['850', 85000]])
+    assert.equal(cleanDraft({ ...DRAFT, tenancies: [{ ...DRAFT.tenancies[0], rent: typed }] }).tenancies[0].rent, pence);
+});
