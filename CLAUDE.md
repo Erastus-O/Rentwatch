@@ -12,9 +12,12 @@ all three; the environment variable `RW_SURFACE` picks what each builds (`script
 
 | Project | `RW_SURFACE` | Address | Project ID |
 |---|---|---|---|
-| rentwatch (website, static) | site | https://rentwatch.org.uk (production), https://staging.rentwatch.org.uk (preview, branch `stage-3`) | `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw` |
+| rentwatch (website: static pages plus its public form API) | site | https://rentwatch.org.uk (production), https://staging.rentwatch.org.uk (preview, branch `stage-3`) | `prj_lKXt1gXxhENvYpRvdptMvDCi0gxw` |
 | rentwatch-app (landlord and tenant app) | app | https://app.rentwatch.org.uk | `prj_Ur9ydeTgDMzDELxhzNsD036B881l` |
 | rentwatch-admin (staff platform) | admin | https://admin.rentwatch.org.uk | `prj_CXGsklhE5N2Q1yh4IWp1xqvxMMsj` |
+
+The website project answers only its public form API (`SITE_API` in `api/server.js`: home listings, enquiries and
+viewings, alerts, partner applications, investor updates, developer access requests) from the same database.
 
 The admin platform is separate from the app: with `ADMIN_HOST=admin.rentwatch.org.uk`, only that host serves the staff
 console and the staff API (`/api/v1/ops`, `/api/v1/cases`); every other host refuses them.
@@ -26,7 +29,8 @@ Postgres, and `npm run test:pg` runs the suite on in-memory Postgres.
 
 **Secrets the Founder sets in Vercel (never in git or chat):** `DATABASE_URL` (Supabase connection string, session
 pooler), `APP_SECRET`, `CRON_SECRET`, and Stripe test keys (`STRIPE_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`,
-`STRIPE_CONNECT_WEBHOOK_SECRET`). Until `DATABASE_URL` and `APP_SECRET` are set the app and admin answer 503.
+`STRIPE_CONNECT_WEBHOOK_SECRET`), and `BREVO_API_KEY` for email. `DATABASE_URL` and `APP_SECRET` are needed on all three
+projects (the same `APP_SECRET` everywhere); without them the app, admin and the website's forms answer 503.
 
 **DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `www` and `staging` →
 `5b0d9ffa46a20552.vercel-dns-017.com` (`www` redirects to the root), `app` → `85f3f2c2a7bb000a.vercel-dns-017.com`, `admin` →
