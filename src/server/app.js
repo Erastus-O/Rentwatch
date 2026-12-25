@@ -96,7 +96,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
-  const inv = makeInvestorPortal(db, { sealer });
+  const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments };
@@ -536,6 +536,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   iroute('POST', '/api/v1/invest/signin', async ({ body, res }) => { const r = await inv.signIn(body.email, body.password); invCookie(res, r.token); return { mfa: r.mfa, enrol: r.enrol }; });
   iroute('POST', '/api/v1/invest/mfa', ({ req, body }) => inv.confirmMfa(cookies(req).rw_inv, body.code));
   iroute('POST', '/api/v1/invest/signout', ({ req, res }) => { inv.signOut(cookies(req).rw_inv); invCookie(res, null); return { ok: true }; });
+  iroute('POST', '/api/v1/invest/reset/request', ({ body }) => { const r = inv.requestReset(body.email); sendNow(); return r; });
+  iroute('POST', '/api/v1/invest/reset/info', ({ body }) => inv.resetInfo(body.token));
+  iroute('POST', '/api/v1/invest/reset', ({ body }) => inv.resetPassword(body.token, body));
   iroute('GET', '/api/v1/invest/me', ({ u }) => inv.me(u));
   iroute('GET', '/api/v1/invest/opportunities', ({ u }) => inv.opportunities(u));
   iroute('POST', '/api/v1/invest/interests', ({ u, body }) => inv.registerInterest(u, body.opportunityId));

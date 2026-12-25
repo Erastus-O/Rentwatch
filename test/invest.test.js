@@ -91,3 +91,32 @@ test('sign-in locks after five wrong passwords; sign-out ends the session', asyn
   assert.equal((await x.post('/api/v1/invest/mfa', { code: codeAt(secret, stepAt(now())) })).status, 200);
   assert.equal((await x.get('/api/v1/invest/me')).status, 200);
 });
+
+test('forgotten password: one-hour single-use link, authenticator code required, signs out everywhere', async () => {
+  const { c, secret } = await signUp('rex@x.example');
+  const anon = env.client();
+  // Same answer for an unknown email.
+  const none = await anon.post('/api/v1/invest/reset/request', { email: 'nobody@x.example' });
+  assert.equal(none.status, 200); assert.equal(none.data.demoToken, undefined);
+  const r = await anon.post('/api/v1/invest/reset/request', { email: 'REX@x.example' });
+  assert.equal(r.status, 200);
+  const token = r.data.demoToken;
+  assert.ok(token);
+  const mail = env.app.deps.db.get(`SELECT recipient, subject FROM outbox WHERE kind = 'invReset' ORDER BY created_at DESC LIMIT 1`);
+  assert.equal(mail.recipient, 'rex@x.example');
+  assert.deepEqual((await anon.post('/api/v1/invest/reset/info', { token })).data, { needsCode: true });
+  const body = { token, password: 'a brand new investor password', confirm: 'a brand new investor password' };
+  assert.equal((await anon.post('/api/v1/invest/reset', { ...body, code: '000000' })).status, 401);
+  assert.equal((await anon.post('/api/v1/invest/reset', { ...body, confirm: 'different password!!', code: codeAt(secret, stepAt(now())) })).status, 400);
+  advance(31e3);
+  assert.equal((await anon.post('/api/v1/invest/reset', { ...body, code: codeAt(secret, stepAt(now())) })).status, 200);
+  // The old session is gone, the link can't be reused, and only the new password works.
+  assert.equal((await c.get('/api/v1/invest/me')).status, 401);
+  assert.equal((await anon.post('/api/v1/invest/reset/info', { token })).status, 400);
+  assert.equal((await anon.post('/api/v1/invest/signin', { email: 'rex@x.example', password: 'a long investor password' })).status, 401);
+  assert.equal((await anon.post('/api/v1/invest/signin', { email: 'rex@x.example', password: 'a brand new investor password' })).data.mfa, 'totp');
+  // Links expire after an hour.
+  const late = (await anon.post('/api/v1/invest/reset/request', { email: 'rex@x.example' })).data.demoToken;
+  advance(61 * 60e3);
+  assert.equal((await anon.post('/api/v1/invest/reset/info', { token: late })).status, 400);
+});

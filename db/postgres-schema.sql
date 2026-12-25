@@ -478,6 +478,10 @@ CREATE TABLE IF NOT EXISTS inv_sessions (
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, mfa_ok BIGINT NOT NULL DEFAULT 0, attempts BIGINT NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS inv_resets (
+  _rid BIGSERIAL,
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at BIGINT NOT NULL, used_at BIGINT, created_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS inv_interests (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, opportunity_id TEXT NOT NULL, created_at BIGINT NOT NULL, withdrawn_at BIGINT,

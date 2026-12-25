@@ -37,3 +37,4 @@
 .ad-kpis b span.iv-up, .ad-kpis b span.iv-down { font-size: inherit; font-weight: inherit; text-transform: none; letter-spacing: inherit; }
 .ad-kpis b span.iv-up { color: #067647; } .ad-kpis b span.iv-down { color: #b42318; }
 .iv-op .ad-muted svg { display: inline; vertical-align: -2px; }
+.iv-h { font-size: 18px; margin: 0; }

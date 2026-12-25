@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS inv_sessions (
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, mfa_ok INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS inv_resets (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS inv_interests (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, opportunity_id TEXT NOT NULL, created_at INTEGER NOT NULL, withdrawn_at INTEGER,
   UNIQUE (user_id, opportunity_id)
@@ -29,7 +32,8 @@ const SESSION_MS = 12 * 3600e3;
 const sha = s => createHash('sha256').update(String(s)).digest('hex');
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function makeInvestorPortal(db, { sealer, clock = now }) {
+export function makeInvestorPortal(db, { sealer, outbox = null, publicUrl = '', demo = false, clock = now }) {
+  const link = hash => `${process.env.INVEST_URL || publicUrl + '/invest'}#${hash}`;
   db.exec(SCHEMA);
   const fails = new Map();
 
@@ -119,7 +123,43 @@ export function makeInvestorPortal(db, { sealer, clock = now }) {
     db.run('UPDATE inv_interests SET withdrawn_at = ? WHERE user_id = ? AND opportunity_id = ? AND withdrawn_at IS NULL', clock(), u.id, String(opportunityId || ''));
     return { ok: true };
   }
+  // Forgotten password: a single-use link that expires in an hour. The same answer whether or not the email has an
+  // account. Investors who finished sign-up also need the current authenticator code, so a stolen inbox alone is not enough.
+  function requestReset(email) {
+    const u = db.get('SELECT * FROM inv_users WHERE email = ?', String(email || '').trim().toLowerCase());
+    if (!u) return { ok: true };
+    const recent = db.get('SELECT COUNT(*) AS n FROM inv_resets WHERE user_id = ? AND created_at > ?', u.id, clock() - 3600e3).n;
+    if (recent >= 3) return { ok: true }; // at most three links an hour
+    const token = randomBytes(24).toString('base64url');
+    db.run('INSERT INTO inv_resets (token_hash, user_id, expires_at, created_at) VALUES (?,?,?,?)', sha(token), u.id, clock() + 3600e3, clock());
+    outbox?.enqueue({ kind: 'invReset', channel: 'email', recipient: u.email, subject: 'Reset your RentWatch for Investors password',
+      body: `Reset your password with this link:\n${link('reset=' + token)}\n\nIt works once and expires in 1 hour.${u.totp_secret ? " You'll also need your authenticator app." : ''} If you didn't ask for this, ignore this email: your password stays the same.`,
+      dedupe: 'inv-reset:' + sha(token) });
+    return { ok: true, ...(demo ? { demoToken: token } : {}) };
+  }
+  function resetInfo(token) {
+    const r = db.get('SELECT * FROM inv_resets WHERE token_hash = ?', sha(token || ''));
+    if (!r || r.used_at || r.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
+    const u = db.get('SELECT totp_secret FROM inv_users WHERE id = ?', r.user_id);
+    return { needsCode: !!u?.totp_secret };
+  }
+  async function resetPassword(token, { password, confirm, code }) {
+    const r = db.get('SELECT * FROM inv_resets WHERE token_hash = ?', sha(token || ''));
+    if (!r || r.used_at || r.expires_at < clock()) throw bad('This link has expired or has already been used. Ask for a new one.');
+    const u = db.get('SELECT * FROM inv_users WHERE id = ?', r.user_id);
+    if (String(password || '').length < 12 || password !== confirm) throw bad('Use at least 12 characters and type the same password twice.');
+    if (u.totp_secret) {
+      const step = totp.check(sealer.open(u.totp_secret), code, { now: clock(), lastStep: u.totp_step ?? -1 });
+      if (step === null) throw new HttpError(401, 'Enter the current code from your authenticator app.');
+      db.run('UPDATE inv_users SET totp_step = ? WHERE id = ?', step, u.id);
+    }
+    db.run('UPDATE inv_users SET pw_hash = ? WHERE id = ?', await hashPassword(password), u.id);
+    db.run('UPDATE inv_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL', clock(), u.id); // every outstanding link
+    db.run('DELETE FROM inv_sessions WHERE user_id = ?', u.id); // signed out everywhere
+    fails.delete(u.email);
+    return { ok: true };
+  }
   function portfolio(u) { need(u); return samplePortfolio(); }
 
-  return { signUp, signIn, confirmMfa, context, signOut, me, opportunities, registerInterest, withdrawInterest, portfolio };
+  return { signUp, signIn, confirmMfa, requestReset, resetInfo, resetPassword, context, signOut, me, opportunities, registerInterest, withdrawInterest, portfolio };
 }

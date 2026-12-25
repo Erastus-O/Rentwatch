@@ -34,8 +34,11 @@ function Enrol({ enrol }) {
   </div>);
 }
 function Access({ onDone }) {
-  const [mode, setMode] = useState(page() === 'signup' ? 'signup' : 'signin');
-  const [v, setV] = useState({}), [err, setErr] = useState(''), [enrol, setEnrol] = useState(null), [busy, setBusy] = useState(false);
+  const resetToken = location.hash.startsWith('#reset=') ? location.hash.slice(7) : null;
+  const [mode, setMode] = useState(resetToken ? 'reset' : page() === 'signup' ? 'signup' : 'signin');
+  const [v, setV] = useState({}), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [enrol, setEnrol] = useState(null), [busy, setBusy] = useState(false), [reset, setReset] = useState(null);
+  useEffect(() => { if (resetToken) api('POST', '/api/v1/invest/reset/info', { token: resetToken }).then(setReset).catch(e => setErr(e.message)); }, []);
+  const go = m => e => { e?.preventDefault(); setMode(m); setErr(''); setMsg(''); };
   const interest = q().get('interest');
   const set = k => e => setV(x => ({ ...x, [k]: e.target.value }));
   const run = fn => async e => { e.preventDefault(); setErr(''); setBusy(true); try { await fn(); } catch (x) { setErr(x.message); } setBusy(false); };
@@ -54,7 +57,8 @@ function Access({ onDone }) {
       {mode === 'signin' && <form className="dv-form" onSubmit={run(async () => after(await api('POST', '/api/v1/invest/signin', { email: v.email, password: v.password })))}>
         <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
         <Input label="Password" type="password" autoComplete="current-password" value={v.password || ''} onChange={set('password')} />
-        <Err>{err}</Err><Button type="submit" disabled={busy}>Sign in</Button>
+        <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy}>Sign in</Button>
+        <Button type="button" variant="tertiary" size="sm" onClick={go('forgot')}>Forgotten password?</Button>
         <p className="ad-muted">New to RentWatch for Investors? <a href="#" onClick={e => { e.preventDefault(); setMode('signup'); setErr(''); }}>Create an account</a></p>
       </form>}
       {mode === 'signup' && <form className="dv-form" onSubmit={run(async () => {
@@ -69,6 +73,30 @@ function Access({ onDone }) {
         <Err>{err}</Err><Button type="submit" disabled={busy}>Create account</Button>
         <p className="ad-muted">Already have an account? <a href="#" onClick={e => { e.preventDefault(); setMode('signin'); setErr(''); }}>Sign in</a></p>
         <p className="ad-muted">We keep your name, email and the opportunities you mark, only for this account. <a href="/#for-investors">Back to For investors</a></p>
+      </form>}
+      {mode === 'forgot' && <form className="dv-form" onSubmit={run(async () => { await api('POST', '/api/v1/invest/reset/request', { email: v.email }); setMsg("If that email has an account, we've sent a link to reset your password. It works once and expires in 1 hour."); })}>
+        <p className="ad-muted">Enter the email you signed up with. We'll send you a link to choose a new password. You'll also need your authenticator app.</p>
+        <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
+        <Err>{err}</Err><Ok>{msg}</Ok>
+        <Button type="submit" disabled={busy || !!msg}>Send reset link</Button>
+        <Button type="button" variant="tertiary" size="sm" onClick={go('signin')}>Back to sign in</Button>
+      </form>}
+      {mode === 'reset' && <form className="dv-form" onSubmit={run(async () => {
+        if (v.password !== v.confirm) throw new Error('The two passwords are different.');
+        await api('POST', '/api/v1/invest/reset', { token: resetToken, password: v.password, confirm: v.confirm, code: v.code });
+        history.replaceState(null, '', location.pathname + '#signin'); setV({}); setMode('signin'); setMsg('Password changed. Sign in with your new password.');
+      })}>
+        <h2 className="iv-h">Choose a new password</h2>
+        {!reset && !err && <p className="ad-muted">Checking your link…</p>}
+        {reset && <>
+          <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
+          <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
+          {reset.needsCode && <Input label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />}
+          <Button type="submit" disabled={busy}>Change password</Button>
+        </>}
+        <Err>{err}</Err>
+        {err && <Button type="button" variant="tertiary" size="sm" onClick={() => { history.replaceState(null, '', location.pathname + '#signin'); go('forgot')(); }}>Ask for a new link</Button>}
+        <p className="ad-muted">Changing your password signs you out on every device.</p>
       </form>}
       {mode === 'mfa' && <form className="dv-form" onSubmit={run(finish)}>
         <Enrol enrol={enrol} />
@@ -214,7 +242,7 @@ export default function Invest() {
     api('POST', '/api/v1/invest/interests', { opportunityId: id }).catch(() => {}).finally(() => { location.hash = 'interests?added=' + id; load(); });
     return <p className="ad-muted" style={{ padding: 24 }}>Recording your interest…</p>;
   }
-  if (!me) return <Access onDone={load} />;
+  if (!me || location.hash.startsWith('#reset=')) return <Access onDone={load} />;
   const pg = page(), View = { portfolio: Portfolio, holding: Holding, opportunities: Opportunities, interests: Interests }[pg] || Portfolio;
   const title = pg === 'holding' ? null : (NAV.find(n => n[0] === pg) || NAV[0])[1];
   const signOut = async () => { await api('POST', '/api/v1/invest/signout').catch(() => {}); setMe(null); };

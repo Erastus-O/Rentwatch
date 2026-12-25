@@ -27,7 +27,7 @@ and emails a single-use 48-hour invitation. Partner, investment and handover cap
 
 The investor area is at https://rentwatch.org.uk/invest (`web/invest`, `src/server/investor-portal.js`, API
 `/api/v1/invest/*`), in illustration mode (Founder decision, 25 Dec 2026): investors sign up with a password and an
-authenticator app, browse the fictional public and private catalogue (`src/shared/invest-demo.js`), register interest
+authenticator app (forgotten password: a one-hour single-use emailed link plus the authenticator code; `INVEST_URL`), browse the fictional public and private catalogue (`src/shared/invest-demo.js`), register interest
 (no amount, reservation or payment) and see a sample portfolio. Every screen says "Illustration only. No investment is
 available." Real offers need an FCA-authorised partner and stay behind the switches in `src/server/investments.js`.
 
