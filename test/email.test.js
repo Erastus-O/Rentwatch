@@ -97,3 +97,20 @@ test('sign-in code and reset link are emailed straight away, with the code or li
     assert.match(reset.body.htmlContent, /<a href="https:\/\/app\.rentwatch\.org\.uk\/app#reset=/);
   } finally { env.close(); }
 });
+
+test('a server without an email key on a shared database leaves queued email for one that can send', async () => {
+  const { makeOutbox } = await import('../src/server/outbox.js');
+  const { openDb } = await import('../src/server/db.js');
+  const { makeRepo } = await import('../src/server/repo.js');
+  const { makeMailer } = await import('../src/server/mailer.js');
+  const db = openDb(':memory:', {}); const repo = makeRepo(db);
+  const admin = makeOutbox(db, repo, { mailer: makeMailer({}), sealSecret: 's', leaveForSender: true });
+  admin.enqueue({ kind: 'dev_invite', recipient: 'developer@rentwatch.org.uk', subject: 'Invitation', body: 'Join', dedupe: 'inv-1' });
+  await admin.process();
+  assert.equal(db.get(`SELECT status FROM outbox WHERE kind = 'dev_invite'`).status, 'queued');
+  const sent = [];
+  const site = makeOutbox(db, repo, { sealSecret: 's', mailer: makeMailer({ apiKey: 'k', allowlist: 'developer@rentwatch.org.uk', fetchImpl: async (u, o) => { sent.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ messageId: 'm1' }) }; } }) });
+  await site.process();
+  assert.equal(db.get(`SELECT status FROM outbox WHERE kind = 'dev_invite'`).status, 'sent');
+  assert.equal(sent[0].to[0].email, 'developer@rentwatch.org.uk');
+});

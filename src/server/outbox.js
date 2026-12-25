@@ -8,7 +8,9 @@ import { makeMailer, makeSealer, renderEmail } from './mailer.js';
 const LEASE_MS = 5 * 60e3; // a claimed message is not picked up again for 5 minutes
 const MAX_ATTEMPTS = 3;
 
-export function makeOutbox(db, repo, { delayMs = 30e3, mailer = makeMailer(), sealSecret, log = () => {} } = {}) {
+// leaveForSender: a server that cannot send email (no key) on a database shared with one that can leaves the
+// queue alone, so the other server sends it (the admin platform has no email key; the website and the app do).
+export function makeOutbox(db, repo, { delayMs = 30e3, mailer = makeMailer(), sealSecret, log = () => {}, leaveForSender = false } = {}) {
   // Other modules add job handlers (for example 'collect': submit a rent collection) and extra send checks.
   const handlers = {};
   let extraBlocks = () => [];
@@ -125,6 +127,7 @@ export function makeOutbox(db, repo, { delayMs = 30e3, mailer = makeMailer(), se
 
   // Safety checks and claims happen synchronously; sending is asynchronous. Resolves when every send has settled.
   function process() {
+    if (leaveForSender && mailer.mode === 'off') return Promise.resolve(0);
     const jobs = db.all(`SELECT * FROM outbox WHERE status = 'queued' AND available_at <= ? ORDER BY created_at LIMIT 50`, now());
     const runs = [];
     for (const job of jobs) {

@@ -68,7 +68,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
-  const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs, sealSecret, log, mailer: mailer || makeMailer({
+  const outbox = makeOutbox(db, repo, { delayMs: dispatchDelayMs, sealSecret, log, leaveForSender: database.driver === 'pg' && !mailer, mailer: mailer || makeMailer({
     apiKey: process.env.BREVO_API_KEY, from: process.env.EMAIL_FROM || undefined, fromName: process.env.EMAIL_FROM_NAME || undefined,
     replyTo: process.env.EMAIL_REPLY_TO, mode: process.env.EMAIL_MODE, allowlist: process.env.EMAIL_ALLOWLIST, demo }) });
   const sealer = makeSealer(sealSecret); // authenticator secrets are sealed at rest
