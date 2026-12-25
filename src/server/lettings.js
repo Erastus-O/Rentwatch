@@ -1126,11 +1126,14 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       if (dep > cap) throw unprocessable(`The deposit can be at most ${gbp(cap)} (${R.depositWeeks(cur.rentPence)} weeks' rent).`);
       next.depositPence = dep;
     }
+    const open = db.get(`SELECT * FROM lettings_envelopes WHERE tenancy_id = ? AND status IN ('draft','sent','partially_signed')`, tid);
+    if (open && sb.signatures.retrieve(open.provider_ref).signers.some(s => s.signed_at)) {
+      // Opened outside the change's transaction so the case survives the refusal.
+      caseFor('lettings:terms-after-sign:' + tid, { priority: 'P1', title: 'Terms change after someone signed', reason: 'Someone has already signed the current envelope. Legal review before changing or voiding it.', tenancyId: tid, orgId: l.org_id });
+      throw conflict('Someone has already signed. A legal reviewer must handle this change.');
+    }
     return db.tx(() => {
-      const open = db.get(`SELECT * FROM lettings_envelopes WHERE tenancy_id = ? AND status IN ('draft','sent','partially_signed')`, tid);
       if (open) {
-        const e = sb.signatures.retrieve(open.provider_ref);
-        if (e.signers.some(s => s.signed_at)) { caseFor('lettings:terms-after-sign:' + tid, { priority: 'P1', title: 'Terms change after someone signed', reason: 'Someone has already signed the current envelope. Legal review before changing or voiding it.', tenancyId: tid, orgId: l.org_id }); throw conflict('Someone has already signed. A legal reviewer must handle this change.'); }
         sb.signatures.void(open.provider_ref);
         db.run(`UPDATE lettings_envelopes SET status = 'voided', updated_at = ? WHERE id = ?`, clock(), open.id);
       }
@@ -1224,6 +1227,8 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       const allSigned = e.signers.every(s => s.signed_at);
       if (!current || e.termsVersion !== l.terms_version || !allSigned || e.final_hash !== row.hash || !e.certificate) {
         db.run(`UPDATE lettings_envelopes SET status = ?, updated_at = ? WHERE id = ?`, row.status === 'voided' ? 'voided' : 'declined', clock(), row.id);
+        // The current envelope failed: back to draft, so a fresh one can be issued after legal review.
+        if (current && l.stage === 'issued') moveLink(l, 'draft');
         caseFor('lettings:stale-envelope:' + row.id, { priority: 'P1', title: 'Signed envelope does not match the current agreement', reason: 'A completed envelope was for an old revision, missed a signer or its final document did not match. Not executed; legal review.', tenancyId: l.tenancy_id, orgId: l.org_id });
         return;
       }
