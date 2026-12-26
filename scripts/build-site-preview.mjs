@@ -2,6 +2,7 @@
 // Output: dist/site/index.html and dist/site/images/ (publish both). Its sign-up and demo links open the clickable demo
 // (set RW_APP_URL to point them elsewhere). Not part of the production app.
 import * as esbuild from 'esbuild';
+import { heldBack } from '../src/shared/release.js';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createApp } from '../src/server/app.js';
 
@@ -23,7 +24,7 @@ const APP_URL = process.env.RW_APP_URL || (LIVE ? 'https://app.rentwatch.org.uk/
 const r = await esbuild.build({
   entryPoints: ['web/site/main.jsx'], bundle: true, format: 'iife', jsx: 'automatic', minify: true, write: false,
   outdir: 'dist/site', target: ['es2022'], loader: { '.md': 'text' },
-  define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL), __RW_DEMO_URL__: JSON.stringify(DEMO_URL) },
+  define: { 'process.env.NODE_ENV': '"production"', __RW_APP_URL__: JSON.stringify(APP_URL), __RW_DEMO_URL__: JSON.stringify(DEMO_URL), __RW_HOLD_BACK__: JSON.stringify([...heldBack(process.env.RW_HOLD_BACK)]) },
 });
 const js = r.outputFiles.find(f => f.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');
 const css = r.outputFiles.find(f => f.path.endsWith('.css')).text.replace(/<\/style/gi, '<\\/style');

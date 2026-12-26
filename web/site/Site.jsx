@@ -11,7 +11,7 @@ import { ADVICE, TRIAL_LIMIT, PRICE, PREMIUM_PRICE, PLAN_FEATURES, TRIAL_DAYS, P
 import Developers from './Developers.jsx';
 import Investors from './Investors.jsx';
 import { OnboardPage } from './Onboard.jsx';
-import { appLink, PREVIEW, DEMO, DEVELOP, INVEST, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
+import { appLink, PREVIEW, DEMO, DEVELOP, INVEST, released, ext, HERO_IMG, Cta, Pill, SectionHead, Mark, Tick, gbp } from './bits.jsx';
 import RentSpace, { AlertLanding } from './RentSpace.jsx';
 import Partners from './Partners.jsx';
 import Legal, { LEGAL_PAGES } from './Legal.jsx';
@@ -28,7 +28,9 @@ const LANDLORD_MENU = [
   ['#pricing', 'Pricing', `One flat monthly price`, 'Receipt'],
 ];
 // The legal pages (#terms, #privacy, #cookies) also answer for their sections: #terms/1-who-we-are.
-export const pageOf = hash => (/^#start(\?|$)/.test(hash) ? 'start' : /^#(terms|privacy|cookies)(\/|$)/.test(hash) ? hash.slice(1).split('/')[0] : /^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
+const pageOfAny = hash => (/^#start(\?|$)/.test(hash) ? 'start' : /^#(terms|privacy|cookies)(\/|$)/.test(hash) ? hash.slice(1).split('/')[0] : /^#rent(\?|$)/.test(hash) ? 'rent' : /^#alerts(\?|$)/.test(hash) ? 'alerts' : hash === '#partners' ? 'partners' : /^#for-developers/.test(hash) ? 'developers' : /^#for-investors/.test(hash) ? 'investors' : 'landlords');
+// A held-back section (not yet released on this deployment) opens the landlord page instead.
+export const pageOf = hash => { const p = pageOfAny(hash); return p === 'developers' || p === 'investors' ? (released(p) ? p : 'landlords') : p; };
 
 function TopNav({ page }) {
   const [menu, setMenu] = useState(false), [sub, setSub] = useState(false);
@@ -63,8 +65,8 @@ function TopNav({ page }) {
           </li>
           <li><a href="#partners" {...cur('partners')} onClick={close}>For inventory companies</a></li>
           <li><a href="#rent" {...cur('rent')} onClick={close}>Rent a space</a></li>
-          <li><a href="#for-developers" {...cur('developers')} onClick={close}>For developers</a></li>
-          <li><a href="#for-investors" {...cur('investors')} onClick={close}>For investors</a></li>
+          {released('developers') && <li><a href="#for-developers" {...cur('developers')} onClick={close}>For developers</a></li>}
+          {released('investors') && <li><a href="#for-investors" {...cur('investors')} onClick={close}>For investors</a></li>}
           <li className="links-cta"><Cta kind="tertiary" size="sm" href={area.signin}>{area.signinLabel}</Cta></li>
           <li className="links-cta"><Cta size="sm" href={area.main[0]}>{area.main[1]}</Cta></li>
         </ul>
@@ -414,8 +416,8 @@ function Closing() {
 function Footer() {
   const cols = [
     ['For landlords', [['#features', 'Managing properties'], ['#payments', 'Rent payments'], ['#pricing', 'Pricing'], [DEMO, 'Live demo']]],
-    ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], ['#for-developers', 'For developers'], ['#for-investors', 'For investors']]],
-    ['Get started', [[(START + '?plan=trial'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], [DEVELOP, 'Developer sign in'], [INVEST + '#signin', 'Investor log in']]],
+    ['Products', [['#top', 'For landlords'], ['#partners', 'For inventory companies'], ['#rent', 'Rent a space'], released('developers') && ['#for-developers', 'For developers'], released('investors') && ['#for-investors', 'For investors']].filter(Boolean)],
+    ['Get started', [[(START + '?plan=trial'), 'Start free trial'], [appLink('signin'), 'Landlord and tenant sign in'], [appLink('invite'), 'I have a tenant invite'], released('developers') && [DEVELOP, 'Developer sign in'], released('investors') && [INVEST + '#signin', 'Investor log in']].filter(Boolean)],
     ['Free, independent help', ADVICE.slice(0, 4).map(([n, u]) => [u, n])],
     ['Legal', [['#terms', 'Terms of use'], ['#privacy', 'Privacy notice'], ['#cookies', 'Cookies']]],
   ];

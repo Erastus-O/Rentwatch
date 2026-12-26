@@ -78,3 +78,16 @@ precedence over the general preview demo settings:
 - email: `EMAIL_MODE=allowlist` with `EMAIL_ALLOWLIST`; `BREVO_API_KEY` and the Stripe **test** keys only if wanted
 
 Secrets (`DATABASE_URL`, `APP_SECRET`, keys) are added by the Founder in the Vercel dashboard, never in git or chat.
+
+## Release batches
+
+Production releases the platform in batches. `RW_HOLD_BACK` (Vercel, **Production** only, on all three projects) lists
+the areas not yet released; `src/shared/release.js` says which pages and APIs each area covers. A held-back area is
+hidden from the website (navigation, footer, its page) and every server answers its pages and APIs with 404.
+Staging and localhost leave `RW_HOLD_BACK` unset, so they show everything.
+
+| Batch | Released on production |
+|---|---|
+| 1 (26 Dec 2026) | Website, landlord and tenant app, onboarding, admin. Held back: `developers,investors` |
+
+To release an area: remove it from `RW_HOLD_BACK` on the three projects' Production settings and redeploy production.

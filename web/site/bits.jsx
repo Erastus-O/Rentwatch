@@ -17,6 +17,9 @@ export const appLink = hash => (APP_IS_DEMO ? (hash === 'signin' ? LIVE_APP + '#
 // Areas served by the website itself.
 export const DEVELOP = '/develop';
 export const INVEST = '/invest';
+// Areas held back from this build (release batches, src/shared/release.js): production hides developers and investors.
+const HOLD_BACK = typeof __RW_HOLD_BACK__ !== 'undefined' ? __RW_HOLD_BACK__ : [];
+export const released = area => !HOLD_BACK.includes(area);
 // Other sites open in a new tab; RentWatch's own addresses (the app, the website) open in the same tab.
 export const ext = href => (/^https?:/.test(href) && !/^https:\/\/([a-z-]+\.)?rentwatch\.org\.uk(\/|$)/.test(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
 

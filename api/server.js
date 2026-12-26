@@ -7,6 +7,7 @@
 import pg from 'pg'; // traced into the bundle for the database worker
 import { waitUntil } from '@vercel/functions';
 import { createApp } from '../src/server/app.js';
+import { heldBack, heldArea } from '../src/shared/release.js';
 
 void pg;
 const env = process.env;
@@ -14,6 +15,8 @@ let app, lastJobs = 0, seeding = null;
 // A private demo deployment (DEMO_MODE=true with RW_DB=pglite, preview only): an in-memory database loaded with the
 // fictional demo data. createApp refuses to seed a real Postgres database, so this can't touch Supabase.
 const DEMO_DB = env.DEMO_MODE === 'true' && env.RW_DB === 'pglite';
+// Areas not yet released on this deployment (src/shared/release.js). Production: developers,investors.
+const HELD = heldBack(env.RW_HOLD_BACK);
 // Stripe's webhooks arrive here too, because the app is behind Vercel's sign-in until launch.
 // The developer workspace and the investor area (illustration mode) are served here too (its page, bundle and /api/v1/dev/*), so pilot developers can use it
 // while the landlord app stays closed. Nothing else of the app.
@@ -61,6 +64,7 @@ export default async function handler(req, res) {
   const u = new URL(req.url, 'http://local');
   const p = u.searchParams.get('__p');
   if (p !== null) { u.searchParams.delete('__p'); req.url = (p.startsWith('/') ? p : '/' + p) + (u.search || ''); }
+  if (heldArea(req.url, HELD)) { res.statusCode = 404; res.setHeader('Content-Type', 'text/plain; charset=utf-8'); return res.end('Not found'); }
   if (env.RW_SURFACE === 'app' && (req.url === '/' || req.url.startsWith('/?'))) req.url = '/app' + req.url.slice(1); // the app's home is the app, not the website
   // The website serves static pages; this function answers only its public forms (home listings, enquiries and
   // viewings, alerts, partner applications, investor updates, developer access requests). Nothing else of the app.

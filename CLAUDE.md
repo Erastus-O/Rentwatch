@@ -23,6 +23,8 @@ endpoints (`/api/v1/webhooks/stripe/platform|connect`, since the app is behind V
 **Environments:** localhost → staging → production (`docs/ENVIRONMENTS.md`). The branch `staging` deploys
 https://staging.rentwatch.org.uk, https://staging-app.rentwatch.org.uk and https://staging-admin.rentwatch.org.uk with
 its own Supabase database and branch-scoped Preview env vars, behind Vercel's sign-in; promote with a fast-forward merge.
+**Release batches:** production hides areas listed in `RW_HOLD_BACK` (Production env, all three projects; `src/shared/release.js`).
+Batch 1 (Founder, 26 Dec 2026): landlord and tenant only; `RW_HOLD_BACK=developers,investors`. Staging and localhost show everything.
 
 The developer workspace (For Developers, FRD F01–F19) is served at `/develop` by the app and, while the app is closed, publicly by the website (https://rentwatch.org.uk/develop; `SITE_DEV` in `api/server.js`, `DEVELOP_URL` for email links) (`web/develop`,
 `src/server/devspace.js`, API `/api/v1/dev/*`). Developer members have their own identity, authenticator app and
