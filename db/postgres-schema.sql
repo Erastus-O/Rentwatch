@@ -580,9 +580,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS lettings_resolution_open ON lettings_resolutio
 CREATE TABLE IF NOT EXISTS lettings_refunds (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
-  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at BIGINT, created_at BIGINT NOT NULL
+  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at BIGINT, created_at BIGINT NOT NULL,
+  route TEXT NOT NULL DEFAULT 'original_payment' CHECK (route IN ('original_payment','bank_transfer')), doc TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS lettings_refund_one_open ON lettings_refunds(resolution_id) WHERE status IN ('pending','unknown');
+CREATE TABLE IF NOT EXISTS lettings_refund_payees (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, user_id TEXT NOT NULL, payee_name TEXT NOT NULL, account_sealed TEXT NOT NULL, account_last4 TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('submitted','verified','rejected','superseded','used')), doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_payee_one_open ON lettings_refund_payees(resolution_id) WHERE status IN ('submitted','verified');
 CREATE TABLE IF NOT EXISTS lettings_inbox (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL,

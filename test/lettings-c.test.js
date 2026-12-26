@@ -180,9 +180,15 @@ test('landlord refusal starts the 7-day refund clock; no automatic retention; re
   view = (await myApp(A.a, A.id)).reservation;
   assert.equal(view.refunds[0].status, 'failed'); assert.notEqual(view.status, 'refunded');
   assert.ok(db.get(`SELECT priority FROM cases WHERE key = ?`, 'lettings:refund-failed:' + st.data.refundId));
+  // D-0007: after a definite failure the landlord only requests a replacement; a finance staff member approves it.
   const st2 = await o.post(`/api/lettings/resolutions/${rs.id}/refund`);
-  await A.a.post(`/api/lettings/sandbox/refunds/${st2.data.refundId}`, { outcome: 'succeeded' });
-  await A.a.post(`/api/lettings/sandbox/refunds/${st2.data.refundId}`, { outcome: 'succeeded' });
+  assert.equal(st2.status, 202, JSON.stringify(st2.data));
+  const finC = await staff(env, 'Farah', ['finance']);
+  const ok2 = await finC.post(`/api/v1/ops/actions/${st2.data.actionId}/decide`, { decision: 'approved' });
+  assert.equal(ok2.data.status, 'done', JSON.stringify(ok2.data));
+  const rep2 = ok2.data.result.refundId;
+  await A.a.post(`/api/lettings/sandbox/refunds/${rep2}`, { outcome: 'succeeded' });
+  await A.a.post(`/api/lettings/sandbox/refunds/${rep2}`, { outcome: 'succeeded' });
   assert.equal(resOf(A.id).status, 'refunded');
   assert.equal(db.get(`SELECT COUNT(*) AS n FROM lettings_journal WHERE type = 'holding_refunded'`).n, 1, 'returned once');
   void L; advance(0);

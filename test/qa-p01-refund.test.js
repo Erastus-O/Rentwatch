@@ -5,6 +5,7 @@
 //
 // Convention: an expectation the build does not meet yet is marked `todo` with its QA defect or gap ID, so the
 // assertion records the expected behaviour without failing `npm test`. Remove `todo` once fixed.
+// Run 2 E3 was the last `todo` (QA-P01-G2); it became a normal test when the Founder approved D-0007 (26 Dec 2026).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, setClock } from './helpers.js';
@@ -189,11 +190,25 @@ test('P01 run 2: definitive failure, finance-approved replacement, only one repl
     assert.ok(s2.cases.some(c => c.startsWith('lettings:refund-failed:') && /:(P0|P1):/.test(c)));
   });
 
-  // Replacement requested by the landlord (no finance involvement).
+  // Replacement requested by the landlord. D-0007 (Founder, 26 Dec 2026): a request, not an action; a finance staff
+  // member who did not request it approves it.
   const rl = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
-  log.push(snapshot(ctx, `E3 landlord requested a replacement (HTTP ${rl.status})`));
-  await t.test('E3 a replacement after a definite failure needs finance approval (landlord alone is refused)', { todo: 'QA-P01-G2: landlord can start a replacement; no finance approval step exists' }, () => {
-    assert.ok([403, 409, 422].includes(rl.status), `HTTP ${rl.status}`);
+  const s3 = snapshot(ctx, `E3 landlord requested a replacement (HTTP ${rl.status})`); log.push(s3);
+  await t.test('E3 a replacement after a definite failure needs finance approval: the landlord\'s request moves no money (D-0007)', () => {
+    assert.equal(rl.status, 202, JSON.stringify(rl.data));
+    assert.equal(rl.data.status, 'AWAITING_APPROVAL');
+    assert.deepEqual(s3.record.localRefunds, s2.record.localRefunds, 'no new refund attempt');
+    assert.deepEqual(s3.provider, s2.provider, 'nothing new at the provider');
+    assert.equal(s3.journal.refundEntries, 0); assert.equal(s3.outstandingPence, AMOUNT);
+    assert.equal(s3.record.resolution, 'failed');
+  });
+  const dup = await fin.post(`/api/v1/ops/lettings/resolutions/${ctx.rs.id}/refund`);
+  await t.test('E3b a second request while one awaits approval is refused', () => { assert.equal(dup.status, 409); });
+  const ap = await fin.post(`/api/v1/ops/actions/${rl.data.actionId}/decide`, { decision: 'approved' });
+  log.push(snapshot(ctx, `E3c finance approved the landlord's request (${ap.data.status})`));
+  await t.test('E3c a finance staff member who did not request it approves; one replacement is sent', () => {
+    assert.equal(ap.data.status, 'done', JSON.stringify(ap.data));
+    assert.equal(db.all('SELECT id FROM lettings_refunds WHERE resolution_id = ?', ctx.rs.id).length, 2);
   });
 
   // A second replacement while the first replacement is pending is refused.
@@ -240,9 +255,12 @@ test('P01 run 3: succeeded then failed refund is reversed before any replacement
     assert.equal(s2.outstandingPence, AMOUNT, `outstanding ${s2.outstandingPence}`);
     assert.notEqual(view.status, 'refunded');
   });
+  // D-0007: the landlord requests the replacement and a finance staff member approves it.
   const r2 = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
-  if (r2.status === 200) await ctx.a.post(`/api/lettings/sandbox/refunds/${r2.data.refundId}`, { outcome: 'succeeded' });
-  const s3 = snapshot(ctx, `E3 replacement requested (HTTP ${r2.status}) and settled`);
+  const ap = r2.status === 202 ? await fin.post(`/api/v1/ops/actions/${r2.data.actionId}/decide`, { decision: 'approved' }) : null;
+  const repId = ap?.data.result?.refundId;
+  if (repId) await ctx.a.post(`/api/lettings/sandbox/refunds/${repId}`, { outcome: 'succeeded' });
+  const s3 = snapshot(ctx, `E3 replacement requested (HTTP ${r2.status}), approved (${ap?.data.status}) and settled`);
   await t.test('E3 after the replacement the books match the provider: net returned 27692p, outstanding 0', () => {
     assert.equal(s3.journal.refundedPence, s3.providerReturnedPence); assert.equal(s3.outstandingPence, 0);
   });

@@ -36,6 +36,22 @@ const Timeline = ({ events }) => (
     <Log items={events.slice().reverse().map((e, i) => <li key={i}><b>{fT(e.at)}</b> · {e.actor}: {e.text}</li>)} empty="Nothing yet." />
   </Details>
 );
+// D-0008: if the refund to the original payment cannot go through, the lead tenant adds a UK bank account in their own
+// name here (signed in, password entered again). Only the last four digits are ever shown back.
+function RefundRoute({ rr, name, dialog }) {
+  const p = rr.payee, open = p && ['submitted', 'verified'].includes(p.status);
+  return (<>
+    {rr.replacementRequested && <Note>Your refund did not go through. A replacement has been requested and is waiting for approval by our finance team.</Note>}
+    {p?.status === 'submitted' && <Note>Bank details ending {p.accountEnding} added. A RentWatch finance team member will contact you on the contact details we already held to confirm them. We will never ask you to change them by email or phone.</Note>}
+    {p?.status === 'verified' && <Note>Bank details ending {p.accountEnding} confirmed. The transfer needs a second approval before it is sent (sandbox).</Note>}
+    {p?.status === 'rejected' && <Note>We could not confirm the bank details you added, so nothing was sent to them. Add your details again, or contact support.</Note>}
+    {!open && <Row><Btn kind="secondary" onClick={() => dialog({ title: 'Bank details for your refund (sandbox)', ok: 'Add bank details',
+      intro: <Note>Only if the refund to your original payment can't go through. The account must be a UK bank account in your own name ({name}). Never enter details someone sent you. Test mode: use fictional details only.</Note>,
+      fields: [{ name: 'accountName', label: 'Name on the account', required: true, value: name || '' }, { name: 'sortCode', label: 'Sort code (6 digits)', required: true }, { name: 'accountNumber', label: 'Account number (8 digits)', required: true },
+        { name: 'ukAccountInOwnName', label: 'This is a UK bank account in my own name', type: 'checkbox' }, { name: 'password', label: 'Your RentWatch password (to confirm it is you)', type: 'password', required: true }],
+      submit: v => api('POST', `/api/lettings/resolutions/${rr.resolutionId}/payee`, { ...v, ukAccountInOwnName: !!v.ukAccountInOwnName }) }, r => `Bank details ending ${r.accountEnding} added. We will contact you to confirm them.`)}>Add bank details for the refund</Btn></Row>}
+  </>);
+}
 // Sandbox checkout: the browser never confirms a payment; these buttons ask the sandbox provider to send its events.
 function SandboxPay({ attempt, act }) {
   if (!attempt || !['pending', 'processing', 'unknown', 'created'].includes(attempt.status)) return null;
@@ -185,7 +201,8 @@ function TenantApp({ a, act, dialog }) {
           {res.deadline && <KeyVals items={[['Received', fD(res.receivedDate)], ['Deadline to enter the agreement', fD(res.deadline) + ' (changes only if both sides agree in writing)']]} />}
           {res.changes.filter(c => c.status === 'proposed').map(c => <Gate key={c.id} tone="wait">{c.side === 'landlord' ? 'The landlord proposes' : 'You proposed'} moving the deadline to {fD(c.agreed)}.{c.side === 'landlord' && lead && <> <Btn kind="link" onClick={() => act(() => api('POST', `/api/lettings/deadline-agreements/${c.id}/accept`), 'Deadline change agreed in writing')}>Agree in writing</Btn></>}</Gate>)}
           {res.resolutions.filter(x => x.status !== 'superseded').map(x => <Note key={x.id}>{x.type === 'REFUND' ? 'Refund' : x.type.startsWith('CREDIT') ? 'Credited by agreement' : 'Kept after review'} of {gbp(x.amountPence)}: {x.status === 'completed' ? 'done' : x.status}{x.type === 'REFUND' && x.status !== 'completed' ? ` (due by ${fD(x.due)})` : ''}.</Note>)}
-          {res.refunds.map(f => <Note key={f.id}>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (confirmed by the provider)' : f.status === 'failed' ? 'failed, support is following it up' : f.status === 'over_cap' ? 'being checked by support' : f.status === 'unknown' ? 'sent, waiting for the provider to confirm' : 'on its way, not yet confirmed'}.</Note>)}
+          {res.refunds.map(f => <Note key={f.id}>Refund {gbp(f.amountPence)}{f.route === 'bank_transfer' ? ` by bank transfer${f.accountEnding ? ` to your account ending ${f.accountEnding}` : ''}` : ''}: {f.status === 'succeeded' ? (f.route === 'bank_transfer' ? 'returned (confirmed on the bank statement)' : 'returned (confirmed by the provider)') : f.status === 'failed' ? 'did not go through, support is following it up' : f.status === 'over_cap' ? 'being checked by support' : f.status === 'unknown' ? 'sent, waiting for the provider to confirm' : 'on its way, not yet confirmed'}.</Note>)}
+          {lead && res.refundRoute && <RefundRoute rr={res.refundRoute} name={a.people.find(p => p.you)?.name} dialog={dialog} />}
         </>}
       </>}
 
@@ -324,13 +341,13 @@ function LandlordApp({ a, L, act, dialog, back }) {
             <Gate key={x.id} tone={x.status === 'completed' ? 'ok' : 'wait'} title={`${x.type === 'REFUND' ? 'Refund' : x.type.startsWith('CREDIT') ? 'Credited by agreement' : 'Kept after review'}: ${gbp(x.amountPence)}`}>
               <p>{x.status === 'completed' ? 'Done.' : `Due by ${fD(x.due)} (statutory date; trigger: ${x.trigger.replace(/_/g, ' ')}).`} {x.status === 'proposed' ? 'Retention review requested: RentWatch reviewers decide, with two people, before the refund date.' : ''}</p>
               {['due', 'failed'].includes(x.status) && <Row>
-                <Btn kind="primary" onClick={() => act(() => api('POST', `/api/lettings/resolutions/${x.id}/refund`), 'Refund started (sandbox)')}>Refund (sandbox)</Btn>
+                <Btn kind="primary" onClick={() => act(() => api('POST', `/api/lettings/resolutions/${x.id}/refund`), r => (r.status === 'AWAITING_APPROVAL' ? r.message : 'Refund started (sandbox)'))}>{x.status === 'failed' ? 'Request a replacement refund' : 'Refund (sandbox)'}</Btn>
                 {x.status === 'due' && x.trigger !== 'late_payment' && <Btn kind="tertiary" onClick={() => dialog({ title: 'Ask to keep the holding deposit', intro: <Note>Only in the limited cases the law allows, with written reasons the applicant receives. Affordability, changing your mind or a provider delay are never reasons. Two RentWatch reviewers must approve before the refund date, otherwise it is refunded.</Note>, ok: 'Ask for review',
                   fields: [{ name: 'ground', label: 'Lawful ground', type: 'select', options: R.RETENTION_GROUNDS, required: true }, { name: 'reasons', label: 'Written reasons for the applicant', type: 'textarea', required: true }, { name: 'evidence', label: 'Evidence reference' }],
                   submit: v => api('POST', `/api/lettings/resolutions/${x.id}/retention`, v) }, 'Review requested')}>Ask to keep it (legal review)</Btn>}
               </Row>}
             </Gate>))}
-          {res.refunds.map(f => <Row key={f.id} className="tight"><Note>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (provider confirmed)' : f.status === 'unknown' ? 'outcome unknown, being checked with the provider' : f.status === 'over_cap' ? 'held: would exceed the amount received' : f.status}.</Note>{f.status === 'pending' && <><Btn size="xs" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'succeeded' }), 'Sandbox: refund confirmed')}>Sandbox: refund succeeds</Btn><Btn size="xs" kind="tertiary" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'failed' }), 'Sandbox: refund failed')}>Sandbox: refund fails</Btn></>}</Row>)}
+          {res.refunds.map(f => <Row key={f.id} className="tight"><Note>Refund {gbp(f.amountPence)}{f.route === 'bank_transfer' ? ' (bank transfer to the tenant)' : ''}: {f.status === 'succeeded' ? 'returned (provider confirmed)' : f.status === 'unknown' ? 'outcome unknown, being checked with the provider' : f.status === 'over_cap' ? 'held: would exceed the amount received' : f.status}.</Note>{f.status === 'pending' && f.route !== 'bank_transfer' && <><Btn size="xs" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'succeeded' }), 'Sandbox: refund confirmed')}>Sandbox: refund succeeds</Btn><Btn size="xs" kind="tertiary" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'failed' }), 'Sandbox: refund failed')}>Sandbox: refund fails</Btn></>}</Row>)}
         </>}
       </Panel>
 

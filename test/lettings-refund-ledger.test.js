@@ -135,7 +135,10 @@ test('D4: a late success over the cap is held (no journal, no second message) wi
   const ctx = await dueRefund('Ledger Cap Fictional');
   const r1 = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
   await ctx.a.post(`/api/lettings/sandbox/refunds/${r1.data.refundId}`, { outcome: 'failed' });
-  const r2 = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
+  // D-0007: the landlord requests the replacement; finance approves it.
+  const req = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
+  assert.equal(req.status, 202, JSON.stringify(req.data));
+  const r2 = { data: (await fin.post(`/api/v1/ops/actions/${req.data.actionId}/decide`, { decision: 'approved' })).data.result };
   await ctx.a.post(`/api/lettings/sandbox/refunds/${r2.data.refundId}`, { outcome: 'succeeded' });
   const first = refunds(ctx.rs.id)[0];
   deliver(sbx().simulateRefund(first.provider_ref, 'succeeded'));

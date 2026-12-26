@@ -373,16 +373,27 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   const switches = () => Object.entries(switchDefs).map(([key, d]) => ({ key, label: d.label, enabled: isOn(key) }));
 
   /* ---------- two-person actions ---------- */
-  const handlers = {};
-  const onApproved = (kind, fn) => { handlers[kind] = fn; };
-  function request(s, kind, payload, reason) {
-    requireStaff(s);
+  const handlers = {}, prechecks = {};
+  // precheck (optional) runs before an approval is recorded; if it throws, the action stays pending and the approver
+  // gets the error (for example "the refund is no longer in a state that allows a replacement").
+  const onApproved = (kind, fn, { precheck } = {}) => { handlers[kind] = fn; if (precheck) prechecks[kind] = precheck; };
+  const insertAction = (by, kind, payload, reason) => {
     if (!twoPerson[kind]) throw bad('Unknown action.');
     if (!reason) throw bad('Give a reason.');
     const id = 'act_' + uid();
-    db.run(`INSERT INTO ops_actions (id, kind, payload, reason, requested_by, status, created_at) VALUES (?,?,?,?,?, 'pending', ?)`, id, kind, JSON.stringify(payload), reason, s.id, clock());
-    audit(s.id, 'action.request', id, kind);
+    db.run(`INSERT INTO ops_actions (id, kind, payload, reason, requested_by, status, created_at) VALUES (?,?,?,?,?, 'pending', ?)`, id, kind, JSON.stringify(payload), reason, by, clock());
+    audit(by, 'action.request', id, kind);
     return { id, kind, status: 'pending' };
+  };
+  function request(s, kind, payload, reason) {
+    requireStaff(s);
+    return insertAction(s.id, kind, payload, reason);
+  }
+  // A request made by someone outside the staff platform (for example a landlord asking for a replacement refund).
+  // Server code only: `by` names the requester ('landlord:<user id>'), who can never approve it (no staff session).
+  function requestFor(by, kind, payload, reason) {
+    if (!/^[a-z]+:[\w-]+$/.test(String(by || ''))) throw bad('Unknown requester.');
+    return insertAction(by, kind, payload, reason);
   }
   // The approver must hold an approving role and must not be the requester. If nobody else is available the item
   // simply stays pending.
@@ -393,6 +404,7 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (a.status !== 'pending') throw conflict(`This action was already ${a.status}.`);
     if (a.requested_by === s.id) { audit(s.id, 'action.self_approval.denied', id); throw new HttpError(403, 'You can not approve your own request. A second authorised person must approve it.'); }
     if (!has(s, ...twoPerson[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${twoPerson[a.kind].join(', ')}.`);
+    if (decision !== 'rejected' && prechecks[a.kind]) await prechecks[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id });
     if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id); audit(s.id, 'action.reject', id); return { id, status: 'rejected' }; }
     db.run(`UPDATE ops_actions SET status = 'approved', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id);
     audit(s.id, 'action.approve', id, a.kind);
@@ -420,5 +432,5 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   }
 
   return { demo, extend, canSeeTeam, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
-    setProviderPending, isOn, pause, switches, request, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
+    setProviderPending, isOn, pause, switches, request, requestFor, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
 }

@@ -126,6 +126,38 @@ export function makeSandbox(db, { secret, clock = now }) {
     },
   };
 
+  /* ---------- bank transfer (D-0008 alternate refund route; sandbox only, no bank and no money) ----------
+     Stands in for sending a refund by bank transfer and for the bank statement Finance checks it against. It never
+     receives full account details: only the payee record id and the last four digits, which is all the sandbox needs. */
+  const bank = {
+    transfer({ amount, idemKey, payeeId, accountEnding }) {
+      const existing = db.get('SELECT ref FROM lettings_sandbox WHERE idem_key = ?', idemKey);
+      if (existing) return get(existing.ref);
+      const ref = 'bt_sbx_' + uid();
+      return put(ref, 'transfer', { ref, amount, currency: 'gbp', payeeId, accountEnding, status: 'submitted', env: SANDBOX.env }, idemKey);
+    },
+    retrieve: ref => get(ref),
+    // The bank reports the transfer paid or returned: a (synthetic) statement line Finance matches it against.
+    simulate(ref, outcome) {
+      const t = get(ref);
+      if (!t || !String(ref).startsWith('bt_sbx_')) throw notFound();
+      if (!['paid', 'returned'].includes(outcome)) throw bad('Unknown transfer scenario.');
+      if (t.status !== 'submitted') throw bad('This transfer already has a statement line.');
+      t.status = outcome; put(ref, 'transfer', t);
+      const line = 'stl_sbx_' + uid();
+      put(line, 'statement', { ref: line, transferRef: ref, amount: t.amount, currency: 'gbp', status: outcome, date: new Date(clock()).toISOString().slice(0, 10), env: SANDBOX.env });
+      return { statementRef: line, status: outcome };
+    },
+    statementLine: ref => { const r = db.get(`SELECT doc FROM lettings_sandbox WHERE ref = ? AND kind = 'statement'`, String(ref || '')); return r ? JSON.parse(r.doc) : null; },
+  };
+  // Out-of-band payee confirmation (synthetic): a finance staff member contacts the tenant on a channel recorded before
+  // the refund failed. Scenarios: confirmed, not_confirmed (the tenant says the details are not theirs), no_answer.
+  const payeeCheck = ({ payeeId, channel, scenario = 'confirmed' }) => {
+    if (!['confirmed', 'not_confirmed', 'no_answer'].includes(scenario)) throw bad('Unknown payee check scenario.');
+    const ref = 'pc_sbx_' + uid();
+    return put(ref, 'payee_check', { ref, payeeId, channel, outcome: scenario, at: clock(), env: SANDBOX.env });
+  };
+
   /* ---------- verification ---------- */
   const VERIFY_OUTCOMES = { verified: 'verified', pending: 'pending', mismatch: 'action_required', unavailable: 'unavailable', expired: 'action_required', disputed: 'disputed' };
   const verification = {
@@ -215,5 +247,5 @@ export function makeSandbox(db, { secret, clock = now }) {
     return JSON.stringify(out);
   }
 
-  return { sign, verify, event, payments, verification, signatures, advise, MODEL_VERSION: 'sandbox-stub-1' };
+  return { sign, verify, event, payments, bank, payeeCheck, verification, signatures, advise, MODEL_VERSION: 'sandbox-stub-1' };
 }

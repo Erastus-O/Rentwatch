@@ -885,6 +885,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       } else {
         out = await r.handler(args);
       }
+      if (out && out.__status) return send(res, out.__status, out.body); // e.g. 202 for a request awaiting approval
       if (out && out.raw !== undefined) { res.writeHead(200, { 'Content-Type': out.type }); return res.end(out.raw); }
       return send(res, 200, out ?? { ok: true });
     } catch (e) {

@@ -16,7 +16,7 @@
 //   - no application, referencing or viewing fee exists; the holding deposit is optional and capped at one week.
 import { createHash } from 'node:crypto';
 import { uid, sha256, bad, notFound, conflict, HttpError } from './repo.js';
-import { hashPassword } from './auth.js';
+import { hashPassword, verifyPassword } from './auth.js';
 import { newTenancyDoc, setupStep } from './commands.js';
 import { makeSandbox, SANDBOX, ProviderTimeout } from './lettings-sandbox.js';
 import { now, T0, addDays, isISODate, isoFromMs, gbp, fD, homeAddress, TERMS_VERSION, EVID } from '../shared/domain.js';
@@ -93,9 +93,15 @@ CREATE TABLE IF NOT EXISTS lettings_resolutions (
 CREATE UNIQUE INDEX IF NOT EXISTS lettings_resolution_open ON lettings_resolutions(reservation_id) WHERE status IN ('due','proposed','approved','processing','failed');
 CREATE TABLE IF NOT EXISTS lettings_refunds (
   id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
-  amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at INTEGER, created_at INTEGER NOT NULL
+  amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at INTEGER, created_at INTEGER NOT NULL,
+  route TEXT NOT NULL DEFAULT 'original_payment' CHECK (route IN ('original_payment','bank_transfer')), doc TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS lettings_refund_one_open ON lettings_refunds(resolution_id) WHERE status IN ('pending','unknown');
+CREATE TABLE IF NOT EXISTS lettings_refund_payees (
+  id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, user_id TEXT NOT NULL, payee_name TEXT NOT NULL, account_sealed TEXT NOT NULL, account_last4 TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('submitted','verified','rejected','superseded','used')), doc TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_payee_one_open ON lettings_refund_payees(resolution_id) WHERE status IN ('submitted','verified');
 CREATE TABLE IF NOT EXISTS lettings_inbox (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL,
   payload TEXT NOT NULL, received_at INTEGER NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, note TEXT,
@@ -154,21 +160,31 @@ CREATE TABLE IF NOT EXISTS lettings_move_in (
 `;
 
 const J = s => (s ? JSON.parse(s) : {});
-// Databases created before refunds gained 'unknown' and 'over_cap' (QA-P01, 26 Dec 2026). Demo databases only.
+// Databases created before refunds gained 'unknown' and 'over_cap' (QA-P01, 26 Dec 2026), or before refunds gained a
+// route and a doc (D-0007/D-0008, 26 Dec 2026). Demo databases only.
+const ROUTE_COL = `route TEXT NOT NULL DEFAULT 'original_payment' CHECK (route IN ('original_payment','bank_transfer'))`;
 export function migrateRefunds(db) {
   let sql = null;
   try { sql = db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lettings_refunds'`)?.sql; }
   catch {
     const c = db.get(`SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = 'lettings_refunds' AND c.conname = 'lettings_refunds_status_check' AND t.relnamespace = to_regnamespace(current_schema())`);
     if (c && !String(c.def).includes('unknown')) db.exec(`ALTER TABLE lettings_refunds DROP CONSTRAINT lettings_refunds_status_check; ALTER TABLE lettings_refunds ADD CONSTRAINT lettings_refunds_status_check CHECK (status IN ('pending','unknown','succeeded','failed','over_cap'))`);
+    if (c) db.exec(`ALTER TABLE lettings_refunds ADD COLUMN IF NOT EXISTS ${ROUTE_COL}; ALTER TABLE lettings_refunds ADD COLUMN IF NOT EXISTS doc TEXT`);
     return;
   }
-  if (sql && !sql.includes("'unknown'")) db.exec(`ALTER TABLE lettings_refunds RENAME TO lettings_refunds_old;
+  if (!sql) return;
+  if (!sql.includes("'unknown'")) {
+    db.exec(`ALTER TABLE lettings_refunds RENAME TO lettings_refunds_old;
     CREATE TABLE lettings_refunds (
       id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
       amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at INTEGER, created_at INTEGER NOT NULL);
-    INSERT INTO lettings_refunds SELECT * FROM lettings_refunds_old;
+    INSERT INTO lettings_refunds (id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, confirmed_at, created_at)
+      SELECT id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, confirmed_at, created_at FROM lettings_refunds_old;
     DROP TABLE lettings_refunds_old;`);
+    sql = db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lettings_refunds'`).sql;
+  }
+  if (!/\broute\b/.test(sql)) db.exec(`ALTER TABLE lettings_refunds ADD COLUMN ${ROUTE_COL}`);
+  if (!/\bdoc\b/.test(sql)) db.exec('ALTER TABLE lettings_refunds ADD COLUMN doc TEXT');
 }
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const stale = (m = 'This changed since you loaded it. Reload and try again.') => new HttpError(412, m);
@@ -185,7 +201,9 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   ops.extend({
     team: 'lettings', roles: ['verification', 'compliance', 'finance', 'reviewer'],
     switches: { lettings_ai_advice: { label: 'Lettings: advisory AI interpretation (stub only, test mode)', default: false } },
-    actions: { lettings_retention: ['compliance', 'reviewer'] },
+    // D-0007: a replacement refund after a definite failure is approved by a finance staff member who did not request it.
+    // D-0008: the alternate bank-transfer route is approved by a second finance staff member (the checker).
+    actions: { lettings_retention: ['compliance', 'reviewer'], lettings_refund_replacement: ['finance'], lettings_refund_alternate: ['finance'] },
   });
 
   /* ---------- small helpers ---------- */
@@ -762,13 +780,31 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       return { ok: true, refundId: f.id, providerRef: ref.ref, status: refundRow(f.id).status.toUpperCase() };
     });
   }
-  function startRefund(actor, resolutionId, { scope } = {}) {
+  // Records a new attempt (balance reserved, resolution processing) inside the caller's transaction.
+  function newAttempt(rs, rc, actor, { route = 'original_payment', doc = null, text } = {}) {
+    const res = resRow(rs.reservation_id);
+    const id = 'rfd_' + uid(), key = 'refund:' + rs.id + ':' + (db.get('SELECT COUNT(*) AS n FROM lettings_refunds WHERE resolution_id = ?', rs.id).n + 1);
+    db.run(`INSERT INTO lettings_refunds (id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, created_at, route, doc) VALUES (?,?,?,?, NULL, ?, 'pending', ?, ?, ?)`, id, rs.id, rc.id, key, rs.amount_pence, clock(), route, doc ? JSON.stringify(doc) : null);
+    db.run(`UPDATE lettings_resolutions SET type = 'REFUND', status = 'processing', updated_at = ? WHERE id = ?`, clock(), rs.id);
+    event({ appId: res.application_id, orgId: res.org_id, actor, kind: 'refund', text: text || `Refund of ${gbp(rs.amount_pence)} started (sandbox). It shows as returned only once the provider confirms it.` });
+    return refundRow(id);
+  }
+  const capRefusal = (res, { rs, rc, reserved }) => {
+    caseFor('lettings:refund-cap:' + rs.id, { priority: 'P0', title: 'Refund would exceed the amount received', reason: `A new refund of ${gbp(rs.amount_pence)} was refused: ${gbp(reserved)} of the ${gbp(rc.amount_pence)} received is already returned or in progress. Reconcile with the provider.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+    return conflict('This would refund more than was received. Staff have been asked to check the refunds already made.');
+  };
+  const originalAttempts = receiptId => db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE receipt_id = ? AND route = 'original_payment'`, receiptId).n;
+  const exhausted = () => new HttpError(409, 'The original payment has already had its one replacement refund. The refund now goes by verified bank transfer to the tenant (alternate route): the tenant adds their bank details in the app.', { code: 'ORIGINAL_ROUTE_EXHAUSTED', nextAction: 'bank_transfer' });
+  const pendingAction = (kind, rsId) => db.all(`SELECT * FROM ops_actions WHERE kind = ? AND status = 'pending' ORDER BY created_at`, kind).find(a => J(a.payload).resolutionId === rsId) || null;
+  // The landlord's and staff "refund" button. The first refund starts at once. After a definite failure a replacement
+  // is only REQUESTED (D-0007): it moves no money until a finance staff member who did not request it approves it.
+  function startRefund(actor, resolutionId, { scope, staff, reason } = {}) {
     const rs0 = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', resolutionId); if (!rs0) throw notFound();
     const res = resRow(rs0.reservation_id);
     if (scope?.user) landlordApp(scope.user, res.application_id);
     // An attempt whose outcome is unknown: reconcile it first; re-send it (same key) only if the provider has no record.
     const open = db.get(`SELECT * FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') ORDER BY created_at DESC, rowid DESC LIMIT 1`, rs0.id);
-    if (open?.status === 'unknown') {
+    if (open?.status === 'unknown' && open.route === 'original_payment') {
       reconcileRefund(open);
       const now2 = refundRow(open.id);
       if (now2.status === 'unknown' && !now2.provider_ref) return sendRefund(now2, db.get('SELECT * FROM lettings_receipts WHERE id = ?', now2.receipt_id));
@@ -782,25 +818,223 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       if (!rc) throw conflict('No verified receipt to refund.');
       // File 05: refund attempts never add up to more than was received for the receipt.
       if (reservedFor(rc.id) + rs.amount_pence > rc.amount_pence) return { overCap: { rs, rc, reserved: reservedFor(rc.id) } };
-      const id = 'rfd_' + uid(), key = 'refund:' + rs.id + ':' + (db.get('SELECT COUNT(*) AS n FROM lettings_refunds WHERE resolution_id = ?', rs.id).n + 1);
-      db.run(`INSERT INTO lettings_refunds (id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, created_at) VALUES (?,?,?,?, NULL, ?, 'pending', ?)`, id, rs.id, rc.id, key, rs.amount_pence, clock());
-      db.run(`UPDATE lettings_resolutions SET type = 'REFUND', status = 'processing', updated_at = ? WHERE id = ?`, clock(), rs.id);
-      event({ appId: res.application_id, orgId: res.org_id, actor, kind: 'refund', text: `Refund of ${gbp(rs.amount_pence)} started (sandbox). It shows as returned only once the provider confirms it.` });
-      return refundRow(id);
+      // Any earlier attempt on this receipt means this one is a replacement after a definite failure (D-0007).
+      const prior = originalAttempts(rc.id) + db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE receipt_id = ? AND route = 'bank_transfer'`, rc.id).n;
+      if (prior > 0) return { replacement: { rs, rc } };
+      return newAttempt(rs, rc, actor);
     });
-    if (f.overCap) {
-      const { rs, rc, reserved } = f.overCap;
-      caseFor('lettings:refund-cap:' + rs.id, { priority: 'P0', title: 'Refund would exceed the amount received', reason: `A new refund of ${gbp(rs.amount_pence)} was refused: ${gbp(reserved)} of the ${gbp(rc.amount_pence)} received is already returned or in progress. Reconcile with the provider.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
-      throw conflict('This would refund more than was received. Staff have been asked to check the refunds already made.');
-    }
+    if (f.overCap) throw capRefusal(res, f.overCap);
+    if (f.replacement) return requestReplacement(actor, f.replacement, { user: scope?.user, staff, reason });
     return sendRefund(f, db.get('SELECT * FROM lettings_receipts WHERE id = ?', f.receipt_id));
   }
+  function requestReplacement(actor, { rs, rc }, { user, staff, reason }) {
+    const res = resRow(rs.reservation_id);
+    if (originalAttempts(rc.id) >= 2 || db.get(`SELECT id FROM lettings_refunds WHERE receipt_id = ? AND route = 'bank_transfer' LIMIT 1`, rc.id)) throw exhausted();
+    if (pendingAction('lettings_refund_replacement', rs.id)) throw conflict('A replacement refund is already waiting for finance approval.');
+    const why = `Replacement refund of ${gbp(rs.amount_pence)} after a definite failure (resolution ${rs.id}, due ${rs.due_date}).${reason ? ' ' + str(reason, 300) : ''}`;
+    const act = staff ? ops.request(staff, 'lettings_refund_replacement', { resolutionId: rs.id }, why) : ops.requestFor('landlord:' + user.id, 'lettings_refund_replacement', { resolutionId: rs.id }, why);
+    db.tx(() => {
+      db.run('UPDATE lettings_resolutions SET doc = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...J(rs.doc), replacementRequest: { actionId: act.id, by: actor, side: staff ? 'staff' : 'landlord', at: clock() } }), clock(), rs.id);
+      event({ appId: res.application_id, orgId: res.org_id, actor, kind: 'refund', vis: 'landlord', text: `Replacement refund of ${gbp(rs.amount_pence)} requested. Nothing has been sent: a RentWatch finance team member who did not make the request must approve it first.` });
+      event({ appId: res.application_id, orgId: res.org_id, actor, kind: 'refund', vis: 'staff', text: `Replacement refund requested by ${actor} (action ${act.id}); awaiting approval by a different finance staff member.` });
+      caseFor('lettings:refund-approval:' + rs.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Replacement refund awaiting finance approval', reason: `${why} A finance staff member who did not request it approves it under Approvals (action ${act.id}). A statutory refund must not wait on this queue: due by ${fD(rs.due_date)}.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+    });
+    return { __status: 202, body: { ok: true, status: 'AWAITING_APPROVAL', actionId: act.id, message: 'Replacement requested. Nothing has been sent yet: a finance team member who did not make the request must approve it.' } };
+  }
+  // System pre-checks before a replacement is approved (D-0007 control 3), run again inside the approval.
+  function replacementCheck({ resolutionId }) {
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', String(resolutionId || ''));
+    if (!rs) throw notFound();
+    if (rs.status !== 'failed') throw conflict('This refund is not in a failed state, so no replacement can be approved.');
+    if (db.get(`SELECT id FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') LIMIT 1`, rs.id)) throw conflict('Another refund attempt is still open. Reconcile it first.');
+    const rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', J(rs.doc).receiptId);
+    if (!rc) throw conflict('No verified receipt to refund.');
+    const last = db.get('SELECT * FROM lettings_refunds WHERE receipt_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', rc.id);
+    if (!last || last.status !== 'failed') throw conflict('The latest refund attempt has not failed, so no replacement can be approved.');
+    const real = last.provider_ref && last.route === 'original_payment' ? sb.payments.retrieve(last.provider_ref) : null;
+    if (!real || real.status !== 'failed') throw conflict('The failure is not reconciled with the provider yet. Reconcile before approving a replacement.');
+    if (reservedFor(rc.id) + rs.amount_pence > rc.amount_pence) throw conflict('This would refund more than was received.');
+    if (originalAttempts(rc.id) >= 2 || db.get(`SELECT id FROM lettings_refunds WHERE receipt_id = ? AND route = 'bank_transfer' LIMIT 1`, rc.id)) throw exhausted();
+    return { rs, rc, last };
+  }
+  function approveReplacement(payload, { requestedBy, approvedBy }) {
+    const f = db.tx(() => {
+      const { rs, rc, last } = replacementCheck(payload);
+      const res = resRow(rs.reservation_id);
+      const row = newAttempt(rs, rc, 'Finance team', { doc: { replacementOf: last.id, failedProviderRef: last.provider_ref, requestedBy, approvedBy, approvedAt: clock() },
+        text: `Replacement refund of ${gbp(rs.amount_pence)} approved by a second person and sent to the original payment (sandbox). It shows as returned only once the provider confirms it.` });
+      event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', vis: 'tenant', text: 'Your refund did not go through. We are sending it again.' });
+      notifyLead(res.application_id, 'Holding deposit refund: sending it again (test mode)', 'Your refund did not go through. We are sending it again. It shows as returned only once the payment provider confirms it (sandbox).', 'lettings-refund-again:' + row.id);
+      db.run('UPDATE lettings_resolutions SET doc = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...J(db.get('SELECT doc FROM lettings_resolutions WHERE id = ?', rs.id).doc), replacementRequest: null }), clock(), rs.id);
+      return row;
+    });
+    try { return sendRefund(f, db.get('SELECT * FROM lettings_receipts WHERE id = ?', f.receipt_id)); }
+    catch (e) { if (e instanceof HttpError && e.extra?.code === 'REFUND_OUTCOME_UNKNOWN') return { refundId: f.id, status: 'UNKNOWN' }; throw e; }
+  }
+
+  /* ---------- D-0008: the alternate route, a verified bank transfer to a UK account in the tenant's own name ----------
+     Payee details come only from the lead tenant in the signed-in app, with the password entered again. They are sealed
+     at rest and shown only as the last four digits; they are never written to events, cases, audit or logs. A finance
+     staff member confirms them out of band on a contact channel recorded before the refund failed, prepares the transfer
+     (maker), and a second finance staff member approves it (checker). The transfer is a refund attempt with
+     route = bank_transfer against the same receipt, so one cap covers every route. It shows as returned only after
+     Finance matches it to a bank statement line. Sandbox only: no bank, no money. */
+  const normName = v => String(v || '').toLowerCase().normalize('NFKD').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const payeeRow = id => db.get('SELECT * FROM lettings_refund_payees WHERE id = ?', String(id || ''));
+  const openPayee = rsId => db.get(`SELECT * FROM lettings_refund_payees WHERE resolution_id = ? AND status IN ('submitted','verified') ORDER BY created_at DESC, rowid DESC LIMIT 1`, rsId);
+  const maskContact = (channel, v) => channel === 'email' ? String(v).replace(/^(.).*(@.*)$/, '$1***$2') : '*** ' + String(v).replace(/\D/g, '').slice(-3);
+  // The contact details on record when a refund first fails, kept sealed: verification uses these, never details given
+  // with the bank details.
+  function snapshotContact(rs, res) {
+    if (J(rs.doc).contactAtFailure) return;
+    const lead = leadOf(res.application_id), u = lead && userOf(lead.user_id);
+    if (!u) return;
+    const phone = str(sections(lead).personal?.values?.phone, 40) || null;
+    const snap = sealer.seal(JSON.stringify({ email: u.email, phone, at: clock() }));
+    db.run('UPDATE lettings_resolutions SET doc = ? WHERE id = ?', JSON.stringify({ ...J(db.get('SELECT doc FROM lettings_resolutions WHERE id = ?', rs.id).doc), contactAtFailure: snap }), rs.id);
+  }
+  // Entry conditions for the alternate route (D-0008 control 1).
+  function alternateCheck(rs) {
+    if (!rs) throw notFound();
+    if (rs.status !== 'failed') throw conflict('The alternate route is only for a refund that has failed.');
+    if (db.get(`SELECT id FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') LIMIT 1`, rs.id)) throw conflict('A refund attempt is still pending or its outcome is unknown. Nothing can be sent another way until it is reconciled.');
+    const rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', J(rs.doc).receiptId);
+    if (!rc) throw conflict('No verified receipt to refund.');
+    if (db.get(`SELECT id FROM lettings_refunds WHERE receipt_id = ? AND route = 'original_payment' AND status IN ('pending','unknown') LIMIT 1`, rc.id)) throw conflict('An original-route refund is still pending or unknown.');
+    if (originalAttempts(rc.id) < 2) throw new HttpError(409, 'The original payment can still take one replacement refund (approved by finance). The bank transfer route opens only after that also fails.', { code: 'REPLACEMENT_FIRST' });
+    const lastOriginal = db.get(`SELECT * FROM lettings_refunds WHERE receipt_id = ? AND route = 'original_payment' ORDER BY created_at DESC, rowid DESC LIMIT 1`, rc.id);
+    const real = lastOriginal?.provider_ref ? sb.payments.retrieve(lastOriginal.provider_ref) : null;
+    if (lastOriginal?.status !== 'failed' || real?.status !== 'failed') throw conflict('The original-route failure is not reconciled with the provider yet.');
+    if (reservedFor(rc.id) + rs.amount_pence > rc.amount_pence) throw conflict('This would refund more than was received.');
+    return rc;
+  }
+  async function submitPayee(user, resolutionId, body) {
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', String(resolutionId || '')); if (!rs) throw notFound();
+    const res = resRow(rs.reservation_id);
+    requireLead(user, res.application_id);
+    // Fresh sign-in: the password is entered again for this step.
+    const u = db.get('SELECT name, pw_hash FROM users WHERE id = ?', user.id);
+    if (!(await verifyPassword(String(body.password || ''), u.pw_hash))) throw new HttpError(403, 'Enter your RentWatch password again to add bank details.');
+    if (rs.status !== 'failed' || !db.get(`SELECT id FROM lettings_refunds WHERE resolution_id = ? AND route = 'original_payment' AND status = 'failed' LIMIT 1`, rs.id))
+      throw conflict('Bank details are only asked for when a refund to your original payment has failed.');
+    const name = str(body.accountName, 120), sort = String(body.sortCode || '').replace(/[\s-]/g, ''), acct = String(body.accountNumber || '').replace(/\s/g, '');
+    if (!/^\d{6}$/.test(sort) || !/^\d{8}$/.test(acct)) throw unprocessable('Enter a UK sort code (6 digits) and account number (8 digits).');
+    if (!name || normName(name) !== normName(u.name)) throw unprocessable('The account must be in your own name, as it appears on your RentWatch account.');
+    if (body.ukAccountInOwnName !== true) throw unprocessable('Confirm that this is a UK bank account in your own name.');
+    return db.tx(() => {
+      const prev = openPayee(rs.id);
+      if (prev) db.run(`UPDATE lettings_refund_payees SET status = 'superseded', updated_at = ? WHERE id = ?`, clock(), prev.id);
+      const id = 'pye_' + uid(), last4 = acct.slice(-4);
+      db.run(`INSERT INTO lettings_refund_payees (id, resolution_id, user_id, payee_name, account_sealed, account_last4, status, doc, created_at, updated_at) VALUES (?,?,?,?,?,?, 'submitted', ?, ?, ?)`,
+        id, rs.id, user.id, name, sealer.seal(JSON.stringify({ sortCode: sort, accountNumber: acct })), last4, JSON.stringify({ enteredIn: 'app', freshSignIn: true, checks: [] }), clock(), clock());
+      // Timeline texts never carry account digits: joint tenants and the landlord can read parts of the timeline.
+      event({ appId: res.application_id, orgId: res.org_id, actor: user.name, kind: 'refund', vis: 'tenant', text: 'Bank details for the refund were added by the lead applicant. A RentWatch finance team member will contact them on the contact details already held to confirm them. RentWatch never asks for them to be changed by email or phone.' });
+      event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', vis: 'staff', text: `Tenant added refund bank details (account ending ${last4}); out-of-band verification needed.` });
+      caseFor('lettings:refund-alternate:' + rs.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Alternate refund route: verify the payee', reason: `The tenant added bank details (account ending ${last4}) for a failed refund of ${gbp(rs.amount_pence)}. Confirm them on a contact channel recorded before the failure, then prepare the transfer for a second finance approver. Due by ${fD(rs.due_date)}.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+      return { ok: true, payeeId: id, accountEnding: last4, status: 'SUBMITTED' };
+    });
+  }
+  function verifyPayee(staff, payeeId, body) {
+    ops.requireStaff(staff, 'finance');
+    const p = payeeRow(payeeId); if (!p) throw notFound();
+    if (p.status !== 'submitted') throw conflict(`These bank details are ${p.status}.`);
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', p.resolution_id), res = resRow(rs.reservation_id);
+    const sealed = J(rs.doc).contactAtFailure;
+    if (!sealed) throw conflict('There are no contact details on record from before the refund failed, so the payee cannot be verified.');
+    const contact = J(sealer.open(sealed));
+    const channel = ['email', 'phone'].includes(body.channel) ? body.channel : null;
+    if (!channel || !contact[channel]) throw unprocessable('Choose a contact channel held before the refund failed (email, or phone if one was recorded).');
+    const d = J(p.doc);
+    if (d.checks.some(c => c.channel === channel && c.outcome === 'confirmed')) throw conflict('This channel already confirmed the details. Use the other channel for a second check.');
+    // A change of contact details since the failure needs a second check on another channel (AS-007 approximation).
+    const current = userOf(p.user_id);
+    const changed = current?.email?.toLowerCase() !== String(contact.email || '').toLowerCase();
+    const r = sb.payeeCheck({ payeeId: p.id, channel, scenario: body.scenario || 'confirmed' });
+    const check = { ref: r.ref, channel, contact: maskContact(channel, contact[channel]), outcome: r.outcome, by: staff.id, at: clock() };
+    return db.tx(() => {
+      const checks = [...d.checks, check];
+      const confirmed = new Set(checks.filter(c => c.outcome === 'confirmed').map(c => c.channel));
+      let status = 'submitted';
+      if (r.outcome === 'not_confirmed') status = 'rejected';
+      else if (confirmed.size >= (changed ? 2 : 1)) status = 'verified';
+      db.run('UPDATE lettings_refund_payees SET status = ?, doc = ?, updated_at = ? WHERE id = ?', status, JSON.stringify({ ...d, checks, contactChanged: changed, ...(status === 'verified' ? { verifiedBy: staff.id, verifiedAt: clock() } : {}) }), clock(), p.id);
+      ops.audit(staff.id, 'lettings.payee.verify', p.id, `${channel} ${r.outcome}`);
+      if (status === 'rejected') {
+        caseFor('lettings:refund-payee-rejected:' + p.id, { priority: 'P0', title: 'Refund bank details not confirmed by the tenant', reason: `The tenant did not confirm the bank details ending ${p.account_last4} on a channel held before the failure. Possible fraud: do not send money. Ask the tenant to sign in and enter their details again. Due by ${fD(rs.due_date)}.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+        event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', vis: 'tenant', text: 'We could not confirm the bank details you added, so nothing was sent to them. Sign in and add your details again, or contact support.' });
+      }
+      return { ok: true, status: status.toUpperCase(), checks: checks.length, secondCheckNeeded: status === 'submitted' && changed && confirmed.size === 1 };
+    });
+  }
+  // The maker: the finance staff member who verified the payee prepares the transfer for a second approver.
+  function requestBankTransfer(staff, resolutionId, body = {}) {
+    ops.requireStaff(staff, 'finance');
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', String(resolutionId || ''));
+    alternateCheck(rs);
+    const p = openPayee(rs.id);
+    if (!p || p.status !== 'verified') throw conflict('The tenant\'s bank details have not been verified out of band yet.');
+    if (J(p.doc).verifiedBy !== staff.id) throw new HttpError(403, 'The finance team member who verified the bank details prepares the transfer.');
+    if (pendingAction('lettings_refund_alternate', rs.id)) throw conflict('A bank transfer for this refund is already waiting for approval.');
+    const act = ops.request(staff, 'lettings_refund_alternate', { resolutionId: rs.id, payeeId: p.id }, `Refund of ${gbp(rs.amount_pence)} by bank transfer to the tenant's verified account ending ${p.account_last4} (resolution ${rs.id}, due ${rs.due_date}).${body.reason ? ' ' + str(body.reason, 300) : ''}`);
+    const res = resRow(rs.reservation_id);
+    event({ appId: res.application_id, orgId: res.org_id, actor: 'Finance team', kind: 'refund', vis: 'staff', text: `Bank transfer prepared (action ${act.id}); awaiting a second finance approver.` });
+    return { __status: 202, body: { ok: true, status: 'AWAITING_APPROVAL', actionId: act.id } };
+  }
+  function alternatePrecheck({ resolutionId, payeeId }, { approvedBy }) {
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', String(resolutionId || ''));
+    const rc = alternateCheck(rs);
+    const p = payeeRow(payeeId);
+    if (!p || p.status !== 'verified' || p.resolution_id !== rs.id || openPayee(rs.id)?.id !== p.id) throw conflict('The verified bank details changed since the transfer was prepared. Verify the new details and prepare it again.');
+    if (J(p.doc).verifiedBy === approvedBy) throw new HttpError(403, 'The person who verified the bank details can not approve the transfer.');
+    return { rs, rc, p };
+  }
+  function approveAlternate(payload, who) {
+    const f = db.tx(() => {
+      const { rs, rc, p } = alternatePrecheck(payload, who);
+      const res = resRow(rs.reservation_id), d = J(p.doc);
+      const row = newAttempt(rs, rc, 'Finance team', { route: 'bank_transfer',
+        doc: { payeeId: p.id, accountEnding: p.account_last4, verification: d.checks.map(c => ({ channel: c.channel, outcome: c.outcome, by: c.by, at: c.at })), maker: who.requestedBy, checker: who.approvedBy, approvedAt: clock() },
+        text: `Refund of ${gbp(rs.amount_pence)} approved by two people and sent by bank transfer to the tenant's verified account (sandbox). It shows as returned only once Finance confirms it on the bank statement.` });
+      db.run(`UPDATE lettings_refund_payees SET status = 'used', updated_at = ? WHERE id = ?`, clock(), p.id);
+      const t = sb.bank.transfer({ amount: row.amount_pence, idemKey: row.idem_key, payeeId: p.id, accountEnding: p.account_last4 });
+      db.run('UPDATE lettings_refunds SET provider_ref = ? WHERE id = ?', t.ref, row.id);
+      notifyLead(res.application_id, 'Holding deposit refund by bank transfer (test mode)', `Your refund of ${gbp(row.amount_pence)} is being sent by bank transfer to your account ending ${p.account_last4} (sandbox). We will tell you when it is confirmed.`, 'lettings-refund-transfer:' + row.id);
+      return refundRow(row.id);
+    });
+    return { refundId: f.id, transferRef: f.provider_ref, status: 'PENDING' };
+  }
+  // Finance confirms the transfer against a (sandbox) bank statement line: only then is it shown as returned.
+  function confirmTransfer(staff, refundId, body) {
+    ops.requireStaff(staff, 'finance');
+    return db.tx(() => {
+      const f = refundRow(String(refundId || ''));
+      if (!f || f.route !== 'bank_transfer') throw notFound();
+      if (f.status !== 'pending') throw conflict(`This transfer is already ${f.status}.`);
+      const line = sb.bank.statementLine(body.statementRef);
+      if (!line || line.transferRef !== f.provider_ref || line.amount !== f.amount_pence || line.currency !== 'gbp') throw unprocessable('That statement line does not match this transfer (reference and amount).');
+      const evidence = { statementRef: line.ref, statementDate: line.date, statementStatus: line.status, confirmedBy: staff.id, confirmedAt: clock() };
+      db.run('UPDATE lettings_refunds SET doc = ? WHERE id = ?', JSON.stringify({ ...J(f.doc), statement: evidence }), f.id);
+      ops.audit(staff.id, 'lettings.transfer.confirm', f.id, line.status);
+      const r = applyRefund(refundRow(f.id), { status: line.status === 'paid' ? 'succeeded' : 'failed', transfer: true });
+      return { ok: true, state: r.state, status: refundRow(f.id).status.toUpperCase() };
+    });
+  }
+  function simulateTransfer(staff, refundId, outcome) {
+    ops.requireStaff(staff, 'finance');
+    const f = refundRow(String(refundId || ''));
+    if (!f || f.route !== 'bank_transfer') throw notFound();
+    return sb.bank.simulate(f.provider_ref, String(outcome || ''));
+  }
+
   // Applies the provider's authoritative refund object to one local attempt. Runs inside a transaction.
   function applyRefund(f, real) {
     if (!real) return { state: 'ignored', note: 'Refund not found at the provider.' };
     const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', f.resolution_id), res = resRow(rs.reservation_id);
     const rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', f.receipt_id);
-    if (real.env !== SANDBOX.env || real.account !== SANDBOX.account || real.currency !== 'gbp' || real.amount !== f.amount_pence || real.intent !== rc.provider_txn) {
+    const transfer = f.route === 'bank_transfer';
+    // A bank transfer is settled only by Finance's statement match (confirmTransfer), never by a card-provider object.
+    if (transfer !== !!real.transfer) return { state: 'ignored', note: 'Route mismatch: not applied.' };
+    if (!transfer && (real.env !== SANDBOX.env || real.account !== SANDBOX.account || real.currency !== 'gbp' || real.amount !== f.amount_pence || real.intent !== rc.provider_txn)) {
       caseFor('lettings:refund-mismatch:' + f.id, { priority: 'P1', title: 'Refund does not match the attempt', reason: `The provider's refund differs from attempt ${f.id} (expected ${gbp(f.amount_pence)} on the original payment). Nothing was journalled.`, orgId: res.org_id });
       return { state: 'quarantined', note: 'Refund amount, currency, account or payment mismatch.' };
     }
@@ -819,27 +1053,33 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
         return { state: 'quarantined', note: 'Refund would exceed the amount received: not journalled; P0 case opened.' };
       }
       db.run(`UPDATE lettings_refunds SET status = 'succeeded', confirmed_at = ? WHERE id = ?`, clock(), f.id);
-      journal('refund:' + f.id, 'holding_refunded', 'holding_deposit_liability', 'processor_clearing', f.amount_pence, f.id);
+      // A bank transfer leaves from the (sandbox) refund bank account, not the card processor's balance.
+      journal('refund:' + f.id, 'holding_refunded', 'holding_deposit_liability', transfer ? 'refund_bank_transfer' : 'processor_clearing', f.amount_pence, f.id);
       db.run(`UPDATE lettings_resolutions SET status = 'completed', updated_at = ? WHERE id = ?`, clock(), rs.id);
       if (['resolution_due', 'refund_failed'].includes(res.status)) moveRes(res, 'refunded');
-      event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', text: `Holding deposit of ${gbp(f.amount_pence)} returned (provider confirmed, sandbox).` });
+      event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', text: transfer ? `Holding deposit of ${gbp(f.amount_pence)} returned by bank transfer (confirmed on the bank statement, sandbox).` : `Holding deposit of ${gbp(f.amount_pence)} returned (provider confirmed, sandbox).` });
       notifyLead(res.application_id, 'Holding deposit returned (test mode)', `Your holding deposit of ${gbp(f.amount_pence)} has been returned (sandbox).`, 'lettings-refunded:' + f.id);
       return { state: 'applied' };
     }
     if (real.status === 'failed') {
       const was = f.status;
       db.run(`UPDATE lettings_refunds SET status = 'failed' WHERE id = ?`, f.id);
+      snapshotContact(rs, res);
       if (was === 'succeeded') {
         // File 07: a reversal references the original entry; nothing is edited (D5).
         const orig = db.get('SELECT id FROM lettings_journal WHERE event_key = ?', 'refund:' + f.id);
-        journal('refund-reversal:' + f.id, 'holding_refund_reversed', 'processor_clearing', 'holding_deposit_liability', f.amount_pence, f.id, orig?.id || null);
+        journal('refund-reversal:' + f.id, 'holding_refund_reversed', transfer ? 'refund_bank_transfer' : 'processor_clearing', 'holding_deposit_liability', f.amount_pence, f.id, orig?.id || null);
         db.run(`UPDATE lettings_resolutions SET status = 'failed', updated_at = ? WHERE id = ?`, clock(), rs.id);
         if (res.status === 'refunded') moveRes(res, 'refund_failed');
         event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', text: `The provider reports that the refund of ${gbp(f.amount_pence)} did not complete. Your holding deposit has not been returned yet; it is still owed and will be refunded by ${fD(rs.due_date)} (sandbox).` });
         notifyLead(res.application_id, 'Holding deposit refund did not complete (test mode)', `The refund of your holding deposit of ${gbp(f.amount_pence)} did not complete, so it has not been returned yet. It is still owed to you and we are arranging it (sandbox). You do not need to do anything.`, 'lettings-refund-reversed:' + f.id);
       } else if (rs.status === 'processing') db.run(`UPDATE lettings_resolutions SET status = 'failed', updated_at = ? WHERE id = ?`, clock(), rs.id);
-      const reason = was === 'succeeded' ? `The refund had been confirmed and then failed at the provider (sandbox). A reversal entry restores ${gbp(f.amount_pence)} owed; the applicant was told it was not returned.` : was === 'over_cap' ? 'A refund held over the cap later failed at the provider. Nothing was journalled for it; confirm with the provider.' : 'The refund failed (sandbox).';
-      caseFor('lettings:refund-failed:' + f.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Holding deposit refund failed', reason: `${reason} Due by ${fD(rs.due_date)}. Use an approved safe route; it is not shown as returned.`, orgId: res.org_id });
+      if (transfer && was !== 'succeeded') {
+        event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', vis: 'tenant', text: `The bank transfer of ${gbp(f.amount_pence)} was returned by the bank, so your holding deposit has not been returned yet. It is still owed to you; we will contact you (sandbox).` });
+        notifyLead(res.application_id, 'Holding deposit refund did not complete (test mode)', `The bank transfer of your holding deposit of ${gbp(f.amount_pence)} was returned, so it has not been returned yet. It is still owed to you and we will contact you (sandbox).`, 'lettings-transfer-returned:' + f.id);
+      }
+      const reason = transfer ? 'The bank transfer was returned (sandbox statement).' : was === 'succeeded' ? `The refund had been confirmed and then failed at the provider (sandbox). A reversal entry restores ${gbp(f.amount_pence)} owed; the applicant was told it was not returned.` : was === 'over_cap' ? 'A refund held over the cap later failed at the provider. Nothing was journalled for it; confirm with the provider.' : 'The refund failed (sandbox).';
+      caseFor('lettings:refund-failed:' + f.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Holding deposit refund failed', reason: `${reason} Due by ${fD(rs.due_date)}. It is not shown as returned. Next (D-0007/D-0008): one replacement on the original payment, requested and approved by a different finance staff member; if that fails too, a verified bank transfer to the tenant's own UK account.`, orgId: res.org_id });
       return { state: 'applied' };
     }
     return { state: 'ignored', note: 'No change.' };
@@ -854,7 +1094,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     return db.tx(() => applyRefund(refundRow(f.id), real));
   }
   function reconcileRefunds() {
-    return db.all(`SELECT * FROM lettings_refunds WHERE status IN ('pending','unknown') ORDER BY created_at, rowid`).map(reconcileRefund).filter(Boolean);
+    return db.all(`SELECT * FROM lettings_refunds WHERE status IN ('pending','unknown') AND route = 'original_payment' ORDER BY created_at, rowid`).map(reconcileRefund).filter(Boolean);
   }
   function refundEvent(obj) {
     let f = db.get('SELECT * FROM lettings_refunds WHERE provider_ref = ?', obj.ref || '');
@@ -1579,6 +1819,21 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
         const openRefund = db.get(`SELECT status FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') LIMIT 1`, rs.id);
         caseFor('lettings:refund-due:' + rs.id, { priority: 'P0', title: 'Holding deposit refund deadline', reason: `Refund due by ${fD(rs.due_date)}. ` + (openRefund ? `A refund attempt is ${openRefund.status === 'unknown' ? 'sent with an unknown outcome' : 'pending at the provider'}: confirm it with the provider. Do not start another refund or send money another way.` : 'Retention was not approved in time, or the refund is not confirmed. Refund now.'), orgId: db.get('SELECT org_id FROM lettings_reservations WHERE id = ?', rs.reservation_id)?.org_id }); out.alerts++;
       }
+      // D-0007/D-0008 escalation: a refund waiting on an approval or on the alternate route becomes P0 two days before
+      // its statutory date, and the Founder is alerted the day before. A statutory refund never waits on a queue.
+      const waiting = new Map();
+      for (const a of db.all(`SELECT * FROM ops_actions WHERE status = 'pending' AND kind IN ('lettings_refund_replacement','lettings_refund_alternate')`)) waiting.set(J(a.payload).resolutionId, a.kind === 'lettings_refund_replacement' ? 'a replacement refund awaiting finance approval' : 'a bank transfer awaiting a second finance approver');
+      for (const p of db.all(`SELECT resolution_id FROM lettings_refund_payees WHERE status IN ('submitted','verified')`)) if (!waiting.has(p.resolution_id)) waiting.set(p.resolution_id, 'the alternate route (tenant bank details waiting for verification or a transfer)');
+      for (const [rsId, what] of waiting) {
+        const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', rsId);
+        if (!rs || rs.status !== 'failed' || rs.due_date > addDays(today(), 2)) continue;
+        const orgId = db.get('SELECT org_id FROM lettings_reservations WHERE id = ?', rs.reservation_id)?.org_id;
+        caseFor('lettings:refund-waiting:' + rs.id, { priority: 'P0', title: 'Statutory refund waiting on approval', reason: `The refund of ${gbp(rs.amount_pence)} is due by ${fD(rs.due_date)} and is waiting on ${what}. Approve or decide it now.`, orgId, subject: { type: 'lettings_resolution', id: rs.id } }); out.alerts++;
+        if (rs.due_date <= addDays(today(), 1)) {
+          caseFor('lettings:founder-alert:' + rs.id, { priority: 'P0', title: 'Founder alert: statutory refund due tomorrow is still waiting', reason: `For the Founder: the holding deposit refund of ${gbp(rs.amount_pence)} is due by ${fD(rs.due_date)} and is still waiting on ${what}. If the deadline will be missed, tell the CLO now.`, orgId, subject: { type: 'lettings_resolution', id: rs.id } });
+          ops.audit('system', 'lettings.founder_alert', rs.id, what); out.alerts++;
+        }
+      }
       for (const p of db.all(`SELECT * FROM lettings_protection WHERE status IN ('pending','registered') AND due_date IS NOT NULL AND due_date <= ?`, addDays(today(), 7))) {
         caseFor('lettings:protection:' + p.tenancy_id, { priority: p.due_date <= addDays(today(), 2) ? 'P0' : 'P1', title: 'Deposit protection deadline', reason: `Protection and prescribed information due by ${fD(p.due_date)}. Task stays open until proof is recorded.`, tenancyId: p.tenancy_id }); out.alerts++;
       }
@@ -1602,6 +1857,10 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       protection: db.all(`SELECT * FROM lettings_protection WHERE status IN ('pending','registered') ORDER BY due_date`).map(p => ({ tenancyId: p.tenancy_id, status: p.status, amountPence: p.amount_pence, receiptDate: p.receipt_date, due: p.due_date })),
       moveIns: db.all(`SELECT * FROM lettings_move_in WHERE status != 'handed_over' ORDER BY legal_start`).map(m => ({ tenancyId: m.tenancy_id, status: m.status, legalStart: m.legal_start, scheduledAt: m.scheduled_at, problems: (J(m.doc).problems || []).length })),
       payments: { unknown: db.get(`SELECT COUNT(*) AS n FROM lettings_attempts WHERE status = 'unknown'`).n, quarantined: db.get(`SELECT COUNT(*) AS n FROM lettings_inbox WHERE state = 'quarantined'`).n, isolated: db.get('SELECT COUNT(*) AS n FROM lettings_receipts WHERE isolated = 1').n, failedRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'failed'`).n, unknownRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'unknown'`).n, overCapRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'over_cap'`).n, unmatchedRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_inbox WHERE state = 'quarantined' AND type LIKE 'refund.%'`).n },
+      refundApprovals: db.all(`SELECT * FROM ops_actions WHERE status = 'pending' AND kind IN ('lettings_refund_replacement','lettings_refund_alternate') ORDER BY created_at`).map(a => ({ actionId: a.id, kind: a.kind, resolutionId: J(a.payload).resolutionId, due: db.get('SELECT due_date FROM lettings_resolutions WHERE id = ?', J(a.payload).resolutionId)?.due_date, requestedBy: a.requested_by === staff.id ? 'you' : a.requested_by.startsWith('landlord:') ? 'landlord' : 'staff', createdAt: a.created_at })),
+      // Bank details only as the last four digits; never the sort code or account number.
+      payees: db.all(`SELECT * FROM lettings_refund_payees WHERE status IN ('submitted','verified') ORDER BY created_at`).map(p => ({ id: p.id, resolutionId: p.resolution_id, status: p.status, accountEnding: p.account_last4, checks: J(p.doc).checks.length, contactChanged: !!J(p.doc).contactChanged, verifiedByYou: J(p.doc).verifiedBy === staff.id })),
+      transfers: db.all(`SELECT * FROM lettings_refunds WHERE route = 'bank_transfer' AND status = 'pending' ORDER BY created_at`).map(f => ({ id: f.id, resolutionId: f.resolution_id, amountPence: f.amount_pence, accountEnding: J(f.doc).accountEnding, transferRef: f.provider_ref })),
       journalBalanced: journalBalance(),
       ai: { switchOn: ops.isOn('lettings_ai_advice'), invalid: db.get(`SELECT COUNT(*) AS n FROM lettings_ai WHERE state != 'generated'`).n, generated: db.get(`SELECT COUNT(*) AS n FROM lettings_ai WHERE state = 'generated'`).n, promptVersion: R.AI_PROMPT_VERSION, modelVersion: sb.MODEL_VERSION },
       funnel: metrics(),
@@ -1645,17 +1904,28 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
      Views for the app
      ===================================================================================================== */
   const eventsFor = (appId, side) => db.all(`SELECT at, actor, kind, text, vis FROM lettings_events WHERE application_id = ? AND vis IN ('shared', ?) ORDER BY at, rowid`, appId, side);
-  function reservationView(appId) {
+  function reservationView(appId, viewer = null) {
     const res = db.get('SELECT * FROM lettings_reservations WHERE application_id = ?', appId);
     if (!res) return null;
     const rs = db.all('SELECT * FROM lettings_resolutions WHERE reservation_id = ? ORDER BY created_at', res.id);
-    const refunds = rs.length ? db.all(`SELECT * FROM lettings_refunds WHERE resolution_id IN (${rs.map(() => '?').join(',')}) ORDER BY created_at`, ...rs.map(x => x.id)) : [];
+    const refunds = rs.length ? db.all(`SELECT * FROM lettings_refunds WHERE resolution_id IN (${rs.map(() => '?').join(',')}) ORDER BY created_at, rowid`, ...rs.map(x => x.id)) : [];
     const att = db.get(`SELECT * FROM lettings_attempts WHERE scope_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, 'holding:' + res.id);
     return { id: res.id, status: res.status, rev: res.rev, quoteRev: res.quote_rev, amountPence: res.quote_pence, capPence: R.holdingCapPence(appRow(appId).rent), expiresAt: res.expires_at, receivedDate: res.received_date, deadline: res.deadline_date, terms: J(res.doc).terms || null,
       attempt: att ? { id: att.id, status: att.status, checkoutUrl: att.checkout_ref ? `#lettings-checkout=${att.checkout_ref}` : null } : null,
       changes: db.all('SELECT * FROM lettings_deadline_changes WHERE reservation_id = ? ORDER BY proposed_at', res.id).map(c => ({ id: c.id, previous: c.previous_date, agreed: c.agreed_date, status: c.status, proposedBy: c.proposed_by, side: c.proposed_side, acceptedBy: c.accepted_by })),
       resolutions: rs.map(x => ({ id: x.id, type: x.type, status: x.status, amountPence: x.amount_pence, trigger: x.trigger, due: x.due_date, retention: J(x.doc).retention ? { ground: J(x.doc).retention.ground } : null })),
-      refunds: refunds.map(f => ({ id: f.id, status: f.status, amountPence: f.amount_pence, confirmedAt: f.confirmed_at, providerRef: f.provider_ref })) };
+      refunds: refunds.map(f => ({ id: f.id, status: f.status, route: f.route, amountPence: f.amount_pence, confirmedAt: f.confirmed_at, providerRef: f.provider_ref,
+        // The last four digits are shown only to the tenant whose account it is.
+        accountEnding: f.route === 'bank_transfer' && viewer && payeeRow(J(f.doc).payeeId)?.user_id === viewer ? J(f.doc).accountEnding : undefined })),
+      refundRoute: (() => {
+        const open = rs.find(x => x.type === 'REFUND' && x.status === 'failed');
+        if (!open) return null;
+        const p = db.get('SELECT * FROM lettings_refund_payees WHERE resolution_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', open.id);
+        const rc = J(open.doc).receiptId;
+        const originals = rc ? originalAttempts(rc) : 0;
+        return { resolutionId: open.id, replacementRequested: !!pendingAction('lettings_refund_replacement', open.id), originalRouteUsedUp: originals >= 2,
+          payee: p && viewer && p.user_id === viewer ? { status: p.status, accountEnding: p.account_last4 } : p ? { status: p.status } : null };
+      })() };
   }
   function tenancyView(appId, side, viewer) {
     const l = db.get('SELECT * FROM lettings_tenancy_links WHERE application_id = ?', appId);
@@ -1696,7 +1966,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
           me: { participantId: p.id, role: p.role, sections: Object.fromEntries(R.ROLE_SECTIONS[p.role].map(k => [k, s[k] || { rev: 0, status: 'not_started', values: {} }])), progress: progressOf(p), checks: myChecks },
           // Others on the application: role, name and progress only, never their answers or evidence.
           people: participantsOf(r.id).map(x => ({ id: x.id, role: x.role, name: x.name, status: x.status, progress: x.status === 'active' ? progressOf(x) : null, you: x.id === p.id })),
-          reservation: p.role === 'lead' || p.role === 'joint' ? reservationView(r.id) : null,
+          reservation: p.role === 'lead' || p.role === 'joint' ? reservationView(r.id, user.id) : null,
           decisions: p.role === 'guarantor' || p.role === 'adult_occupier' ? [] : decisionsView(r.id),
           tenancy: ['lead', 'joint'].includes(p.role) ? tenancyView(r.id, 'tenant', user.id) : null,
           events: eventsFor(r.id, 'tenant'),
@@ -1753,10 +2023,12 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   }
 
   ops.onApproved('lettings_retention', (payload, who) => approveRetention(payload, who));
+  ops.onApproved('lettings_refund_replacement', (payload, who) => approveReplacement(payload, who), { precheck: payload => { replacementCheck(payload); } });
+  ops.onApproved('lettings_refund_alternate', (payload, who) => approveAlternate(payload, who), { precheck: (payload, who) => { alternatePrecheck(payload, who); } });
 
   return {
     sandbox: sb, signup, resendVerification, apply, invite, claimInvite, saveSection, submit, setProperty, withdraw,
-    offerReservation, renewQuote, checkout, ingest, processInbox, reconcile, proposeDeadline, acceptDeadline, startRefund, proposeRetention, rejectRetentionToRefund, creditConsent,
+    offerReservation, renewQuote, checkout, ingest, processInbox, reconcile, proposeDeadline, acceptDeadline, startRefund, submitPayee, verifyPayee, requestBankTransfer, confirmTransfer, simulateTransfer, proposeRetention, rejectRetentionToRefund, creditConsent,
     staffReviewCheck, landlordRecordRtr, simulateCheck, disputeCheck, refreshReport, decide, resolveCondition, challenge, reviewChallenge,
     generateAdvice, updateTerms, recordDocItem, ackDocItem, issueAgreement, simulateSignature, moveInCheckout, recordProtection, moveIn, activate, postInitialRent,
     sweep, staffOverview, staffApplication, metrics, journalBalance, tenantState, landlordState, listingForApplicant, simulatePayment, simulateRefund,
@@ -1786,7 +2058,9 @@ export function mountLettings({ route, sroute, L, ops, demo, sendNow }) {
   route('POST', '/api/lettings/reservations/:id/deadline-agreements', ({ user, params, body }) => L.proposeDeadline(user, params.id, body));
   route('POST', '/api/lettings/deadline-agreements/:id/accept', ({ user, params }) => L.acceptDeadline(user, params.id));
   route('POST', '/api/lettings/reservations/:id/credit-consents', ({ user, params, body }) => L.creditConsent(user, params.id, body));
-  route('POST', '/api/lettings/resolutions/:id/refund', ({ user, params }) => L.startRefund(user.name, params.id, { scope: { user } }));
+  route('POST', '/api/lettings/resolutions/:id/refund', ({ user, params, body }) => L.startRefund(user.name, params.id, { scope: { user }, reason: body.reason }));
+  // D-0008: the lead tenant adds refund bank details (password entered again). Never logged.
+  route('POST', '/api/lettings/resolutions/:id/payee', ({ user, params, body }) => L.submitPayee(user, params.id, body), { bodyLimit: 2048 });
   route('POST', '/api/lettings/resolutions/:id/retention', ({ user, params, body }) => L.proposeRetention(user, params.id, body));
   route('POST', '/api/lettings/checks/:id/right-to-rent', ({ user, params, body }) => L.landlordRecordRtr(user, params.id, body));
   route('POST', '/api/lettings/checks/:id/dispute', ({ user, params, body }) => L.disputeCheck(user, params.id, body));
@@ -1815,7 +2089,11 @@ export function mountLettings({ route, sroute, L, ops, demo, sendNow }) {
   sroute('GET', '/api/v1/ops/lettings/applications/:id', ({ staff, params }) => L.staffApplication(staff, params.id));
   sroute('POST', '/api/v1/ops/lettings/checks/:id/review', ({ staff, params, body }) => L.staffReviewCheck(staff, params.id, body));
   sroute('POST', '/api/v1/ops/lettings/challenges/:id/review', ({ staff, params, body }) => L.reviewChallenge(staff, params.id, body));
-  sroute('POST', '/api/v1/ops/lettings/resolutions/:id/refund', ({ staff, params }) => { ops.requireStaff(staff, 'finance', 'reviewer'); return L.startRefund('Finance team', params.id); });
+  sroute('POST', '/api/v1/ops/lettings/resolutions/:id/refund', ({ staff, params, body }) => { ops.requireStaff(staff, 'finance', 'reviewer'); return L.startRefund('Finance team', params.id, { staff, reason: body.reason }); });
+  sroute('POST', '/api/v1/ops/lettings/payees/:id/verify', ({ staff, params, body }) => L.verifyPayee(staff, params.id, body));
+  sroute('POST', '/api/v1/ops/lettings/resolutions/:id/bank-transfer', ({ staff, params, body }) => L.requestBankTransfer(staff, params.id, body));
+  sroute('POST', '/api/v1/ops/lettings/refunds/:id/statement-match', ({ staff, params, body }) => L.confirmTransfer(staff, params.id, body));
+  sroute('POST', '/api/v1/ops/lettings/sandbox/transfers/:id', ({ staff, params, body }) => L.simulateTransfer(staff, params.id, body.outcome));
   sroute('POST', '/api/v1/ops/lettings/resolutions/:id/retention-approval', ({ staff, params, body }) => { ops.requireStaff(staff, 'compliance', 'reviewer', 'finance'); return ops.request(staff, 'lettings_retention', { resolutionId: params.id }, body.reason); });
   sroute('POST', '/api/v1/ops/lettings/resolutions/:id/retention-refuse', ({ staff, params }) => { ops.requireStaff(staff, 'compliance', 'reviewer'); return L.rejectRetentionToRefund(staff, params.id); });
   sroute('POST', '/api/v1/ops/lettings/sweep', ({ staff }) => { ops.requireStaff(staff, 'engineering', 'manager', 'finance', 'compliance', 'reviewer', 'verification'); return L.sweep(); });
