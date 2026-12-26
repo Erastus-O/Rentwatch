@@ -66,13 +66,34 @@ export function makeSealer(secret) {
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// One plain, accessible template for every message: the subject as a heading, the text, and a footer.
+// One accessible template for every message, in the RentWatch email style: a white header with the logo and soft pink
+// shapes, the subject and text on white, and a pale pink footer band. Tables and inline styles, because email clients
+// ignore stylesheets. Images load from the public website (EMAIL_ASSET_URL); with images off, the logo's alt text reads
+// "RentWatch" and the message still makes sense.
+const ASSETS = () => (process.env.EMAIL_ASSET_URL || 'https://rentwatch.org.uk/images/email').replace(/\/$/, '');
+const INK = '#131313', MUTED = '#6e6e73', PLUM = '#960061', PINK_BAND = '#fff6fb';
 export function renderEmail({ subject, body }) {
   const text = `${body}\n\n—\nRentWatch · rentwatch.org.uk\nThis is an automatic message about your RentWatch account.`;
-  const paras = String(body).split(/\n{2,}/).map(p => `<p style="margin:0 0 14px">${esc(p).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#b0125b">$1</a>')}</p>`).join('');
-  const html = `<!doctype html><html lang="en"><body style="margin:0;background:#f6f6f7;font-family:Arial,Helvetica,sans-serif;color:#1d1d1f">
-<div style="max-width:560px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:24px;font-size:16px;line-height:1.5">
-<p style="margin:0 0 16px;font-weight:bold;color:#b0125b">RentWatch</p><h1 style="font-size:20px;margin:0 0 16px">${esc(subject || 'RentWatch')}</h1>${paras}</div>
-<p style="font-size:12px;color:#6e6e73;margin:16px 0 0">RentWatch · rentwatch.org.uk. This is an automatic message about your RentWatch account.</p></div></body></html>`;
+  const paras = String(body).split(/\n{2,}/).map(p => `<p style="margin:0 0 16px;font-size:16px;line-height:1.55;color:${INK}">${esc(p).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, `<a href="$1" style="color:${PLUM};text-decoration:underline;word-break:break-all">$1</a>`)}</p>`).join('');
+  const a = ASSETS();
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(subject || 'RentWatch')}</title></head>
+<body style="margin:0;padding:0;background:#ffffff;-webkit-text-size-adjust:100%">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;font-family:Arial,Helvetica,sans-serif">
+<tr>
+<td style="padding:22px 28px 18px;vertical-align:middle"><img src="${a}/rentwatch-logo.png" width="96" height="50" alt="RentWatch" style="display:block;border:0;width:96px;height:auto;color:${PLUM};font-size:22px;font-weight:bold"></td>
+<td align="right" style="vertical-align:top;line-height:0;padding:0"><img src="${a}/header-art.png" width="300" height="84" alt="" style="display:block;border:0;width:300px;max-width:100%;height:auto"></td>
+</tr>
+<tr><td colspan="2" style="padding:28px 28px 24px">
+<h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;font-weight:bold;color:${INK}">${esc(subject || 'RentWatch')}</h1>
+${paras}
+</td></tr>
+<tr><td colspan="2" style="background:${PINK_BAND};padding:28px 28px 36px">
+<p style="margin:0 0 6px;font-size:14px;line-height:1.5;color:${PLUM};font-weight:bold">RentWatch</p>
+<p style="margin:0;font-size:12px;line-height:1.6;color:${MUTED}">rentwatch.org.uk · This is an automatic message about your RentWatch account. If you weren't expecting it, you can ignore it.</p>
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
   return { text, html };
 }

@@ -53,4 +53,7 @@ writeFileSync('dist/site/index.html', html);
 writeFileSync('dist/site/start.html', html); // the onboarding's own page (rentwatch.org.uk/start)
 mkdirSync('dist/site/images', { recursive: true });
 copyFileSync('public/images/hero.jpg', 'dist/site/images/hero.jpg');
+// Email images (logo and header art) are loaded by email clients from https://rentwatch.org.uk/images/email/.
+mkdirSync('dist/site/images/email', { recursive: true });
+for (const f of ['rentwatch-logo.png', 'header-art.png']) copyFileSync('public/images/email/' + f, 'dist/site/images/email/' + f);
 console.log('dist/site/index.html', (html.length / 1024).toFixed(0), 'KB');
