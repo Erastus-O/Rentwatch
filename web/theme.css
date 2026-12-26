@@ -11,6 +11,11 @@
   --rw-pink-ink: #c81f72;
   --nok-color-chart-1: #f03c96;   /* first chart series follows the brand pink */
   --rw-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --rw-hero-ink: #3a1630;                    /* deep plum behind the website's hero photo while it loads */
+  --rw-scrim: rgba(8, 7, 8, .5);             /* behind every overlay (modals, drawers, menus) */
+  --rw-scrim-photo: rgba(0, 0, 0, .6);       /* small labels laid over photos */
+  --rw-shadow-raised: 0 16px 40px -24px rgba(0, 0, 0, .25);  /* a card lifted on hover */
+  --rw-shadow-soft: 0 1px 2px rgba(0, 0, 0, .12);            /* the selected segment of a toggle */
 
   /* type */
   --nok-typography-font-family-body: var(--rw-font);

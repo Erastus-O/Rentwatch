@@ -2,6 +2,9 @@
 // authenticator app), see a sample portfolio and the performance of each holding, browse the fictional catalogue and
 // register interest. Nothing here is a real investment: every screen says so, and no money or commitment is taken.
 import { useEffect, useState } from 'react';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { StaffTable } from '../admin/table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
@@ -149,12 +152,12 @@ function Portfolio() {
     </section>
     <section className="ad-section"><div className="ad-section-head"><div><h2>Holdings</h2><p className="ad-muted">Select a holding to see its performance and distributions.</p></div></div>
       <div className="iv-alloc" aria-label="Allocation by holding">{p.holdings.map((h, i) => <span key={h.opportunityId} className={'c' + i} style={{ flex: h.value }} title={`${h.name}: ${pct(Math.round((h.value / p.value) * 10000))}`} />)}</div>
-      <table className="ad-table"><thead><tr><th>Holding</th><th>Units</th><th>Invested</th><th>Value</th><th>Change</th><th>Distributions</th><th>Total return</th></tr></thead><tbody>
+      <StaffTable cols={['Holding', 'Units', 'Invested', 'Value', 'Change', 'Distributions', 'Total return']} rows={<>
         {p.holdings.map((h, i) => <tr key={h.opportunityId} className="iv-row" onClick={() => { location.hash = 'holding?id=' + h.opportunityId; }}>
           <td><span className={'iv-dot c' + i} aria-hidden="true" /> <a href={'#holding?id=' + h.opportunityId}><b>{h.name}</b></a><div className="ad-muted">{h.place} · {h.stage} · since {month(h.since)}</div></td>
           <td>{h.units}</td><td>{money(h.invested)}</td><td>{money(h.value)}</td><td><Change value={h.gain} /></td><td>{money(h.paid)}</td>
           <td className={h.totalReturnBp >= 0 ? 'iv-up' : 'iv-down'}>{h.totalReturnBp >= 0 ? '+' : ''}{pct(h.totalReturnBp)}</td></tr>)}
-      </tbody></table>
+      </>} />
     </section>
   </>);
 }
@@ -176,10 +179,10 @@ function Holding() {
     </div>
     <section className="ad-section"><div className="ad-section-head"><div><h2>Value over time</h2></div></div><Line points={h.history} label={`${h.name} value`} /></section>
     <section className="ad-section"><div className="ad-section-head"><div><h2>Distributions</h2><p className="ad-muted">{h.distributions.length ? 'Paid from rent after running costs. Past distributions do not guarantee future ones.' : 'None yet: the scheme is still being built, so there is no rent to distribute.'}</p></div></div>
-      {h.distributions.length > 0 && <table className="ad-table"><thead><tr><th>Month</th><th>Amount</th><th>Status</th></tr></thead><tbody>{h.distributions.slice().reverse().map(d => <tr key={d.month}><td>{month(d.month)}</td><td>{money(d.amount)}</td><td><Tag tone="success">{d.status}</Tag></td></tr>)}</tbody></table>}
+      {h.distributions.length > 0 && <StaffTable cols={['Month', 'Amount', 'Status']} rows={<>{h.distributions.slice().reverse().map(d => <tr key={d.month}><td>{month(d.month)}</td><td>{money(d.amount)}</td><td><Tag tone="success">{d.status}</Tag></td></tr>)}</>} />}
     </section>
     <section className="ad-section"><div className="ad-section-head"><div><h2>Monthly valuations</h2></div></div>
-      <table className="ad-table"><thead><tr><th>Month</th><th>Value</th><th>Change on invested</th></tr></thead><tbody>{h.history.slice().reverse().map(x => <tr key={x.month}><td>{month(x.month)}</td><td>{money(x.value)}</td><td><Change value={x.value - h.invested} /></td></tr>)}</tbody></table>
+      <StaffTable cols={['Month', 'Value', 'Change on invested']} rows={<>{h.history.slice().reverse().map(x => <tr key={x.month}><td>{month(x.month)}</td><td>{money(x.value)}</td><td><Change value={x.value - h.invested} /></td></tr>)}</>} />
     </section>
   </>);
 }
@@ -211,7 +214,7 @@ function Opportunities() {
   const act = async (o, on) => { setErr(''); setMsg(''); try { const r = await api('POST', on ? '/api/v1/invest/interests' : '/api/v1/invest/interests/withdraw', { opportunityId: o.id }); setMsg(on ? r.message : `Interest in ${o.name} withdrawn.`); load(); } catch (x) { setErr(x.message); } };
   const list = (data?.opportunities || []).filter(o => show === 'all' || o.access === show);
   return (<>
-    <div className="iv-filter" role="group" aria-label="Show">{[['all', 'All'], ['public', 'Public'], ['private', 'Private']].map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}</div>
+    <div className="iv-filter">{(() => { const F = [['all', 'All'], ['public', 'Public'], ['private', 'Private']]; return <TabGroup appearance="elevated" width="intrinsic" activeIndex={Math.max(0, F.findIndex(([k]) => k === show))} onActiveIndexChange={i => setShow(F[i][0])} role="tablist" aria-label="Show">{F.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={show === k} />)}</TabGroup>; })()}</div>
     <p className="ad-muted">Public opportunities would be open to anyone who passes the partner's checks; private ones only to eligible investors (for example certified sophisticated or high-net-worth). In this illustration both are fictional.</p>
     <Err>{err}</Err><Ok>{msg}</Ok>
     <div className="iv-ops">{list.map(o => <OpportunityCard key={o.id} o={o} action={o.status === 'funded' ? <p className="ad-muted">Fully funded.</p> : o.interested
@@ -225,10 +228,10 @@ function Interests({ me, reload }) {
   return (<>
     {added && <Ok>Interest recorded. Nothing has been reserved and no money is taken.</Ok>}
     <p className="ad-muted">The opportunities you've marked. If investing ever opens through an authorised partner, this is where you'd hear first. Registering interest is not a commitment.</p>
-    <table className="ad-table"><thead><tr><th>Opportunity</th><th>Registered</th><th></th></tr></thead><tbody>
+    <StaffTable cols={['Opportunity', 'Registered', '']} rows={<>
       {me.interests.length ? me.interests.map(i => <tr key={i.opportunityId}><td><b>{i.name}</b></td><td>{when(i.at)}</td><td><Button size="sm" variant="tertiary" onClick={() => withdraw(i.opportunityId)}>Withdraw</Button></td></tr>)
         : <tr><td colSpan={3} className="ad-muted">None yet. <a href="#opportunities">Browse opportunities</a></td></tr>}
-    </tbody></table>
+    </>} />
   </>);
 }
 

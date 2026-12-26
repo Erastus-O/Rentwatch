@@ -1,6 +1,9 @@
 // One project: Summary (a stepper for site, planning, team, units, dates and evidence), Budget, Forecast, Timeline,
 // Milestones and Proposal. Every save carries the revision it started from; a conflict keeps the draft.
 import { useEffect, useState } from 'react';
+import { Checkbox } from '@nokgridcore/ui/checkbox';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
@@ -39,7 +42,7 @@ export function ProjectView({ me }) {
       {elig.blockers.length > 0 && <a href="#" onClick={e => { e.preventDefault(); setTab('proposal'); }} className="dv-pill">{elig.blockers.length} item{elig.blockers.length > 1 ? 's' : ''} before review</a>}
     </div>
     {p.duplicateSite && <div className="dv-banner">{p.duplicateSite.note} (<a href={`#project?id=${p.duplicateSite.id}`}>{p.duplicateSite.name}</a>)</div>}
-    <div className="ad-tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+    <div className="ad-tabs"><TabGroup activeIndex={Math.max(0, TABS.findIndex(([k]) => k === tab))} onActiveIndexChange={i => setTab(TABS[i][0])} role="tablist" aria-label="Project sections">{TABS.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={tab === k} />)}</TabGroup></div>
     {conflict && <div className="dv-banner dv-bad" role="alert"><b>Not saved.</b> {conflict.message} {conflict.sections.length > 0 && `Changed since you opened it: ${conflict.sections.join(', ')}.`}
       <div className="ad-actions"><Button size="sm" onClick={async () => { const fresh = await load(); if (fresh && await save(conflict.changes, fresh)) setConflict(null); }}>I've reviewed: apply my changes on the latest</Button><Button size="sm" variant="tertiary" onClick={async () => { await load(); setConflict(null); }}>Discard my draft</Button></div></div>}
     <p className="ad-muted" aria-live="polite">{saved}</p>
@@ -165,7 +168,7 @@ function Budget({ p, me, save }) {
         <Input label="Net (£)" value={c.net} onChange={e => sc(i, 'net', e.target.value)} />
         <Input label="Non-recoverable tax (£)" value={c.tax} onChange={e => sc(i, 'tax', e.target.value)} />
         <Select label="Basis" value={c.status} onValueChange={v => sc(i, 'status', v)}>{[['firm', 'Firm'], ['estimate', 'Indicative estimate'], ['unknown', 'Unknown']].map(([k, l]) => <Option key={k} value={k} label={l}>{l}</Option>)}</Select>
-        <label className="dv-check"><input type="checkbox" checked={!!c.eligible} onChange={e => sc(i, 'eligible', e.target.checked)} /> Contingency applies</label>
+        <div className="dv-check"><Checkbox label="Contingency applies" checked={!!c.eligible} onChange={e => sc(i, 'eligible', e.target.checked)} /></div>
         <Input label="Monthly phasing (£, comma-separated)" value={c.phasing} onChange={e => sc(i, 'phasing', e.target.value)} />
         {can && <Button size="sm" variant="tertiary" onClick={() => setCosts(r => r.filter((_, j) => j !== i))}>Remove</Button>}
       </fieldset>)}</div>
@@ -268,7 +271,7 @@ function Milestones({ p, me, save, reload }) {
       <Input label="End" type="date" value={m.end} onChange={e => set(i, 'end', e.target.value)} />
       <Input label="Budget allocation (£)" value={m.budget} onChange={e => set(i, 'budget', e.target.value)} />
       <Input label="Evidence criteria" value={m.criteria} onChange={e => set(i, 'criteria', e.target.value)} />
-      <fieldset className="ad-roles"><legend>Depends on</legend>{rows.filter((_, j) => j !== i && rows[j].id).map(o => <label key={o.id}><input type="checkbox" checked={(m.predecessors || []).includes(o.id)} onChange={e => set(i, 'predecessors', e.target.checked ? [...(m.predecessors || []), o.id] : (m.predecessors || []).filter(x => x !== o.id))} /> {o.name || 'Unnamed'}</label>)}</fieldset>
+      <fieldset className="ad-roles"><legend>Depends on</legend>{rows.filter((_, j) => j !== i && rows[j].id).map(o => <Checkbox key={o.id} label={o.name || 'Unnamed'} checked={(m.predecessors || []).includes(o.id)} onChange={e => set(i, 'predecessors', e.target.checked ? [...(m.predecessors || []), o.id] : (m.predecessors || []).filter(x => x !== o.id))} />)}</fieldset>
       <div className="dv-ms-state"><Tag tone={m.status === 'accepted' ? 'success' : m.status === 'returned' || m.status === 'reopened' ? 'warning' : m.status === 'submitted' ? 'info' : 'neutral'}>{m.status || 'new'}</Tag>{m.flagged && <span className="ad-late"> {m.flagged}</span>}</div>
     </fieldset>)}</div>
     <Err>{err}</Err><Ok>{msg}</Ok>

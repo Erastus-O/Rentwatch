@@ -2,6 +2,7 @@
 // Served on its own host (admin.rentwatch.org.uk) with its own sign-in and two-step verification. It only talks to the
 // staff API (/api/v1/ops/*, /api/v1/cases/*), which the server refuses on the app's host.
 import { useEffect, useState } from 'react';
+import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
@@ -120,11 +121,11 @@ function Approvals({ me }) {
     <section>
       <p className="ad-muted">Actions that need a second authorised person. You can't approve your own request.</p>
       {err && <p className="ad-err" role="alert">{err}</p>}
-      <table className="ad-table"><thead><tr><th>Action</th><th>Reason</th><th>Requested</th><th></th></tr></thead><tbody>
+      <StaffTable cols={['Action', 'Reason', 'Requested', '']} rows={<>
         {list.map(a => <tr key={a.id}><td><b>{a.kind.replace('_', ' ')}</b><div className="ad-muted">{JSON.stringify(a.payload)}</div></td><td>{a.reason}</td><td>{when(a.created_at)}{a.requested_by === me.id ? ' · you' : ''}</td>
           <td className="ad-row-actions">{a.requested_by !== me.id && <><Button size="sm" onClick={() => decide(a.id, 'approved')}>Approve</Button><Button size="sm" variant="tertiary" onClick={() => decide(a.id, 'rejected')}>Reject</Button></>}</td></tr>)}
         {!list.length && <tr><td colSpan={4} className="ad-muted">Nothing waiting.</td></tr>}
-      </tbody></table>
+      </>} />
     </section>
   );
 }

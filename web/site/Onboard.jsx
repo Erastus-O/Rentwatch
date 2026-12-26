@@ -5,6 +5,8 @@
 // the server from Stripe before the account can be created (src/server/onboarding.js). In the self-contained website
 // preview nothing is charged and no account is created; each step says so.
 import { useEffect, useRef, useState } from 'react';
+import { Option } from '@nokgridcore/ui/option';
+import { Select } from '@nokgridcore/ui/select';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
@@ -281,10 +283,10 @@ export default function Onboard({ hash }) {
               <legend>Property {i + 1}</legend>
               <Input label="Address" value={p.address} onChange={e => setProp(p.id, 'address', e.target.value)} />
               <Input label="Postcode" value={p.postcode} onChange={e => setProp(p.id, 'postcode', e.target.value.toUpperCase())} />
-              <label className="ob-select">Type<select value={p.kind} onChange={e => setProp(p.id, 'kind', e.target.value)}>{PROPERTY_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              <Select label="Type" value={p.kind} onValueChange={v => setProp(p.id, 'kind', v)}>{PROPERTY_KINDS.map(([k, l]) => <Option key={k} value={k} label={l}>{l}</Option>)}</Select>
               {d.properties.length > 1 && <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, properties: x.properties.filter(q => q.id !== p.id), tenancies: x.tenancies.filter(t => t.propertyId !== p.id) }))}>Remove</button>}
             </fieldset>))}
-          <button type="button" className="ob-add" onClick={() => setD(x => ({ ...x, properties: [...x.properties, blankProperty()] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add another property</button>
+          <Button type="button" className="ob-add" variant="tertiary" size="sm" icon="Plus" iconPosition="left" onClick={() => setD(x => ({ ...x, properties: [...x.properties, blankProperty()] }))}>Add another property</Button>
           {Upload()}
           {Msg()}{Nav({ onNext: next(checkProps), nextLabel: "Add tenancies" })}
         </>}
@@ -308,7 +310,7 @@ export default function Onboard({ hash }) {
                     <Input label="Tenancy start" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
                     <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, tenancies: x.tenancies.filter(q => q.id !== t.id) }))}>Remove</button>
                   </fieldset>))}
-                <button type="button" className="ob-add" disabled={trialFull} title={trialFull ? TRIAL_FULL : undefined} onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}><Icon name="Plus" size="sm" aria-hidden="true" /> Add a tenancy here</button>
+                <Button type="button" className="ob-add" variant="tertiary" size="sm" icon="Plus" iconPosition="left" disabled={trialFull} title={trialFull ? TRIAL_FULL : undefined} onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}>Add a tenancy here</Button>
               </div>);
           })}
           {Upload()}

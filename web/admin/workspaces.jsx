@@ -1,6 +1,10 @@
 // The console's workspaces, per Rent Watch backend and operations, section 01. Each page only loads what the
 // signed-in staff member's role allows; the server enforces the same.
 import { useState } from 'react';
+import { Checkbox } from '@nokgridcore/ui/checkbox';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
@@ -15,10 +19,7 @@ const Section = ({ title, intro, children, actions }) => (
   </section>
 );
 const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span></div>)}</div>;
-const Table = ({ cols, rows, empty = 'Nothing to show.' }) => (
-  <table className="ad-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
-    <tbody>{rows.length ? rows : <tr><td colSpan={cols.length} className="ad-muted">{empty}</td></tr>}</tbody></table>
-);
+const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
 
 /* ---------- Today ---------- */
@@ -26,7 +27,7 @@ export function Today({ me }) {
   const { data: t, err, load } = useLoad('/api/v1/ops/today');
   const [open, setOpen] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
   const claimNext = async () => { setMsg(''); setE2(''); try { const c = await api('POST', '/api/v1/ops/claim-next'); setMsg(`Claimed: ${c.title}`); setOpen(c.id); load(); } catch (x) { setE2(x.message); } };
-  const list = (rows, empty) => <Table cols={['', 'Case', 'Team', 'Status', 'Due']} empty={empty}
+  const list = (rows, empty) => <Table cols={[{ label: '', grow: 0.35 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Due']} empty={empty}
     rows={rows.map(c => <tr key={c.id} onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpen(c.id)}><td><Pri p={c.priority} /></td><td><b>{c.title}</b><div className="ad-muted ad-clip">{c.reason}</div></td><td>{c.team}</td><td>{STATUS[c.status]}</td><td className={c.breached ? 'ad-late' : ''}>{when(c.dueAt)}</td></tr>)} />;
   return (<>
     <Err>{err}</Err>
@@ -266,7 +267,7 @@ const CONTROL_TABS = [['switches', 'Service switches'], ['staff', 'Staff access'
 export function Controls({ me }) {
   const [tab, setTab] = useState(param('tab') || 'switches');
   return (<>
-    <div className="ad-tabs" role="tablist">{CONTROL_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+    <div className="ad-tabs"><TabGroup activeIndex={Math.max(0, CONTROL_TABS.findIndex(([k]) => k === tab))} onActiveIndexChange={i => setTab(CONTROL_TABS[i][0])} role="tablist" aria-label="Controls">{CONTROL_TABS.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={tab === k} />)}</TabGroup></div>
     {tab === 'switches' ? <Switches /> : tab === 'staff' ? <Staff me={me} /> : tab === 'audit' ? <Audit /> : <Jobs />}
   </>);
 }
@@ -307,7 +308,7 @@ function StaffForm({ roles: start = [], rolesOnly, onSubmit, onCancel }) {
   return (
     <form className="ad-form" onSubmit={async e => { e.preventDefault(); setErr(''); try { await onSubmit(v); } catch (x) { setErr(x.message); } }}>
       {!rolesOnly && <><Input label="Name" value={v.name} onChange={e => setV(x => ({ ...x, name: e.target.value }))} /><Input label="Work email" type="email" value={v.email} onChange={e => setV(x => ({ ...x, email: e.target.value }))} /></>}
-      <fieldset className="ad-roles"><legend>Roles</legend>{ROLES.map(r => <label key={r}><input type="checkbox" checked={v.roles.includes(r)} onChange={() => toggle(r)} /> {r}</label>)}</fieldset>
+      <fieldset className="ad-roles"><legend>Roles</legend>{ROLES.map(r => <Checkbox key={r} label={r} checked={v.roles.includes(r)} onChange={() => toggle(r)} />)}</fieldset>
       <Err>{err}</Err>
       <div className="ad-actions"><Button size="sm" type="submit">{rolesOnly ? 'Save roles' : 'Create account'}</Button><Button size="sm" variant="tertiary" type="button" onClick={onCancel}>Cancel</Button></div>
     </form>

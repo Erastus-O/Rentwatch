@@ -1,6 +1,7 @@
 // RentWatch for Developers: the private development workspace (PRD "Private workspace", product specification
 // routes /develop and /develop/projects/:id). The active organisation and role are shown on every screen.
 import { useEffect, useState } from 'react';
+import { StaffTable } from '../admin/table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
@@ -18,9 +19,7 @@ export const Section = ({ title, intro, children, actions }) => (
     {children}
   </section>
 );
-export const Table = ({ cols, rows, empty = 'Nothing yet.' }) => (
-  <table className="ad-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead><tbody>{rows.length ? rows : <tr><td colSpan={cols.length} className="ad-muted">{empty}</td></tr>}</tbody></table>
-);
+export const Table = ({ cols, rows, empty = 'Nothing yet.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
 const hashParam = k => new URLSearchParams(location.hash.split('?')[1] || location.hash.slice(1)).get(k);
 
 /* ---------- sign-in, invitation and reset ---------- */

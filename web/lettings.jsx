@@ -2,6 +2,8 @@
 // Lettings page. Shown only when the server has Lettings on (demo mode). Every payment, check and signature here is a
 // sandbox simulation and every screen says so. The server checks everything; buttons are only a convenience.
 import { useCallback, useEffect, useState } from 'react';
+import { Radio } from '@nokgridcore/ui/radio';
+import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { useApp } from './App.jsx';
 import { api, newKey } from './core.js';
 import { Btn, Row, Tag, Gate, Banner, Figs, Panel, Note, Log, Details, DataTable, KeyVals, Draft, Fields, useValues } from './ui.jsx';
@@ -405,11 +407,11 @@ function DecisionPanel({ a, L, act }) {
       <Row><Btn onClick={() => act(() => api('POST', `/api/lettings/applications/${a.id}/property`, { ...prop, rev: a.rev }), 'Property linked')} disabled={!prop.propertyId}>Link property</Btn></Row>
       <h3>Decision</h3>
       <div className="lt-choices" role="radiogroup" aria-label="Decision">
-        {R.DECISION_OUTCOMES.map(([k, l]) => <label key={k} className="lt-choice"><input type="radio" name={'out' + a.id} checked={outcome === k} onChange={() => setOutcome(k)} /> {l}</label>)}
+        {R.DECISION_OUTCOMES.map(([k, l]) => <Radio key={k} className="lt-choice" label={l} name={'out' + a.id} checked={outcome === k} onChange={() => setOutcome(k)} />)}
       </div>
       <h4>Reasons</h4>
       <div className="lt-choices">
-        {R.REASON_CODES.map(([k, l]) => <label key={k} className="lt-choice"><input type="checkbox" checked={codes.includes(k)} onChange={e => setCodes(c => (e.target.checked ? [...c, k] : c.filter(x => x !== k)))} /> {l}</label>)}
+        {R.REASON_CODES.map(([k, l]) => <Checkbox key={k} className="lt-choice" label={l} checked={codes.includes(k)} onChange={e => setCodes(c => (e.target.checked ? [...c, k] : c.filter(x => x !== k)))} />)}
       </div>
       <Fields fields={fields} values={v} set={set} />
       <Row><Btn kind="primary" onClick={submit} disabled={!outcome}>Record decision</Btn></Row>

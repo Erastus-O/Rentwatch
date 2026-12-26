@@ -1,6 +1,8 @@
 // For Developers: the private workspace for residential Build-to-Rent developers in England (private pilot).
 // Access is by request and verification only: no instant workspace (F01–F03).
 import { useState, useEffect } from 'react';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
@@ -52,7 +54,7 @@ function Tour() {
     <section className="wrap section" id="tour" aria-labelledby="tour-title">
       <SectionHead pill="Inside a project" id="tour-title" title="Six screens, one consistent set of numbers" sub="Figures below come from a fictional 12-home scheme. The workspace calculates them the same way, to the penny." />
       <div className="dv-tour">
-        <div className="dv-tabs" role="tablist" aria-label="Project screens">{TABS.map(([t], i) => <button key={t} role="tab" id={'tt-' + i} aria-selected={tab === i} aria-controls={'tp-' + i} className={tab === i ? 'on' : ''} onClick={() => setTab(i)}>{t}</button>)}</div>
+        <div className="dv-tabs"><TabGroup activeIndex={tab} onActiveIndexChange={setTab} role="tablist" aria-label="Project screens">{TABS.map(([t], i) => <Tab key={t} label={t} role="tab" id={'tt-' + i} aria-selected={tab === i} aria-controls={'tp-' + i} />)}</TabGroup></div>
         <div className="dv-panel" role="tabpanel" id={'tp-' + tab} aria-labelledby={'tt-' + tab}>
           <div><h3>{TABS[tab][0]}</h3><p>{TABS[tab][1]}</p></div>
           <div className="dv-mock" aria-label="Example">{TABS[tab][2]}</div>

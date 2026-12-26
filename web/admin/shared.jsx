@@ -1,6 +1,7 @@
 // Shared pieces of the staff console: the API call, small display helpers, an inline reason form (instead of browser
 // prompts), the case list and the case workspace.
 import { useEffect, useState, useCallback } from 'react';
+import { StaffTable } from './table.jsx';
 import { siteOrigin } from '../hosts.js';
 import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
@@ -85,9 +86,7 @@ export function CaseList({ me, filters = {}, empty = 'Nothing here. Good.', onOp
     <>
       <Err>{err}</Err>
       {data?.summary && <p className="ad-muted">Workload: {data.summary.map(s => `${s.team} ${s.priority}: ${s.n}`).join(' · ') || 'nothing open'}</p>}
-      <table className="ad-table">
-        <thead><tr><th>Priority</th><th>Case</th><th>Team</th><th>Status</th><th>Owner</th><th>Due</th></tr></thead>
-        <tbody>
+      <StaffTable cols={[{ label: 'Priority', grow: 0.5 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Owner', 'Due']} rows={<>
           {(data?.cases || []).map(c => (
             <tr key={c.id} onClick={() => pick(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && pick(c.id)}>
               <td><Pri p={c.priority} /></td>
@@ -98,8 +97,7 @@ export function CaseList({ me, filters = {}, empty = 'Nothing here. Good.', onOp
             </tr>
           ))}
           {data && !data.cases.length && <tr><td colSpan={6} className="ad-muted">{empty}</td></tr>}
-        </tbody>
-      </table>
+        </>} />
       {open && <CaseView id={open} me={me} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );

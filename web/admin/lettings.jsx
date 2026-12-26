@@ -2,6 +2,7 @@
 // review, challenges for an independent reviewer, holding deposit resolutions, deposit protection and move-in problems.
 // Statutory dates are shown as they are; waiting on a case never moves them. Nothing here decides for a landlord.
 import { useState } from 'react';
+import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList } from './shared.jsx';
 
@@ -11,10 +12,7 @@ const Section = ({ title, intro, children, actions }) => (
     {children}
   </section>
 );
-const Table = ({ cols, rows, empty = 'Nothing to show.' }) => (
-  <table className="ad-table"><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
-    <tbody>{rows.length ? rows : <tr><td colSpan={cols.length} className="ad-muted">{empty}</td></tr>}</tbody></table>
-);
+const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
 const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span></div>)}</div>;
 const CAT = { identity: 'Identity', right_to_rent: 'Right to rent', income: 'Income', credit: 'Credit', rental_history: 'Rental history' };
 const days = d => (d ? Math.round((Date.parse(d) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5) : null);

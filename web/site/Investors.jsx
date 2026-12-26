@@ -4,6 +4,8 @@
 // investment stays off until an FCA-authorised partner is in place). Figures come from src/shared/develop.js and
 // src/shared/invest-demo.js, the same code the server uses.
 import { useState, useEffect } from 'react';
+import { Tab } from '@nokgridcore/ui/tab';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { createPortal } from 'react-dom';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
@@ -99,7 +101,7 @@ function InterestDialog({ op, onClose }) {
           <Cta href={`${INVEST}#signup?interest=${op.id}`}>Sign up</Cta>
           <Cta kind="tertiary" href={`${INVEST}#signin?interest=${op.id}`}>Log in</Cta>
         </div>
-        <button className="iv-close" onClick={onClose} aria-label="Close"><Icon name="X" size="sm" aria-hidden="true" /></button>
+        <Button className="iv-close" variant="tertiary" size="sm" icon="X" iconPosition="only" onClick={onClose} aria-label="Close" />
       </div>
     </div>,
     document.body
@@ -112,7 +114,7 @@ function Opportunities() {
   return (
     <section className="wrap section" id="opportunities" aria-labelledby="op-title">
       <SectionHead pill="Opportunities" id="op-title" title="Fractional investments in rented homes" sub={`Browse public and private opportunities, then register interest. ${LABEL} Every opportunity below is fictional.`} />
-      <div className="iv-filter" role="group" aria-label="Show">{[['all', 'All'], ['public', 'Public'], ['private', 'Private']].map(([k, l]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}</div>
+      <div className="iv-filter">{(() => { const F = [['all', 'All'], ['public', 'Public'], ['private', 'Private']]; return <TabGroup appearance="elevated" width="intrinsic" activeIndex={Math.max(0, F.findIndex(([k]) => k === show))} onActiveIndexChange={i => setShow(F[i][0])} role="tablist" aria-label="Show">{F.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={show === k} />)}</TabGroup>; })()}</div>
       <p className="rs-muted iv-note">Public: open to anyone who passes the partner's checks. Private: only for eligible investors, such as certified sophisticated or high-net-worth investors.</p>
       <div className="iv-ops">
         {list.map(o => (
@@ -135,7 +137,7 @@ function Opportunities() {
               <p className="rs-muted">Target yields are not guaranteed. You could get back less than you put in, and you may not be able to sell early.</p>
             </div>}
             <div className="iv-op-act">
-              {o.status === 'funded' ? <span className="rs-muted">Fully funded</span> : <button className="iv-btn" onClick={() => setAsk(o)}>Register interest</button>}
+              {o.status === 'funded' ? <span className="rs-muted">Fully funded</span> : <Button size="sm" onClick={() => setAsk(o)}>Register interest</Button>}
               <button className="iv-link" aria-expanded={open === o.id} onClick={() => setOpen(open === o.id ? null : o.id)}>{open === o.id ? 'Fewer details' : 'More details'}</button>
             </div>
           </article>
