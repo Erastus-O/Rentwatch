@@ -81,5 +81,6 @@ database and the fictional demo data (preview-only env vars `DEMO_MODE=true`, `R
 ## AI executive team
 
 The company also runs an AI executive team (CEO, Executive Assistant, CPO, CTO, CFO, CMO, CHRO, CLO, Head of Customer Support)
-from `company/`. When a message starts with `@CEO`, `@EA`, `@CPO`, `@CTO`, `@CFO`, `@CMO`, `@HR`, `@LEGAL`, `@SUPPORT` or `@TEAM`, or uses one of its slash commands, read and follow
+from `company/`. A QA team supports it: journey tester, payments tester and product analyst (`.claude/agents/qa-journey-tester.md`,
+`qa-payments-tester.md`, `product-analyst.md`; handles `@QA-JOURNEY`, `@QA-PAYMENTS`, `@ANALYST`; `/qa-review`; `docs/qa/README.md`). When a message starts with `@CEO`, `@EA`, `@CPO`, `@CTO`, `@CFO`, `@CMO`, `@HR`, `@LEGAL`, `@SUPPORT`, `@QA-JOURNEY`, `@QA-PAYMENTS`, `@ANALYST` or `@TEAM`, or uses one of its slash commands, read and follow
 `company/CLAUDE.md`. How to use it: `company/README.md`.

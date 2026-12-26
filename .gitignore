@@ -10,3 +10,6 @@ dist/
 
 # Restricted company records (customer, HR, legal) never go in git
 .company-restricted/
+
+# The Founder's Lettings implementation pack: kept locally, not in git (docs/qa/README.md)
+docs/lettings/pack/
