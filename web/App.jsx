@@ -22,7 +22,8 @@ import { TenantLettings, LandlordLettings } from './lettings.jsx';
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
-// Lettings pages exist only when the server has Lettings on (demo mode); otherwise their hashes fall back.
+// Lettings pages exist only when the server has Lettings on ('full' in demo mode, or 'applications' where released);
+// otherwise their hashes fall back.
 const NAV = [...PAGES, ...TENANT_PAGES, ['lettings'], ['applications']];
 const ACCESS = ['signin', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
@@ -33,7 +34,7 @@ export function App() {
   const [dialog, setDialog] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [demo, setDemo] = useState(false);
-  const [lettingsOn, setLettingsOn] = useState(false);
+  const [lettingsOn, setLettingsOn] = useState(false), [lettingsMode, setLettingsMode] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const toastTimer = useRef(null);
@@ -85,7 +86,7 @@ export function App() {
   useEffect(() => {
     setUnauthorisedHandler(() => setS(null));
     (async () => {
-      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); } catch { /* offline */ }
+      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); setLettingsMode(s.lettingsMode || null); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
       // A Lettings invitation (#lettings-invite=…) waits through sign-in and is claimed on the Applications page.
@@ -130,7 +131,7 @@ export function App() {
     let p = null; try { p = sessionStorage.getItem('rw_plan'); } catch { /* private mode */ }
     if (p) setUI({ view: 'settings', stab: 'subscription' });
   }, [S?.user?.id]);
-  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
+  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, lettingsMode: S?.lettingsMode || lettingsMode, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
 
   let body;

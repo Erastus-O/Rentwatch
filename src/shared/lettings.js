@@ -15,6 +15,65 @@ export const LIVE = Object.freeze({
 });
 export const TEST_MODE_NOTICE = 'Test mode: fictional data only. No real money, checks, signatures or legal documents.';
 
+/* ---------------- modes (release batch 2, Founder decision 26 Dec 2026) ----------------
+   'full': everything from viewing to an active tenancy, simulated. Demo mode only.
+   'applications': viewings and applications only, on real deployments. Renters apply after an attended viewing (or a
+   recorded waiver); the landlord reviews and decides with written reasons. No holding deposit, payment, refund, check,
+   signature, AI or tenancy step exists in this mode: after a decision the next steps happen outside RentWatch.
+   'off': nothing. */
+export const MODES = ['off', 'applications', 'full'];
+export const APPLICATIONS_NOTICE = 'RentWatch handles viewings and applications only. No holding deposit, payment, referencing, credit or identity check, signature or tenancy agreement goes through RentWatch. If the landlord approves an application, the next steps are arranged directly between the landlord and the applicant, outside RentWatch.';
+// What happens after a decision in 'applications' mode, in plain English (applicant and landlord screens, emails).
+export const NEXT_STEPS_APPLICANT = 'The landlord will contact you directly to arrange the next steps: any right to rent check, references, the deposit, the tenancy agreement and moving in. None of these happen in RentWatch, and RentWatch never asks you for money.';
+export const NEXT_STEPS_LANDLORD = 'Arrange the next steps directly with the applicant, outside RentWatch: the right to rent check (a prescribed method, before the tenancy starts), any references, the deposit (protected within 30 days), the documents you must give, the tenancy agreement and move-in. RentWatch takes no payment and creates no tenancy from this application.';
+// Sections are the same in both modes (CLO DPIA 26 Dec 2026, 3.3): in 'applications' mode the landlord sees the
+// answers, labelled as declared by the applicant and not checked by RentWatch, with no pass or fail verdict.
+export const DECLARED_LABEL = 'Declared by the applicant, not checked by RentWatch';
+// Short notice shown before the first section in 'applications' mode (CLO privacy changes, Part B). Its version is
+// recorded with the declarations when the person confirms they have read it.
+export const APPLICATION_NOTICE_VERSION = 'RW-APP-NOTICE-2026-12-26';
+export const APPLICATION_NOTICE = {
+  title: 'How your application is shared',
+  paragraphs: [
+    'The landlord of this home sees your answers and decides whether to offer you a tenancy. They must give reasons, which you will see. Other people on this application see your name, your role and how far you have got, never your answers. RentWatch does not check your answers, run credit or reference checks, take payments, or use AI to assess you.',
+    'If you are not offered the home, or you withdraw, we delete your application 6 months later. Do not include health, criminal record or other sensitive details unless you want the landlord to know.',
+  ],
+  more: 'More in our privacy notice: rentwatch.org.uk/privacy (section "People applying for a home").',
+};
+// Beside every free-text box an applicant fills in (CLO privacy changes, Part D).
+export const FREE_TEXT_HINT = "The landlord can read this. Please don't include health, criminal record or other sensitive details unless you want the landlord to know and it is relevant.";
+export const REFEREE_LABEL_APPLICATIONS = 'Previous landlord or agent the landlord may contact for a reference. Tell them you have named them.';
+// Timeline events that only the lead and joint applicants (and the landlord) may see: a decision's explanation can
+// describe another person's circumstances (CLO DPIA M1, LR-0007). Guarantors and adult occupiers never get them.
+export const PARTY_ONLY_EVENT_KINDS = ['decision', 'challenge', 'next_steps'];
+export const sharesDecisions = role => role === 'lead' || role === 'joint';
+// Decisions in 'applications' mode: approve, ask for more information, or decline. Each reason belongs to one outcome.
+// There is no verified report in this mode, so no reason may rest on a check result, a score or a protected characteristic.
+export const APPLICATION_OUTCOMES = [['APPROVE', 'Approve'], ['REQUEST_INFO', 'Request more information'], ['DECLINE', 'Decline']];
+export const APPLICATION_REASONS = [
+  ['APPLICATION_COMPLETE', 'Application complete and reviewed', 'APPROVE'],
+  ['MEETS_ADVERTISED_TERMS', 'Fits the advertised terms (move-in date, household size)', 'APPROVE'],
+  ['EVIDENCE_REQUESTED', 'Specific information requested (stated in the explanation)', 'REQUEST_INFO'],
+  ['HOME_OFFERED_TO_ANOTHER_APPLICANT', 'The home has been offered to another applicant', 'DECLINE'],
+  ['ADVERTISED_TERMS_NOT_MET', 'A lawful advertised term is not met, after alternatives were considered (stated in the explanation)', 'DECLINE'],
+  ['INFORMATION_NOT_PROVIDED', 'Information requested was not provided', 'DECLINE'],
+];
+// Retention of applicant data (pack file 12; CLO DPIA section 7). ONE config block. The periods are the CLO's proposal
+// and are PENDING Founder approval (decision F5) and a solicitor's confirmation: until `approved` is true the scheduled
+// job does not run (retentionSweep can still be run by hand, for example in tests, with { force: true }).
+export const APPLICANT_RETENTION = Object.freeze({
+  approved: false, status: 'proposed_pending_founder_approval', owner: 'CLO',
+  note: 'Retention periods for applicant data are proposed by the CLO (DPIA, 26 Dec 2026) and are waiting for the Founder’s approval. Nothing is deleted automatically until they are approved.',
+  periods: Object.freeze({
+    unsuccessfulApplicationMonths: 6, // refused, withdrawn or lapsed: after the decision or withdrawal; held while a challenge is open
+    successfulApplicationMonthsAfterStart: 6, // approved: answers kept until 6 months after the (intended) tenancy start
+    unacceptedInvitationDays: 30, // after the invitation expires or the application ends, whichever is first
+    inactiveAccountMonths: 12, // prospective-tenant accounts with no activity, after an email warning
+    inactiveAccountWarningDays: 30, // the warning is sent this long before the account is deleted
+    challengeYearsAfterClosure: 3, // challenges and their text (existing schedule)
+  }),
+});
+
 /* ---------------- state machines ----------------
    Each aggregate moves only along these edges. The server checks the edge, the current state and the revision. */
 export const MACHINES = {
@@ -303,7 +362,9 @@ export const REASON_CODES = [
   ['SPECIALIST_REVIEW', 'Needs specialist review'],
 ];
 // Words that must never be the basis of a decision or appear in its explanation.
-export const PROHIBITED_TERMS = /\b(nationality|national origin|ethnic\w*|race|racial|religio\w*|disab\w*|pregnan\w*|maternity|sexual orientation|gender reassignment|marri\w*|civil partner\w*|children|kids|benefit claimant|on benefits|dss|immigration status|visa (type|route)|accent|high[- ]risk|bad tenant|fraudster)\b/i;
+// Extended 26 Dec 2026 (CLO DPIA M7): benefits by name, families and children, health and disability words, origin.
+// A word filter is a prompt, not a control; the landlord terms and guidance carry the obligation.
+export const PROHIBITED_TERMS = /\b(nationality|national origin|foreign\w*|ethnic\w*|race|racial|religio\w*|disab\w*|wheelchair\w*|mental health|pregnan\w*|maternity|sexual orientation|gender reassignment|marri\w*|civil partner\w*|child|children|kids?|famil(y|ies) with|no famil(y|ies)|benefit claimant|on benefits|benefits|universal credit|uc|housing benefit|local housing allowance|lha|pip|personal independence payment|esa|employment and support allowance|dss|immigration status|visa (type|route)|accent|high[- ]risk|bad tenant|fraudster)\b/i;
 
 /* ---------------- AI advisory (file 09, ADR-L007) ---------------- */
 export const AI_PROMPT_VERSION = 'RW-TA-1';

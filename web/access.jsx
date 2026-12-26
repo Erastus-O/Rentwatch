@@ -104,11 +104,13 @@ export function EnrolAuthenticator({ enrol }) {
 }
 
 export function Access() {
-  const { ui, setUI, refresh, toast, demo, openDialog, lettings } = useApp();
-  // Lettings (demo mode only): a renter account to apply for homes. The same account later holds the rent account.
+  const { ui, setUI, refresh, toast, demo, openDialog, lettings, lettingsMode } = useApp();
+  // Lettings: a renter account to apply for homes. In the demo ('full') the same account later holds the rent account;
+  // where released ('applications') it is for viewings and applications only.
+  const tm = lettingsMode !== 'applications';
   const renterSignup = () => openDialog({
-    title: 'Create a renter account (test mode)', ok: 'Create account',
-    intro: <Note>For applying to homes advertised on RentWatch. Test mode: fictional details only. No fees are ever charged to apply.</Note>,
+    title: tm ? 'Create a renter account (test mode)' : 'Create a renter account', ok: 'Create account',
+    intro: <Note>{tm ? 'For applying to homes advertised on RentWatch. Test mode: fictional details only. No fees are ever charged to apply.' : 'For applying to homes advertised on RentWatch. No fees are ever charged to apply, and RentWatch never takes a payment from you for a home.'}</Note>,
     fields: [{ name: 'name', label: 'Your name', required: true }, { name: 'email', label: 'Email', type: 'email', required: true }, { name: 'password', label: 'Password (at least 10 characters)', type: 'password', required: true }, { name: 'terms', label: 'I accept the terms and have read the privacy notice', type: 'checkbox' }],
     submit: async (v, raw) => {
       try {
@@ -262,7 +264,7 @@ export function Access() {
         <div className="auth-or" role="separator"><span>or</span></div>
         <Btn kind="secondary" size="md" icon={ALT[2]} iconPosition="left" className="auth-alt" onClick={() => to(ALT[1])}>{ALT[0]}</Btn>
       </>}
-      {lettings && a === 'signin' && <Btn kind="tertiary" size="md" icon="Home" iconPosition="left" className="auth-alt" onClick={renterSignup}>Renting? Apply for a home (test mode)</Btn>}
+      {lettings && a === 'signin' && <Btn kind="tertiary" size="md" icon="Home" iconPosition="left" className="auth-alt" onClick={renterSignup}>{tm ? 'Renting? Apply for a home (test mode)' : 'Renting? Apply for a home'}</Btn>}
       {demo && a === 'signin' && <div className="auth-creds"><p><b>Demo landlord</b> demo@rentwatch.example · leeds-demo-2026</p><p><b>Demo tenant</b> jordan.ellis@example.com · tenant-demo-2026</p></div>}
       {demo && <div className="auth-demo">
         <Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note>

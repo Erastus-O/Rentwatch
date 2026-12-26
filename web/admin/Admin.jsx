@@ -16,7 +16,7 @@ import { Lettings } from './lettings.jsx';
 const NAV = [
   ['today', 'Today', 'LayoutDashboard'], ['queue', 'Queues', 'Inbox'], ['approvals', 'Approvals', 'UserCheck'],
   ['people', 'People and organisations', 'Users'], ['rent', 'Properties and rent', 'Home'], ['developments', 'Developments', 'Building2'],
-  ['investors', 'Investors', 'TrendingUp'], ['lettings', 'Lettings (test mode)', 'ClipboardList'], ['finance', 'Finance', 'Wallet'], ['support', 'Support', 'MessageSquare'], ['controls', 'Controls', 'SlidersHorizontal'],
+  ['investors', 'Investors', 'TrendingUp'], ['lettings', 'Lettings', 'ClipboardList'], ['finance', 'Finance', 'Wallet'], ['support', 'Support', 'MessageSquare'], ['controls', 'Controls', 'SlidersHorizontal'],
 ];
 const OPEN_TO_ALL = ['today', 'queue', 'approvals'];
 

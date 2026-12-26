@@ -448,7 +448,7 @@ function AskDialog({ h, kind, onClose }) {
             {kind === 'viewing' && slots === null && <p className="rs-muted">Finding viewing times…</p>}
             {booking && <SlotPicker slots={slots} value={v.start} onChange={x => setV(o => ({ ...o, start: x }))} />}
             {kind === 'viewing' && slots && !booking && <Input label="When could you view it?" size="md" required value={v.preferred} onChange={set('preferred')} placeholder="For example, weekday evenings or Saturday morning" />}
-            <Textarea leadingLabel={booking ? 'Note to the landlord (optional)' : 'Message'} required={!booking} value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} />
+            <Textarea leadingLabel={booking ? 'Note to the landlord (optional)' : 'Message'} required={!booking} value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} helperText="The landlord can read this. Please don't include health, criminal record or other sensitive details unless you want the landlord to know and it is relevant." />
             <Checkbox label={`Pass my details to ${h.landlord || 'the landlord'} so they can reply`} checked={v.consent} onChange={set('consent')} />
             <p className="rs-muted">Our <PrivacyLink /> explains how we pass your details to the landlord.</p>
             {err && <p className="rs-err" role="alert">{err}</p>}

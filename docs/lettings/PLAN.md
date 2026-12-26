@@ -5,9 +5,10 @@ Owner: CTO. Written 25 December 2026 from the Founder's "Rent Watch Lettings Imp
 repository does differently (NestJS/TypeScript, a separate person table, a durable queue product), this plan follows the
 repository and records the difference.
 
-**Status of this build: fixture-backed, test-mode only. Nothing in Lettings is live, and it is not production-ready.**
-Lettings runs only when the server is in demo mode (local runs, tests). On the production projects (`DEMO_MODE` is not
-`true`) its routes are not registered, its tables stay empty, and no screen changes. See "What stays disabled".
+**Status of this build: two modes (26 Dec 2026).** `full` is fixture-backed and test-mode only: it runs only in demo
+mode (local runs, tests). `applications` (release batch 2, section 11) is viewings and applications only and can run on a
+real deployment when `RW_LETTINGS=applications` and `RW_HOLD_BACK` does not list `lettings`. Production still holds it
+back until the Founder switches it on. Nothing involving money, checks, signatures, AI or tenancies is live anywhere.
 
 ## 1. What the pack asks for
 
@@ -150,9 +151,10 @@ Nothing real happens until each gate is signed. The code enforces this by having
 
 ## 9. What stays disabled
 
-- In production (`DEMO_MODE` not `true`): the whole Lettings module. Routes are not registered, the client receives
-  `lettings: false`, no navigation item, no admin workspace, no tables written. Setting `RW_LETTINGS` does not change
-  this: outside demo mode Lettings refuses to start (`lettingsAllowed` in `src/server/lettings.js`).
+- Outside demo mode (`DEMO_MODE` not `true`): the `full` module never starts, whatever `RW_LETTINGS` says
+  (`lettingsMode` and `lettingsAllowed` in `src/server/lettings.js`). Only `applications` mode can run there, and only
+  with `RW_LETTINGS=applications` and `lettings` not in `RW_HOLD_BACK` (section 11). Otherwise routes are not
+  registered, the client receives no `lettings` flag, no navigation item, no admin workspace, no tables written.
 - Everywhere, including demo: live payments, real reference or identity checks, real AI calls, real e-signature,
   deposit custody, final legal documents. The live flags (`holding_payments_live`, `referencing_live`,
   `ai_advice_live`, `signatures_live`, `move_in_payments_live`, `deposit_custody_live`) are constants set to `false`
@@ -166,3 +168,70 @@ Nothing real happens until each gate is signed. The code enforces this by having
 `npm run build`, `npm test` and `npm run test:pg` after each phase; Playwright walk-through of the tenant, landlord and
 staff journeys in demo mode with screenshots kept outside the repository. Results are reported per phase in the
 commit messages and the CTO's report.
+
+## 11. Release batch 2: viewings and applications only (Founder decision, 26 Dec 2026)
+
+Renters book viewings and apply on production; landlords review applications and decide (approve, ask for more
+information, or decline with reasons). After a decision the next steps happen outside RentWatch, and the screens and
+emails say so plainly. **Status: built and tested; pending on production** (`RW_HOLD_BACK` keeps `lettings` held back
+until the Founder switches it on, after the CLO's go-live checklist,
+`company/legal/compliance/2026-12-26-lettings-batch2-go-live-checklist.md`).
+
+**Mode resolution** (`lettingsMode`, `src/server/lettings.js`): demo mode → `full` (unless `RW_LETTINGS=off`); otherwise
+`applications` only when `RW_LETTINGS=applications` and the release area `lettings` (`src/shared/release.js`: `/api/lettings/*`
+and `/api/v1/ops/lettings*`) is not held back; else `off`. `full` never runs outside demo. `LIVE` flags stay frozen false.
+
+**In scope (the only routes registered, `APPLICATION_ROUTES`):** renter sign-up and email verification; listing details
+for applicants; apply after an attended viewing (existing `viewing_bookings`, recorded by the landlord) or a recorded
+waiver; joint applicant, adult occupier and guarantor invitations (hashed single-use 7-day links, no answers shared
+between applicants, AT03); progressive sections with the revision guard (412); submit; withdraw; landlord decision on the
+reviewed revision (If-Match) with reasons from `APPLICATION_REASONS` and a written explanation; protected-criteria
+refusal (`PROHIBITED_TERMS`, extended for CLO M7); challenge and independent staff review; email notices (no
+"test mode" wording). An application skips the reservation step (`initiated` → `assessment_in_progress` at once) and a
+submission goes straight to `reviewing` with no checks and no report.
+
+**Not in this mode (404, tested in `test/lettings-applications.test.js`):** holding deposits, every payment, refund and
+bank-detail route, checks and their disputes, the report and AI advice, conditions, property linking, draft tenancy,
+documents, signatures, deposit protection, move-in, activation, sandbox and sweep. No sandbox is built; the two-person
+money actions and the AI switch are not registered.
+
+**Uploads:** not built (no quarantine scanning exists, gate 8). The screens say any evidence is arranged directly
+with the landlord.
+
+**What the landlord sees (CLO DPIA 3.3, M9, M10):** once submitted, each person's answers labelled "Declared by the
+applicant, not checked by RentWatch", with the rent and no pass or fail affordability verdict (the 30x policy stays
+`approved: false`). The income **type** is not shown (Founder decision F3 pending); amounts, period and gross/net are.
+The account email appears only after an approval. No holding amount is shown (M12).
+
+**Privacy between parties (LR-0007, CLO M1), fixed in both modes:** decision, condition, challenge and next-step
+timeline events (`PARTY_ONLY_EVENT_KINDS`) go only to lead and joint applicants and the landlord, never to guarantors or
+adult occupiers.
+
+**Staff (applications mode):** cases, open challenges (for the independent reviewer), aggregate funnel counts with
+groups under 10 suppressed, and the retention settings. No applicant list. The Right to Rent follow-up date never opens
+a staff case outside the demo (M6).
+
+**Notices (CLO privacy changes v0.3):** the short "How your application is shared" notice before the first section, its
+version (`APPLICATION_NOTICE_VERSION`) recorded with the declarations (Part B); the invitation email footer (Part C);
+free-text hints beside the alternative evidence, challenge, dispute and viewing-note boxes (Part D); the referee label
+(M11).
+
+**Retention (CLO DPIA section 7, M5):** `retentionSweep` in `src/server/lettings.js`, periods in one block,
+`APPLICANT_RETENTION` (`src/shared/lettings.js`): unsuccessful applications 6 months after the decision or withdrawal (held
+while a challenge is open; a record without names keeps the outcome and reason codes), successful applications'
+answers 6 months after the intended start, unaccepted invitations 30 days, challenge text 3 years after closure,
+inactive applicant accounts 12 months then an email warning and deletion 30 days later. Every run writes
+`lettings_retention_log` (category, action, count, rule; no personal data). **The periods are proposals pending the
+Founder (F5) and a solicitor**: `approved: false`, so the daily cron (`api/cron.js`) does nothing until the block is
+changed to `approved: true`.
+
+**Environment:** staging needs `RW_LETTINGS=applications` (Preview, branch `staging`) on the `rentwatch-app` and
+`rentwatch-admin` projects; production keeps `lettings` in `RW_HOLD_BACK` on all three projects until released, then
+needs `RW_LETTINGS=applications` on `rentwatch-app` and `rentwatch-admin` (Production) and `lettings` removed from
+`RW_HOLD_BACK`. See `docs/ENVIRONMENTS.md`.
+
+**Open items:** the go-live checklist (privacy notice v0.3, landlord terms and guidance, F2/F3/F5 decisions, privacy
+request procedure); staff access to individual applications only through a recorded case (checklist item 15: today
+`GET /api/v1/ops/lettings/applications/:id` is audited but not tied to a case); landlord-side Right to Rent recording is
+not available in this mode (it is the landlord's own duty, outside RentWatch); several approvals of one home are not
+prevented (the landlord decides); renter sign-up has no rate limit beyond the existing account sign-up's.

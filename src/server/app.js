@@ -10,7 +10,8 @@ import { makeConsole, DECISION_CODES } from './console.js';
 import { makeDevspace } from './devspace.js';
 import { makeInvestorPortal } from './investor-portal.js';
 import { makeOnboarding } from './onboarding.js';
-import { makeLettings, mountLettings, lettingsAllowed } from './lettings.js';
+import { makeLettings, mountLettings, lettingsMode } from './lettings.js';
+import { heldBack } from '../shared/release.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
@@ -71,7 +72,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt = demo && process.env.RW_LETTINGS !== 'off' } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -103,8 +104,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
   const appUrl = process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || '');
   const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl: process.env.SITE_URL || (publicUrl ? publicUrl.replace('//app.', '//') : ''), appLink: hash => `${appUrl}/app#${hash}` });
-  // RentWatch Lettings (docs/lettings/PLAN.md): test mode only. Outside demo mode it is never built, whatever is asked.
-  const lettings = lettingsOpt && lettingsAllowed({ demo }) ? makeLettings(db, { repo, ops, outbox, auth, billing, sealer, demo, publicUrl, secret: webhookSecret + ':lettings', log }) : null;
+  // RentWatch Lettings (docs/lettings/PLAN.md). 'full' (everything simulated) only in demo mode; 'applications' (release
+  // batch 2: viewings and applications only) where RW_LETTINGS=applications and the area 'lettings' is not held back.
+  // The lettings option (tests, the browser demo) can only narrow: false/'off' turns it off, 'applications' asks for the
+  // applications mode (still refused while held back), true or unset follows the environment.
+  const lettingsOn = lettingsOpt === false || lettingsOpt === 'off' ? 'off'
+    : lettingsOpt === 'applications' ? (heldBack(process.env.RW_HOLD_BACK).has('lettings') ? 'off' : 'applications')
+    : lettingsOpt === 'full' ? (demo ? 'full' : 'off')
+    : lettingsMode({ demo });
+  const lettings = lettingsOn === 'off' ? null : makeLettings(db, { repo, ops, outbox, auth, billing, sealer, demo, mode: lettingsOn, publicUrl, secret: webhookSecret + ':lettings', log });
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings };
@@ -210,13 +218,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     if (user.role === 'tenant') {
       repo.syncAll(user.org_id);
       const t = repo.load(user.tenancy_id);
-      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user), ...(lettings ? { lettings: true } : {}) };
+      return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) };
     }
     repo.syncAll(user.org_id);
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
-      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true } : {}),
+      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
@@ -224,7 +232,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       listings: market.forOwner(user),
     };
   });
-  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, ...(lettings ? { lettings: true } : {}) }), { auth: false });
+  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
   // Viewings: free slots for a live advert, and booking one (from the website, or the tenant app when signed in).
@@ -681,7 +689,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/refunds', ({ staff: s, body }) => collections.requestRefund(s, body.attemptId, body));
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
 
-  if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow });
+  if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow, mode: lettings.mode });
 
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });

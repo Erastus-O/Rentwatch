@@ -41,7 +41,7 @@ async function bookViewing(ctx, l) {
     intro: <><p><b>{l.title}</b><br />{where(l)} · {gbp(l.rent)} a month</p><Note>{l.landlord} sees your name and email from your RentWatch account, and you're emailed to confirm. They'll send you the address.</Note></>,
     fields: [
       { name: 'start', label: 'Viewing time', type: 'select', required: true, value: slots[0].start, options: slots.map(s => [s.start, `${day(s.start)}, ${s.start.slice(11)} (${s.mins} min)`]) },
-      { name: 'note', label: 'Note to the landlord (optional)', type: 'textarea', height: 80 },
+      { name: 'note', label: 'Note to the landlord (optional)', type: 'textarea', height: 80, help: "The landlord can read this. Please don't include health, criminal record or other sensitive details unless you want the landlord to know and it is relevant." }, // CLO privacy changes, Part D
       { name: 'phone', label: 'Phone number (optional)', type: 'tel' },
     ],
     submit: v => ctx.run(async () => { await api('POST', `/api/public/homes/${l.id}/bookings`, v); }, `Viewing booked for ${slotText(v.start, (slots.find(s => s.start === v.start) || {}).mins || 30)}. Check your email.`),

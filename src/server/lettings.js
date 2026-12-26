@@ -1,7 +1,12 @@
-// RentWatch Lettings: from a live listing to an active tenancy (docs/lettings/PLAN.md). TEST MODE ONLY.
+// RentWatch Lettings: from a live listing to an active tenancy (docs/lettings/PLAN.md).
 //
-// Runs only in demo mode (local runs and tests): lettingsAllowed() refuses anything else, because every adapter here
-// is a sandbox (lettings-sandbox.js) and no live provider is approved. Production registers none of these routes.
+// Two modes (lettingsMode below):
+//   'full' (demo mode only: local runs and tests): the whole journey, every adapter a sandbox (lettings-sandbox.js),
+//     because no live provider is approved. lettingsAllowed() refuses 'full' anywhere else.
+//   'applications' (release batch 2, Founder decision 26 Dec 2026): viewings and applications only, on real
+//     deployments when RW_LETTINGS=applications and the release area 'lettings' is not held back. Only the routes in
+//     APPLICATION_ROUTES are registered; no sandbox is built; nothing about money, checks, signatures, AI or tenancies
+//     exists. After a decision the next steps happen outside RentWatch.
 //
 // Reuses the existing modules: users and sessions (applicants are tenant users), listings and viewing bookings,
 // properties, the tenancy aggregate and its setup wizard (activation runs setupStep), the rent ledger (initial rent is
@@ -19,12 +24,23 @@ import { uid, sha256, bad, notFound, conflict, HttpError } from './repo.js';
 import { hashPassword, verifyPassword } from './auth.js';
 import { newTenancyDoc, setupStep } from './commands.js';
 import { makeSandbox, SANDBOX, ProviderTimeout } from './lettings-sandbox.js';
-import { now, T0, addDays, isISODate, isoFromMs, gbp, fD, homeAddress, TERMS_VERSION, EVID } from '../shared/domain.js';
+import { now, T0, addDays, addMonths, isISODate, isoFromMs, gbp, fD, homeAddress, TERMS_VERSION, EVID } from '../shared/domain.js';
 import * as R from '../shared/lettings.js';
+import { heldBack } from '../shared/release.js';
 
 export const LETTINGS_ORG = 'org_lettings_applicants';
-// Lettings has no approved live provider: it may run only in demo mode.
-export const lettingsAllowed = ({ demo }) => !!demo;
+// Which Lettings a deployment runs:
+//   demo mode → 'full' (everything simulated), unless RW_LETTINGS=off;
+//   otherwise → 'applications' only when RW_LETTINGS=applications and RW_HOLD_BACK does not list 'lettings'; else 'off'.
+// 'full' never runs outside demo mode, whatever RW_LETTINGS says.
+export function lettingsMode({ demo = false, setting = process.env.RW_LETTINGS, holdBack = process.env.RW_HOLD_BACK } = {}) {
+  const s = String(setting ?? '').trim().toLowerCase();
+  if (demo) return s === 'off' ? 'off' : 'full';
+  if (heldBack(holdBack).has('lettings')) return 'off';
+  return s === 'applications' ? 'applications' : 'off';
+}
+// Lettings has no approved live provider: 'full' may run only in demo mode. 'applications' has no provider at all.
+export const lettingsAllowed = ({ demo, mode = 'full' }) => mode === 'applications' || (mode === 'full' && !!demo);
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS lettings_applications (
@@ -154,6 +170,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS lettings_env_one_open ON lettings_envelopes(te
 CREATE TABLE IF NOT EXISTS lettings_protection (
   tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, amount_pence INTEGER NOT NULL, receipt_date TEXT, due_date TEXT, doc TEXT NOT NULL, updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lettings_retention_log (
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, category TEXT NOT NULL, action TEXT NOT NULL, count INTEGER NOT NULL, rule TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_account_warnings (
+  user_id TEXT PRIMARY KEY, warned_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lettings_move_in (
   tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, scheduled_at TEXT, legal_start TEXT, handed_over_at INTEGER, doc TEXT NOT NULL, updated_at INTEGER NOT NULL
 );
@@ -193,18 +215,25 @@ const hashOf = v => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const ROLE_LABEL = Object.fromEntries(R.PARTICIPANT_ROLES);
 const INVITE_MS = 7 * 864e5;
 
-export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { seal: x => x, open: x => x }, demo = false, publicUrl = '', secret = 'lettings-sandbox', clock = now, log = () => {} }) {
-  if (!lettingsAllowed({ demo })) throw new Error('Lettings runs only in demo mode: it has no approved live providers.');
-  migrateRefunds(db);
+export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { seal: x => x, open: x => x }, demo = false, mode = 'full', publicUrl = '', secret = 'lettings-sandbox', clock = now, log = () => {} }) {
+  if (!R.MODES.includes(mode) || mode === 'off') throw new Error('Unknown Lettings mode.');
+  if (!lettingsAllowed({ demo, mode })) throw new Error('Lettings (full) runs only in demo mode: it has no approved live providers.');
+  const full = mode === 'full';
+  if (full) migrateRefunds(db);
   db.exec(SCHEMA);
-  const sb = makeSandbox(db, { secret: secret + ':sandbox', clock });
-  ops.extend({
+  // The sandbox (payments, checks, signatures, AI stub) exists only in 'full' (demo) mode.
+  const sb = full ? makeSandbox(db, { secret: secret + ':sandbox', clock }) : null;
+  ops.extend(full ? {
     team: 'lettings', roles: ['verification', 'compliance', 'finance', 'reviewer'],
     switches: { lettings_ai_advice: { label: 'Lettings: advisory AI interpretation (stub only, test mode)', default: false } },
     // D-0007: a replacement refund after a definite failure is approved by a finance staff member who did not request it.
     // D-0008: the alternate bank-transfer route is approved by a second finance staff member (the checker).
     actions: { lettings_retention: ['compliance', 'reviewer'], lettings_refund_replacement: ['finance'], lettings_refund_alternate: ['finance'] },
-  });
+  } : { team: 'lettings', roles: ['compliance', 'reviewer'] }); // applications: challenges only; no switch, no money action
+  const ROLE_SECTIONS = R.ROLE_SECTIONS;
+  const NOTICE = full ? R.TEST_MODE_NOTICE : R.APPLICATIONS_NOTICE;
+  // Subjects carry "(test mode)" only in the demo.
+  const subj = s => (full ? s : s.replace(/ \(test mode\)$/, ''));
 
   /* ---------- small helpers ---------- */
   const today = () => isoFromMs(clock());
@@ -216,12 +245,12 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     db.run('INSERT INTO lettings_events (id, application_id, tenancy_id, org_id, at, actor, kind, text, vis) VALUES (?,?,?,?,?,?,?,?,?)', uid(), appId, tid, orgId, clock(), actor, kind, String(text).slice(0, 1000), vis);
   // Notices carry no personal details beyond the recipient's own; the deep link needs sign-in.
   const appLink = hash => `${publicUrl || ''}/app#${hash}`;
-  const notify = (to, subject, body, dedupe, orgId = null) => { if (to) outbox.enqueue({ orgId, kind: 'lettings', channel: 'email', recipient: to, subject, body: `${body}\n\nOpen RentWatch: ${appLink('applications')}\n\n${R.TEST_MODE_NOTICE}`, dedupe }); };
+  const notify = (to, subject, body, dedupe, orgId = null, hash = 'applications') => { if (to) outbox.enqueue({ orgId, kind: 'lettings', channel: 'email', recipient: to, subject: subj(subject), body: `${body}\n\nOpen RentWatch: ${appLink(hash)}\n\n${NOTICE}`, dedupe }); };
   const ownerEmail = orgId => db.get('SELECT u.email FROM orgs o JOIN users u ON u.id = o.owner_id WHERE o.id = ?', orgId)?.email;
   const leadOf = appId => db.get(`SELECT * FROM lettings_participants WHERE application_id = ? AND role = 'lead'`, appId);
   const participantsOf = appId => db.all(`SELECT * FROM lettings_participants WHERE application_id = ? AND status != 'removed' ORDER BY created_at, rowid`, appId);
   const caseFor = (key, { priority = 'P2', title, reason, orgId, tenancyId = null, subject = null }) =>
-    ops.openCase({ key, type: 'lettings', team: 'lettings', priority, title: title + ' (TEST MODE)', reason, orgId, tenancyId, subject });
+    ops.openCase({ key, type: 'lettings', team: 'lettings', priority, title: title + (full ? ' (TEST MODE)' : ''), reason, orgId, tenancyId, subject });
 
   // Moves an application along its machine with a revision guard. rev: what the caller loaded (undefined: internal).
   function moveApp(r, to, { rev, doc, sets = {} } = {}) {
@@ -270,7 +299,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       const id = uid();
       db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'tenant', ?,?,?,0,?,?,?)`, id, LETTINGS_ORG, name, email, hash, TERMS_VERSION, clock(), clock());
       const t = auth.issueToken('verify', id, 864e5);
-      outbox.enqueue({ kind: 'verify', channel: 'email', recipient: email, subject: 'Verify your RentWatch email', body: `Confirm your email address to apply for homes on RentWatch:\n${appLink('verify=' + t)}\n\nThe link works once and expires in 24 hours.\n\n${R.TEST_MODE_NOTICE}`, dedupe: 'verify:' + sha256(t) });
+      outbox.enqueue({ kind: 'verify', channel: 'email', recipient: email, subject: 'Verify your RentWatch email', body: `Confirm your email address to apply for homes on RentWatch:\n${appLink('verify=' + t)}\n\nThe link works once and expires in 24 hours.\n\n${NOTICE}`, dedupe: 'verify:' + sha256(t) });
       return t;
     });
     return { ok: true, email, demo: demo ? { verifyToken: token } : undefined };
@@ -310,7 +339,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
         waiver = { reason, note: str(body.waiver?.note, 300), acknowledgedAt: clock() };
       }
       const id = 'app_' + uid(), ts = clock();
-      const doc = { title: l.title, area: l.area, district: l.district, holdingAdvertised: l.holding || 0, depositAdvertised: l.deposit || 0, intendedStart: intendedStart || '', householdAdults: adults, waiver, policyId: R.DEFAULT_POLICY };
+      const doc = { title: l.title, area: l.area, district: l.district, holdingAdvertised: l.holding || 0, depositAdvertised: l.deposit || 0, intendedStart: intendedStart || '', householdAdults: adults, waiver, policyId: R.DEFAULT_POLICY, mode };
       try {
         db.run(`INSERT INTO lettings_applications (id, org_id, listing_id, lead_user_id, status, rev, rent, viewing_id, doc, created_at, updated_at) VALUES (?,?,?,?, 'initiated', 1, ?,?,?,?,?)`,
           id, l.orgId, l.id, user.id, l.rent, viewing?.id || null, JSON.stringify(doc), ts, ts);
@@ -322,7 +351,12 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       db.run(`INSERT INTO lettings_participants (id, application_id, user_id, role, status, claimed_at, name, contact, sections, created_at, updated_at) VALUES (?,?,?, 'lead', 'active', ?,?,?,?,?,?)`,
         'par_' + uid(), id, user.id, ts, user.name, null, sealer.seal(JSON.stringify({})), ts, ts);
       event({ appId: id, orgId: l.orgId, actor: user.name, kind: 'created', text: `Application started at the advertised rent of ${gbp(l.rent)} a month. ${viewing ? 'Viewing attended.' : 'Applying without an in-person viewing (' + R.WAIVER_REASONS.find(w => w[0] === waiver.reason)[1].toLowerCase() + ').'} No fee is charged.` });
-      notify(ownerEmail(l.orgId), 'New application (test mode)', `A new application was started for "${l.title}".`, 'lettings-app:' + id, l.orgId);
+      // Applications mode: there is no reservation step, so the application opens straight away for completion.
+      if (!full) {
+        moveApp(appRow(id), 'assessment_in_progress');
+        event({ appId: id, orgId: l.orgId, actor: 'RentWatch', kind: 'note', text: 'No holding deposit or other payment is taken through RentWatch. Complete your part, then submit the application to the landlord.' });
+      }
+      notify(ownerEmail(l.orgId), 'New application (test mode)', `A new application was started for "${l.title}".`, 'lettings-app:' + id, l.orgId, full ? 'applications' : 'lettings');
       return { id, existing: false };
     });
   }
@@ -343,7 +377,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       db.run(`INSERT INTO lettings_participants (id, application_id, user_id, role, status, invite_hash, invite_expires, name, contact, sections, created_at, updated_at) VALUES (?,?,NULL,?, 'invited', ?,?,?,?,?,?,?)`,
         'par_' + uid(), appId, role, sha256('lettings-invite:' + token), ts + INVITE_MS, name, sealer.seal(email), sealer.seal('{}'), ts, ts);
       event({ appId, orgId: r.org_id, actor: user.name, kind: 'invite', text: `${ROLE_LABEL[role]} invited. The invitation works once and expires in 7 days.` });
-      notify(email, 'You have been invited to a rental application (test mode)', `${user.name} added you to a rental application as ${ROLE_LABEL[role].toLowerCase()}. Sign in or create a RentWatch account with this email address, then open:\n${appLink('lettings-invite=' + token)}\n\nYou will only see and share your own information. The link works once and expires in 7 days.`, 'lettings-invite:' + sha256(token), r.org_id);
+      notify(email, 'You have been invited to a rental application (test mode)', `${user.name} added you to a rental application as ${ROLE_LABEL[role].toLowerCase()}. Sign in or create a RentWatch account with this email address, then open:\n${appLink('lettings-invite=' + token)}\n\nYou will only see and share your own information. The link works once and expires in 7 days.\n\n${String(user.name).trim().split(/\s+/)[0]} gave us your name and email address to invite you to an application for a home on RentWatch. If you do not accept, we delete your details 30 days after the invitation expires. How we use your information: rentwatch.org.uk/privacy.`, 'lettings-invite:' + sha256(token), r.org_id);
     });
     return { ok: true, demo: demo ? { token } : undefined };
   }
@@ -393,7 +427,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     return db.tx(() => {
       const p = db.get(`SELECT * FROM lettings_participants WHERE id = ? AND user_id = ? AND status = 'active'`, partId, user?.id || '');
       if (!p || user.role !== 'tenant') throw notFound();
-      if (!R.ROLE_SECTIONS[p.role].includes(section)) throw notFound();
+      if (!ROLE_SECTIONS[p.role].includes(section)) throw notFound();
       const r = appRow(p.application_id);
       if (!['initiated', 'reservation_pending', 'assessment_in_progress', 'info_required'].includes(r.status)) throw conflict('This application has been submitted. Ask the landlord to reopen a section if something needs correcting.');
       const all = sections(p), cur = all[section] || { rev: 0, status: 'not_started', values: {} };
@@ -401,13 +435,16 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       const values = cleanSection(section, { ...cur.values, ...(body.values || {}) });
       const done = R.sectionComplete(section, values);
       if (body.submit && !done) throw unprocessable('Some required answers are missing. Your draft is saved.');
+      // Applications mode: the short notice (CLO Part B) is shown before the first section; its version is recorded
+      // when the person confirms they have read what is shared.
+      if (!full && section === 'declarations' && values.sharingNotice === true) values.noticeVersion = R.APPLICATION_NOTICE_VERSION;
       all[section] = { rev: cur.rev + 1, status: body.submit ? 'submitted' : 'draft', values, savedAt: clock() };
       db.run('UPDATE lettings_participants SET sections = ?, rev = rev + 1, updated_at = ? WHERE id = ?', sealer.seal(JSON.stringify(all)), clock(), p.id);
       return { ok: true, section, rev: all[section].rev, status: all[section].status };
     });
   }
   const progressOf = p => {
-    const s = sections(p), req = R.ROLE_SECTIONS[p.role];
+    const s = sections(p), req = ROLE_SECTIONS[p.role];
     const done = req.filter(k => s[k]?.status === 'submitted').length;
     return { done, total: req.length, percent: Math.round(done / req.length * 100) };
   };
@@ -419,9 +456,10 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       const r = appRow(appId);
       if (r.status === 'info_required') {
         const next = moveApp(r, 'reviewing', { rev: body.rev });
-        createChecks(next);
+        if (full) createChecks(next);
         event({ appId, orgId: r.org_id, actor: user.name, kind: 'submitted', text: 'Updated information sent to the landlord.' });
-        refreshReport(appId, 'resubmitted');
+        if (full) refreshReport(appId, 'resubmitted');
+        else notify(ownerEmail(r.org_id), 'Application updated', `The applicant sent updated information for "${J(r.doc).title}". It is ready for your review.`, `lettings-resubmitted:${appId}:${next.rev}`, r.org_id, 'lettings');
         return { ok: true };
       }
       if (r.status !== 'assessment_in_progress') throw conflict(r.status === 'reservation_pending' || r.status === 'initiated' ? 'The landlord needs to settle the reservation (holding deposit or no deposit) first.' : 'This application is not open for submission.');
@@ -431,6 +469,13 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       const open = parts.filter(p => progressOf(p).done < progressOf(p).total);
       if (open.length) throw unprocessable(`Waiting for ${open.map(p => ROLE_LABEL[p.role].toLowerCase()).join(', ')} to submit their sections.`);
       const next = moveApp(r, 'submitted', { rev: body.rev, sets: {} });
+      if (!full) {
+        // Applications mode: no checks and no report. The landlord reviews what the applicants chose to share.
+        const ready = moveApp(next, 'reviewing');
+        event({ appId, orgId: r.org_id, actor: user.name, kind: 'submitted', text: 'Application submitted to the landlord for review. Nothing is decided automatically.' });
+        notify(ownerEmail(r.org_id), 'Application ready for your review', `An application for "${J(r.doc).title}" was submitted and is ready for your review.`, `lettings-submitted:${appId}:${ready.rev}`, r.org_id, 'lettings');
+        return { ok: true };
+      }
       createChecks(next);
       event({ appId, orgId: r.org_id, actor: user.name, kind: 'submitted', text: 'Application submitted. Verification checks started.' });
       notify(ownerEmail(r.org_id), 'Application submitted (test mode)', `An application for "${J(r.doc).title}" was submitted and checks have started.`, `lettings-submitted:${appId}:${next.rev}`, r.org_id);
@@ -1250,7 +1295,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     if (body.prescribed !== true) throw bad('Confirm you used a prescribed method.');
     return db.tx(() => {
       setCheck(c, result, { reviewer: 'landlord:' + user.id, note: `Prescribed check recorded by the landlord on ${fD(checkedOn)}.`, method: 'landlord_prescribed' });
-      if (body.followUpDate && isISODate(body.followUpDate)) caseFor('lettings:rtr-follow:' + c.id, { priority: 'P3', title: 'Right to rent follow-up date (restricted)', reason: `Follow-up check due ${fD(body.followUpDate)}. Restricted to compliance; not part of any suitability assessment.`, orgId: user.org_id });
+      if (full && body.followUpDate && isISODate(body.followUpDate)) caseFor('lettings:rtr-follow:' + c.id, { priority: 'P3', title: 'Right to rent follow-up date (restricted)', reason: `Follow-up check due ${fD(body.followUpDate)}. Restricted to compliance; not part of any suitability assessment.`, orgId: user.org_id });
       event({ appId: c.application_id, actor: user.name, kind: 'check', text: 'Right to rent check recorded.', vis: 'landlord' });
       return { ok: true };
     });
@@ -1287,6 +1332,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   // L13: rebuilds the report whenever evidence changes; the earlier version is kept and marked superseded, which makes any
   // decision or advice based on it stale.
   function refreshReport(appId, why) {
+    if (!full) return null; // applications mode has no checks and no report
     const r = appRow(appId);
     if (!['submitted', 'reviewing', 'info_required', 'conditional', 'declined', 'approved'].includes(r.status)) return null;
     const checks = db.all(`SELECT * FROM lettings_checks WHERE application_id = ? AND status != 'superseded'`, appId).map(c => ({ id: c.id, participantId: c.participant_id, role: J(c.doc).role, category: c.category, status: c.status, finding: c.finding }));
@@ -1307,6 +1353,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   // L15: only the authorised human landlord decides, on the current report and revision, with genuine reasons.
   function decide(user, appId, body, ifMatch) {
     if (!user || user.role !== 'owner' || user.service) throw new HttpError(403, 'Only the landlord or their authorised reviewer can decide.');
+    if (!full) return decideApplication(user, appId, body, ifMatch);
     const r = landlordApp(user, appId);
     const rev = ifMatch ?? body.rev;
     if (rev === undefined || rev === null || rev === '') throw new HttpError(428, 'Send the application revision you reviewed (If-Match).');
@@ -1350,6 +1397,41 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       return { decisionId: id, applicationRevision: appRow(appId).rev, draftTenancy: draft ? { status: 'CREATED', tenancyId: draft } : null };
     });
   }
+  // Applications mode (batch 2): the landlord approves, asks for more information or declines, on the revision they
+  // reviewed, with reasons from the list and their own explanation, which the applicant sees. No report, no property link,
+  // no draft tenancy, no holding deposit: after an approval the next steps happen outside RentWatch.
+  function decideApplication(user, appId, body, ifMatch) {
+    const r = landlordApp(user, appId);
+    const rev = ifMatch ?? body.rev;
+    if (rev === undefined || rev === null || rev === '') throw new HttpError(428, 'Send the application revision you reviewed (If-Match).');
+    if (Number(rev) !== r.rev) throw stale(`The application changed since you reviewed it (now revision ${r.rev}). Reload it before deciding.`);
+    if (r.status !== 'reviewing') throw conflict('This application is not waiting for a decision.');
+    const outcome = str(body.outcome, 30);
+    if (!R.APPLICATION_OUTCOMES.some(o => o[0] === outcome)) throw bad('Choose approve, request more information or decline.');
+    const codes = [...new Set((Array.isArray(body.reasonCodes) ? body.reasonCodes : []).map(c => str(c, 60)))];
+    if (!codes.length) throw unprocessable('Choose at least one reason from the list.');
+    if (codes.some(c => R.APPLICATION_REASONS.find(x => x[0] === c)?.[2] !== outcome)) throw unprocessable('Choose reasons that match your decision.');
+    const explanation = str(body.explanation, 2000), alternatives = str(body.consideredAlternatives, 1000);
+    if (explanation.length < 20) throw unprocessable('Explain the decision in your own words (at least 20 characters). The applicant will see it.');
+    // Protected-criteria refusal: a decision may not rest on, or mention, a protected characteristic or an unlawful criterion.
+    if (R.PROHIBITED_TERMS.test(explanation + ' ' + alternatives)) throw unprocessable('The explanation mentions a protected characteristic or an unlawful criterion. Decisions must rest on relevant information about the tenancy, never on who someone is.');
+    if (outcome === 'DECLINE' && alternatives.length < 10) throw unprocessable('Record the alternatives you considered before declining.');
+    return db.tx(() => {
+      const id = 'dec_' + uid();
+      db.run(`UPDATE lettings_decisions SET superseded_by = ? WHERE application_id = ? AND superseded_by IS NULL`, id, appId);
+      db.run(`INSERT INTO lettings_decisions (id, application_id, report_id, app_rev, actor_user_id, actor_name, outcome, doc, created_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+        id, appId, '', r.rev, user.id, user.name, outcome, JSON.stringify({ mode, reasonCodes: codes, explanation, consideredAlternatives: alternatives, condition: null }), clock());
+      moveApp(r, { APPROVE: 'approved', REQUEST_INFO: 'info_required', DECLINE: 'declined' }[outcome]);
+      const label = R.APPLICATION_OUTCOMES.find(o => o[0] === outcome)[1];
+      event({ appId, orgId: r.org_id, actor: user.name, kind: 'decision', text: `Decision: ${label}. ${explanation}` });
+      if (outcome === 'APPROVE') event({ appId, orgId: r.org_id, actor: 'RentWatch', kind: 'next_steps', text: 'Next steps happen outside RentWatch. ' + R.NEXT_STEPS_APPLICANT });
+      const text = outcome === 'APPROVE' ? `The landlord has approved your application for "${J(r.doc).title}".\n\n${R.NEXT_STEPS_APPLICANT}`
+        : outcome === 'DECLINE' ? 'The landlord has made a decision on your application. Open RentWatch to read the reasons. If you think it is wrong, you can ask for an independent review there.'
+        : 'The landlord has asked for more information. Open RentWatch to see what is needed, update your answers and submit again.';
+      for (const p of participantsOf(appId).filter(x => x.status === 'active' && ['lead', 'joint'].includes(x.role))) notify(userOf(p.user_id)?.email, 'Update on your application', text, `lettings-decision:${id}:${p.id}`, r.org_id);
+      return { decisionId: id, applicationRevision: appRow(appId).rev, outcome, nextSteps: outcome === 'APPROVE' ? 'outside_rentwatch' : null };
+    });
+  }
   function resolveCondition(user, appId, body) {
     const r = landlordApp(user, appId);
     if (r.status !== 'conditional') throw conflict('No condition is outstanding.');
@@ -1372,7 +1454,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     if (db.get(`SELECT id FROM lettings_challenges WHERE decision_id = ? AND status IN ('open','in_review')`, d.id)) throw conflict('A challenge to this decision is already open.');
     return db.tx(() => {
       const id = 'chl_' + uid();
-      const c = caseFor('lettings:challenge:' + id, { priority: 'P2', title: 'Applicant challenges a lettings decision', reason: 'Independent review needed. The reviewer must not have reviewed checks on this application. The holding deposit deadline is unaffected.', subject: { type: 'lettings_challenge', id } });
+      const c = caseFor('lettings:challenge:' + id, { priority: 'P2', title: 'Applicant challenges a lettings decision', reason: full ? 'Independent review needed. The reviewer must not have reviewed checks on this application. The holding deposit deadline is unaffected.' : 'Independent review needed of a landlord decision on an application (viewings and applications only: no money or checks involved). Read the decision, its reasons and the timeline; do not decide for the landlord.', subject: { type: 'lettings_challenge', id } });
       db.run(`INSERT INTO lettings_challenges (id, application_id, participant_id, decision_id, status, doc, case_id, created_at) VALUES (?,?,?,?, 'open', ?,?,?)`, id, appId, p.id, d.id, JSON.stringify({ text, disputedFacts: (body.disputedFacts || []).slice(0, 10).map(x => str(x, 60)) }), c.id, clock());
       event({ appId, actor: user.name, kind: 'challenge', text: 'The decision was challenged. An independent reviewer will look at it.' });
       return { ok: true, id };
@@ -1397,7 +1479,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       }
       ops.audit(staff.id, 'lettings.challenge.' + outcome, ch.id);
       event({ appId: r.id, orgId: r.org_id, actor: 'Independent reviewer', kind: 'challenge', text: `Challenge ${outcome === 'upheld' ? 'upheld: the landlord must review the application again on the current report' : 'not upheld'}. ${note}` });
-      notifyLead(r.id, 'Your challenge has been reviewed (test mode)', 'An independent reviewer has looked at your challenge. Open RentWatch to read the outcome.', 'lettings-challenge:' + ch.id);
+      notifyLead(r.id, subj('Your challenge has been reviewed (test mode)'), 'An independent reviewer has looked at your challenge. Open RentWatch to read the outcome.', 'lettings-challenge:' + ch.id);
       return { ok: true, outcome };
     });
   }
@@ -1846,9 +1928,17 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     ops.requireStaff(staff);
     if (!ops.canSeeTeam(staff, 'lettings')) throw new HttpError(403, "Your role doesn't include Lettings.");
     ops.audit(staff.id, 'lettings.overview');
+    // Applications mode: cases, challenges for independent review and aggregate counts only. No applicant list.
+    if (!full) return {
+      mode, testMode: null, notice: NOTICE,
+      cases: (() => { try { return ops.queue(staff, { team: 'lettings' }).cases; } catch { return []; } })(),
+      challenges: db.all(`SELECT * FROM lettings_challenges WHERE status IN ('open','in_review') ORDER BY created_at`).map(c => ({ id: c.id, applicationId: c.application_id, status: c.status, text: J(c.doc).text, createdAt: c.created_at })),
+      funnel: metrics(),
+      retention: R.APPLICANT_RETENTION,
+    };
     const appStatus = id => appRow(id)?.status;
     return {
-      testMode: R.TEST_MODE_NOTICE,
+      mode, testMode: R.TEST_MODE_NOTICE, notice: NOTICE,
       cases: (() => { try { return ops.queue(staff, { team: 'lettings' }).cases; } catch { return []; } })(),
       deadlines: db.all(`SELECT * FROM lettings_reservations WHERE status IN ('received','resolution_due') ORDER BY deadline_date`).map(r => ({ id: r.id, applicationId: r.application_id, status: r.status, amountPence: r.quote_pence, receivedDate: r.received_date, deadline: r.deadline_date, applicationStatus: appStatus(r.application_id) })),
       resolutions: db.all(`SELECT * FROM lettings_resolutions WHERE status NOT IN ('completed','superseded') ORDER BY due_date`).map(r => ({ id: r.id, type: r.type, status: r.status, amountPence: r.amount_pence, trigger: r.trigger, triggerDate: r.trigger_date, due: r.due_date, retention: J(r.doc).retention ? { ground: J(r.doc).retention.ground, reasons: J(r.doc).retention.reasons } : null })),
@@ -1875,6 +1965,16 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   // L30: aggregate counts only; groups under 10 are shown as "<10". No applicant details.
   function metrics() {
     const n = sql => db.get(sql).n;
+    if (!full) return {
+      applications: R.suppress(n('SELECT COUNT(*) AS n FROM lettings_applications')),
+      withWaiver: R.suppress(db.all('SELECT doc FROM lettings_applications').filter(r => J(r.doc).waiver).length),
+      submitted: R.suppress(n(`SELECT COUNT(*) AS n FROM lettings_applications WHERE status NOT IN ('initiated','reservation_pending','assessment_in_progress')`)),
+      decided: R.suppress(n('SELECT COUNT(DISTINCT application_id) AS n FROM lettings_decisions')),
+      approved: R.suppress(n(`SELECT COUNT(*) AS n FROM lettings_applications WHERE status = 'approved'`)),
+      declined: R.suppress(n(`SELECT COUNT(*) AS n FROM lettings_applications WHERE status = 'declined'`)),
+      withdrawn: R.suppress(n(`SELECT COUNT(*) AS n FROM lettings_applications WHERE status = 'withdrawn'`)),
+      challenges: R.suppress(n('SELECT COUNT(*) AS n FROM lettings_challenges')),
+    };
     return {
       applications: R.suppress(n('SELECT COUNT(*) AS n FROM lettings_applications')),
       withWaiver: R.suppress(db.all('SELECT doc FROM lettings_applications').filter(r => J(r.doc).waiver).length),
@@ -1903,7 +2003,10 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   /* =====================================================================================================
      Views for the app
      ===================================================================================================== */
-  const eventsFor = (appId, side) => db.all(`SELECT at, actor, kind, text, vis FROM lettings_events WHERE application_id = ? AND vis IN ('shared', ?) ORDER BY at, rowid`, appId, side);
+  // LR-0007 / CLO M1: decision, condition, challenge and next-step events go only to the lead and joint applicants (and
+  // the landlord), never to guarantors or adult occupiers, because an explanation can describe another person.
+  const eventsFor = (appId, side, role = null) => db.all(`SELECT at, actor, kind, text, vis FROM lettings_events WHERE application_id = ? AND vis IN ('shared', ?) ORDER BY at, rowid`, appId, side)
+    .filter(e => side !== 'tenant' || R.sharesDecisions(role) || !R.PARTY_ONLY_EVENT_KINDS.includes(e.kind));
   function reservationView(appId, viewer = null) {
     const res = db.get('SELECT * FROM lettings_reservations WHERE application_id = ?', appId);
     if (!res) return null;
@@ -1949,7 +2052,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   function decisionsView(appId) {
     return db.all('SELECT * FROM lettings_decisions WHERE application_id = ? ORDER BY created_at', appId).map(d => {
       const x = J(d.doc);
-      return { id: d.id, outcome: d.outcome, label: R.DECISION_OUTCOMES.find(o => o[0] === d.outcome)[1], reasons: x.reasonCodes.map(c => R.REASON_CODES.find(r => r[0] === c)?.[1] || c), explanation: x.explanation, condition: x.condition, by: d.actor_name, at: d.created_at, current: !d.superseded_by,
+      return { id: d.id, outcome: d.outcome, label: (R.DECISION_OUTCOMES.find(o => o[0] === d.outcome) || R.APPLICATION_OUTCOMES.find(o => o[0] === d.outcome))[1], reasons: x.reasonCodes.map(c => (R.REASON_CODES.find(r => r[0] === c) || R.APPLICATION_REASONS.find(r => r[0] === c))?.[1] || c), explanation: x.explanation, condition: x.condition, by: d.actor_name, at: d.created_at, current: !d.superseded_by,
         challenge: (c => (c ? { id: c.id, status: c.status, note: J(c.doc).note || '' } : null))(db.get('SELECT * FROM lettings_challenges WHERE decision_id = ? ORDER BY created_at DESC LIMIT 1', d.id)) };
     });
   }
@@ -1957,19 +2060,19 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     if (user?.role !== 'tenant') return null;
     const mine = db.all(`SELECT p.*, a.status AS app_status FROM lettings_participants p JOIN lettings_applications a ON a.id = p.application_id WHERE p.user_id = ? AND p.status = 'active' ORDER BY a.created_at DESC`, user.id);
     return {
-      testMode: R.TEST_MODE_NOTICE, verified: !!user.verified,
+      mode, testMode: full ? R.TEST_MODE_NOTICE : null, notice: NOTICE, nextSteps: full ? null : R.NEXT_STEPS_APPLICANT, verified: !!user.verified,
       applications: mine.map(p => {
         const r = appRow(p.application_id), d = J(r.doc), s = sections(p);
         const myChecks = db.all(`SELECT * FROM lettings_checks WHERE participant_id = ? AND status != 'superseded'`, p.id).map(c => ({ id: c.id, category: c.category, status: c.status }));
         return {
           id: r.id, status: r.status, rev: r.rev, title: d.title, area: d.area, rentPence: r.rent, intendedStart: d.intendedStart, waiver: d.waiver ? { reason: d.waiver.reason } : null, createdAt: r.created_at,
-          me: { participantId: p.id, role: p.role, sections: Object.fromEntries(R.ROLE_SECTIONS[p.role].map(k => [k, s[k] || { rev: 0, status: 'not_started', values: {} }])), progress: progressOf(p), checks: myChecks },
+          me: { participantId: p.id, role: p.role, sections: Object.fromEntries(ROLE_SECTIONS[p.role].map(k => [k, s[k] || { rev: 0, status: 'not_started', values: {} }])), progress: progressOf(p), checks: myChecks },
           // Others on the application: role, name and progress only, never their answers or evidence.
           people: participantsOf(r.id).map(x => ({ id: x.id, role: x.role, name: x.name, status: x.status, progress: x.status === 'active' ? progressOf(x) : null, you: x.id === p.id })),
           reservation: p.role === 'lead' || p.role === 'joint' ? reservationView(r.id, user.id) : null,
           decisions: p.role === 'guarantor' || p.role === 'adult_occupier' ? [] : decisionsView(r.id),
           tenancy: ['lead', 'joint'].includes(p.role) ? tenancyView(r.id, 'tenant', user.id) : null,
-          events: eventsFor(r.id, 'tenant'),
+          events: eventsFor(r.id, 'tenant', p.role),
         };
       }),
     };
@@ -1977,8 +2080,9 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
   function landlordState(user) {
     if (user?.role !== 'owner') return null;
     const props = db.all('SELECT id, doc FROM properties WHERE org_id = ? ORDER BY created_at', user.org_id).map(p => ({ id: p.id, address: J(p.doc).address, kind: J(p.doc).kind }));
+    if (!full) return landlordApplicationsState(user);
     return {
-      testMode: R.TEST_MODE_NOTICE, aiSwitch: ops.isOn('lettings_ai_advice'), properties: props,
+      mode, testMode: R.TEST_MODE_NOTICE, notice: NOTICE, aiSwitch: ops.isOn('lettings_ai_advice'), properties: props,
       listings: db.all(`SELECT id, doc, status FROM listings WHERE org_id = ? AND status = 'live'`, user.org_id).map(l => ({ id: l.id, title: J(l.doc).title, rentPence: J(l.doc).rent, holdingCapPence: R.holdingCapPence(J(l.doc).rent || 0) })),
       applications: db.all('SELECT * FROM lettings_applications WHERE org_id = ? ORDER BY updated_at DESC', user.org_id).map(r => {
         const d = J(r.doc), rep = r.current_report_id && db.get('SELECT * FROM lettings_reports WHERE id = ?', r.current_report_id);
@@ -1995,12 +2099,48 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       }),
     };
   }
+  // Applications mode, landlord view (CLO DPIA 3.3, M9, M10). Once submitted, the landlord sees each person's answers,
+  // labelled as declared by the applicant and not checked by RentWatch, with the rent but no affordability verdict (the
+  // 30x policy is a demonstration, approved: false). The income type is not shown (Founder decision F3 pending), so a
+  // source such as benefits is never visible as such. The account email appears only after an approval.
+  function declaredAnswers(x) {
+    const v = Object.fromEntries(Object.entries(sections(x)).map(([k, sec]) => [k, sec?.values || {}]));
+    const has = k => ROLE_SECTIONS[x.role].includes(k);
+    return {
+      label: R.DECLARED_LABEL,
+      personal: { legalName: v.personal?.legalName || '', phone: v.personal?.phone || '', currentAddress: v.personal?.currentAddress || '', addressSince: v.personal?.addressSince || '', intendedStart: v.personal?.intendedStart || '', householdAdults: v.personal?.householdAdults ?? '' },
+      identity: has('identity') ? { route: R.ID_ROUTES.find(r => r[0] === v.identity?.idRoute)?.[1] || '', shareCodeGiven: !!v.identity?.shareCodeGiven, assistedRoute: !!v.identity?.assistedRoute } : null,
+      income: has('income') ? (v.income?.sources || []).map(src => ({ amountPence: src.amount, period: src.period, basis: src.basis })) : null,
+      history: has('history') ? { rentedBefore: v.history?.hasPriorTenancy || '', referee: v.history?.referee || '', alternativeEvidence: v.history?.alternativeEvidence || '' } : null,
+      declarations: v.declarations?.truthful === true && v.declarations?.sharingNotice === true,
+    };
+  }
+  function landlordApplicationsState(user) {
+    return {
+      mode, testMode: null, notice: NOTICE, nextSteps: R.NEXT_STEPS_LANDLORD, aiSwitch: false, properties: [],
+      listings: db.all(`SELECT id, doc, status FROM listings WHERE org_id = ? AND status = 'live'`, user.org_id).map(l => ({ id: l.id, title: J(l.doc).title, rentPence: J(l.doc).rent })),
+      applications: db.all('SELECT * FROM lettings_applications WHERE org_id = ? ORDER BY updated_at DESC', user.org_id).map(r => {
+        const d = J(r.doc), submitted = !['initiated', 'reservation_pending', 'assessment_in_progress'].includes(r.status), approved = r.status === 'approved';
+        return {
+          id: r.id, status: r.status, rev: r.rev, title: d.title, area: d.area, rentPence: r.rent, listingId: r.listing_id, intendedStart: d.intendedStart, householdAdults: d.householdAdults,
+          viewing: r.viewing_id ? 'attended' : d.waiver ? 'waived: ' + R.WAIVER_REASONS.find(w => w[0] === d.waiver.reason)?.[1] : 'none', createdAt: r.created_at, updatedAt: r.updated_at,
+          people: participantsOf(r.id).map(x => {
+            const base = { id: x.id, role: x.role, name: x.name, status: x.status, progress: x.status === 'active' ? progressOf(x) : null };
+            if (!submitted || x.status !== 'active') return base;
+            return { ...base, declared: declaredAnswers(x), email: approved ? userOf(x.user_id)?.email || '' : null };
+          }),
+          checks: [], report: null, advice: null, reservation: null, tenancy: null,
+          decisions: decisionsView(r.id), events: eventsFor(r.id, 'landlord'),
+        };
+      }),
+    };
+  }
   // The listing a tenant is looking at: what they need to decide whether to apply (and whether they can yet).
   function listingForApplicant(user, listingId) {
     const l = listingOf(listingId);
     if (!l || l.status !== 'live') throw notFound();
     const attended = user ? !!db.get(`SELECT id FROM viewing_bookings WHERE listing_id = ? AND status = 'attended' AND (user_id = ? OR email = ?)`, l.id, user.id, String(user.email).toLowerCase()) : false;
-    return { id: l.id, title: l.title, area: l.area, rentPence: l.rent, depositPence: l.deposit || 0, holdingPence: l.holding || 0, available: l.available, attendedViewing: attended, fees: 'No application, referencing or viewing fees.',
+    return { id: l.id, mode, title: l.title, area: l.area, rentPence: l.rent, depositPence: l.deposit || 0, holdingPence: full ? l.holding || 0 : 0, available: l.available, attendedViewing: attended, fees: 'No application, referencing or viewing fees.',
       existing: user ? db.get(`SELECT id FROM lettings_applications WHERE listing_id = ? AND lead_user_id = ? AND status IN (${R.ACTIVE_APPLICATION.map(() => '?').join(',')})`, l.id, user.id, ...R.ACTIVE_APPLICATION)?.id || null : null };
   }
 
@@ -2022,12 +2162,97 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     return deliver(sb.payments.simulateRefund(f.provider_ref, outcome));
   }
 
-  ops.onApproved('lettings_retention', (payload, who) => approveRetention(payload, who));
-  ops.onApproved('lettings_refund_replacement', (payload, who) => approveReplacement(payload, who), { precheck: payload => { replacementCheck(payload); } });
-  ops.onApproved('lettings_refund_alternate', (payload, who) => approveAlternate(payload, who), { precheck: (payload, who) => { alternatePrecheck(payload, who); } });
+  /* =====================================================================================================
+     Retention (CLO DPIA section 7, M5). Periods in R.APPLICANT_RETENTION, pending Founder approval: until approved the
+     job does nothing unless forced. Deletion log rows carry a category, an action, a count and the rule, never personal data.
+     ===================================================================================================== */
+  function retentionSweep({ force = false } = {}) {
+    const cfg = R.APPLICANT_RETENTION, P = cfg.periods;
+    if (!cfg.approved && !force) return { skipped: 'The retention periods are not approved yet (Founder decision F5). Nothing was deleted.' };
+    const out = { unsuccessful: 0, held: 0, successful: 0, invitations: 0, challenges: 0, accountsWarned: 0, accountsDeleted: 0 };
+    const logRow = (category, action, count, rule) => { if (count) db.run('INSERT INTO lettings_retention_log (id, at, category, action, count, rule) VALUES (?,?,?,?,?,?)', 'rtl_' + uid(), clock(), category, action, count, rule); };
+    const t = today();
+    db.tx(() => {
+      // 1. Unsuccessful applications (refused, withdrawn, lapsed): answers, people, timeline and free text deleted after the
+      // period; held while a challenge is open. A record without names stays (outcome and reason codes only).
+      const cutU = addMonths(t, -P.unsuccessfulApplicationMonths);
+      for (const r of db.all(`SELECT * FROM lettings_applications WHERE status IN ('declined','withdrawn','expired')`)) {
+        const d = J(r.doc);
+        if (d.minimised || isoFromMs(r.updated_at) >= cutU) continue;
+        if (db.get(`SELECT id FROM lettings_challenges WHERE application_id = ? AND status IN ('open','in_review')`, r.id)) { out.held++; continue; }
+        if (full && db.get(`SELECT id FROM lettings_reservations WHERE application_id = ? AND status NOT IN ('waived','expired','cancelled')`, r.id)) { out.held++; continue; } // money records follow their own schedule
+        db.run('DELETE FROM lettings_participants WHERE application_id = ?', r.id);
+        db.run('DELETE FROM lettings_events WHERE application_id = ?', r.id);
+        for (const tb of ['lettings_income_facts', 'lettings_checks']) db.run(`DELETE FROM ${tb} WHERE application_id = ?`, r.id);
+        db.run('DELETE FROM lettings_ai WHERE report_id IN (SELECT id FROM lettings_reports WHERE application_id = ?)', r.id);
+        db.run('DELETE FROM lettings_reports WHERE application_id = ?', r.id);
+        for (const dc of db.all('SELECT * FROM lettings_decisions WHERE application_id = ?', r.id))
+          db.run(`UPDATE lettings_decisions SET actor_user_id = '', actor_name = '', doc = ? WHERE id = ?`, JSON.stringify({ reasonCodes: J(dc.doc).reasonCodes || [], minimised: true }), dc.id);
+        db.run(`UPDATE lettings_applications SET lead_user_id = 'deleted', viewing_id = NULL, current_report_id = NULL, doc = ?, updated_at = updated_at WHERE id = ?`,
+          JSON.stringify({ title: d.title, area: d.area, mode: d.mode || 'full', minimised: true, minimisedOn: t }), r.id);
+        out.unsuccessful++;
+      }
+      logRow('unsuccessful_application', 'minimised', out.unsuccessful, `${P.unsuccessfulApplicationMonths} months after the decision or withdrawal`);
+      // 2. Successful applications (approved, no RentWatch tenancy): the answers go 6 months after the intended start
+      // (or the approval, if no start was given).
+      for (const r of db.all(`SELECT * FROM lettings_applications WHERE status = 'approved'`)) {
+        const d = J(r.doc);
+        if (d.answersDeleted) continue;
+        const start = d.intendedStart && isISODate(d.intendedStart) ? d.intendedStart : isoFromMs(r.updated_at);
+        if (addMonths(start, P.successfulApplicationMonthsAfterStart) >= t) continue;
+        db.run(`UPDATE lettings_participants SET sections = ?, contact = NULL, rev = rev + 1, updated_at = ? WHERE application_id = ?`, sealer.seal('{}'), clock(), r.id);
+        db.run('UPDATE lettings_applications SET doc = ? WHERE id = ?', JSON.stringify({ ...d, answersDeleted: true, answersDeletedOn: t }), r.id);
+        out.successful++;
+      }
+      logRow('successful_application', 'answers_deleted', out.successful, `${P.successfulApplicationMonthsAfterStart} months after the tenancy start`);
+      // 3. Invitations never accepted: 30 days after expiry or after the application ended, whichever is first.
+      const dayMs = 864e5, lim = P.unacceptedInvitationDays * dayMs;
+      for (const x of db.all(`SELECT p.id, p.invite_expires, a.status, a.updated_at FROM lettings_participants p JOIN lettings_applications a ON a.id = p.application_id WHERE p.status = 'invited'`)) {
+        const ended = !R.ACTIVE_APPLICATION.includes(x.status);
+        const from = Math.min(Number(x.invite_expires) || Infinity, ended ? Number(x.updated_at) : Infinity);
+        if (from + lim < clock()) { db.run('DELETE FROM lettings_participants WHERE id = ?', x.id); out.invitations++; }
+      }
+      logRow('unaccepted_invitation', 'deleted', out.invitations, `${P.unacceptedInvitationDays} days after expiry or the end of the application`);
+      // 4. Challenges: their text goes 3 years after closure.
+      const cutC = clock() - P.challengeYearsAfterClosure * 365 * dayMs;
+      for (const c of db.all(`SELECT id, doc FROM lettings_challenges WHERE status IN ('upheld','not_upheld') AND outcome_at < ?`, cutC)) {
+        if (J(c.doc).deleted) continue;
+        db.run('UPDATE lettings_challenges SET doc = ? WHERE id = ?', JSON.stringify({ deleted: true }), c.id); out.challenges++;
+      }
+      logRow('challenge', 'text_deleted', out.challenges, `${P.challengeYearsAfterClosure} years after closure`);
+      // 5. Prospective-tenant accounts with no activity and nothing left on any application: warned by email, then deleted.
+      const cutA = addMonths(t, -P.inactiveAccountMonths), wait = P.inactiveAccountWarningDays * dayMs;
+      for (const u of db.all(`SELECT id, email, created_at FROM users WHERE org_id = ? AND role = 'tenant' AND tenancy_id IS NULL`, LETTINGS_ORG)) {
+        if (db.get('SELECT id FROM lettings_participants WHERE user_id = ? LIMIT 1', u.id)) { db.run('DELETE FROM lettings_account_warnings WHERE user_id = ?', u.id); continue; }
+        const last = Math.max(Number(u.created_at) || 0, Number(db.get('SELECT MAX(created_at) AS m FROM sessions WHERE user_id = ?', u.id)?.m) || 0);
+        const warned = db.get('SELECT warned_at FROM lettings_account_warnings WHERE user_id = ?', u.id);
+        if (isoFromMs(last) >= cutA || (warned && last > warned.warned_at)) { if (warned) db.run('DELETE FROM lettings_account_warnings WHERE user_id = ?', u.id); continue; }
+        if (!warned) {
+          db.run('INSERT INTO lettings_account_warnings (user_id, warned_at) VALUES (?,?)', u.id, clock());
+          outbox.enqueue({ kind: 'lettings', channel: 'email', recipient: u.email, subject: 'Your RentWatch renter account will be deleted', body: `You have not used your RentWatch renter account for ${P.inactiveAccountMonths} months. We will delete it in ${P.inactiveAccountWarningDays} days. To keep it, sign in before then.\n\nOpen RentWatch: ${appLink('signin')}`, dedupe: 'lettings-inactive:' + u.id });
+          out.accountsWarned++; continue;
+        }
+        if (warned.warned_at + wait > clock()) continue;
+        if (db.get('SELECT id FROM enquiries WHERE user_id = ? LIMIT 1', u.id) || db.get('SELECT id FROM viewing_bookings WHERE user_id = ? LIMIT 1', u.id)) continue; // their own schedule (12 months after the advert closes)
+        db.run('DELETE FROM sessions WHERE user_id = ?', u.id); db.run('DELETE FROM tokens WHERE user_id = ?', u.id);
+        db.run('DELETE FROM lettings_account_warnings WHERE user_id = ?', u.id); db.run('DELETE FROM users WHERE id = ?', u.id);
+        out.accountsDeleted++;
+      }
+      logRow('inactive_account', 'warned', out.accountsWarned, `${P.inactiveAccountMonths} months without activity`);
+      logRow('inactive_account', 'deleted', out.accountsDeleted, `${P.inactiveAccountWarningDays} days after the warning`);
+    });
+    return out;
+  }
+
+  // Two-person money actions exist only in 'full' (demo) mode.
+  if (full) {
+    ops.onApproved('lettings_retention', (payload, who) => approveRetention(payload, who));
+    ops.onApproved('lettings_refund_replacement', (payload, who) => approveReplacement(payload, who), { precheck: payload => { replacementCheck(payload); } });
+    ops.onApproved('lettings_refund_alternate', (payload, who) => approveAlternate(payload, who), { precheck: (payload, who) => { alternatePrecheck(payload, who); } });
+  }
 
   return {
-    sandbox: sb, signup, resendVerification, apply, invite, claimInvite, saveSection, submit, setProperty, withdraw,
+    mode, retentionSweep, sandbox: sb, signup, resendVerification, apply, invite, claimInvite, saveSection, submit, setProperty, withdraw,
     offerReservation, renewQuote, checkout, ingest, processInbox, reconcile, proposeDeadline, acceptDeadline, startRefund, submitPayee, verifyPayee, requestBankTransfer, confirmTransfer, simulateTransfer, proposeRetention, rejectRetentionToRefund, creditConsent,
     staffReviewCheck, landlordRecordRtr, simulateCheck, disputeCheck, refreshReport, decide, resolveCondition, challenge, reviewChallenge,
     generateAdvice, updateTerms, recordDocItem, ackDocItem, issueAgreement, simulateSignature, moveInCheckout, recordProtection, moveIn, activate, postInitialRent,
@@ -2037,8 +2262,23 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
 }
 
 /* ---------- routes ---------- */
-// Registered only when Lettings is on (demo mode). Every write carries the X-RentWatch header (checked by app.js).
-export function mountLettings({ route, sroute, L, ops, demo, sendNow }) {
+// The only routes registered in 'applications' mode (release batch 2). Everything else (holding deposits, payments,
+// refunds, bank details, checks, the report and its AI advice, conditions, property linking, tenancy, signatures,
+// deposit protection, move-in, sandbox and sweep) is not registered there, so it answers 404.
+export const APPLICATION_ROUTES = Object.freeze([
+  'POST /api/lettings/signup', 'POST /api/lettings/resend-verification', 'GET /api/lettings/state', 'GET /api/lettings/listings/:id',
+  'POST /api/lettings/applications', 'POST /api/lettings/applications/:id/participants', 'POST /api/lettings/invites/claim',
+  'PATCH /api/lettings/participants/:id/sections/:section', 'POST /api/lettings/participants/:id/sections/:section',
+  'POST /api/lettings/applications/:id/submit', 'POST /api/lettings/applications/:id/withdraw',
+  'POST /api/lettings/applications/:id/decisions', 'POST /api/lettings/applications/:id/challenges',
+  'GET /api/v1/ops/lettings', 'GET /api/v1/ops/lettings/applications/:id', 'POST /api/v1/ops/lettings/challenges/:id/review',
+]);
+// Registered only when Lettings is on: every route in 'full' (demo) mode, APPLICATION_ROUTES in 'applications' mode.
+// Every write carries the X-RentWatch header (checked by app.js).
+export function mountLettings({ route: addRoute, sroute: addStaffRoute, L, ops, demo, sendNow, mode = 'full' }) {
+  const allowed = new Set(APPLICATION_ROUTES);
+  const pick = add => (method, path, ...rest) => { if (mode === 'full' || allowed.has(`${method} ${path}`)) add(method, path, ...rest); };
+  const route = pick(addRoute), sroute = pick(addStaffRoute);
   const ifMatch = req => { const h = req.headers['if-match']; return h === undefined ? undefined : String(h).replace(/"/g, ''); };
   route('POST', '/api/lettings/signup', async ({ body }) => { const r = await L.signup(body); await sendNow(); return r; }, { auth: false, bodyLimit: 4096 });
   route('POST', '/api/lettings/resend-verification', async ({ user }) => { const r = L.resendVerification(user); await sendNow(); return r; });

@@ -89,5 +89,17 @@ Staging and localhost leave `RW_HOLD_BACK` unset, so they show everything.
 | Batch | Released on production |
 |---|---|
 | 1 (26 Dec 2026) | Website, landlord and tenant app, onboarding, admin. Held back: `developers,investors` |
+| 2 (**pending**) | Lettings, viewings and applications only (Founder decision 26 Dec 2026; `docs/lettings/PLAN.md` section 11). Until released, production holds back `developers,investors,lettings` |
+
+**Lettings settings (batch 2).** Lettings runs outside the demo only with `RW_LETTINGS=applications` and `lettings` not in
+`RW_HOLD_BACK`:
+
+| Where | Setting |
+|---|---|
+| Staging (Preview, branch `staging`): `rentwatch-app` and `rentwatch-admin` | `RW_LETTINGS=applications` (`RW_HOLD_BACK` stays unset) |
+| Production, before release: all three projects | `RW_HOLD_BACK=developers,investors,lettings` |
+| Production, on release (Founder approval): `rentwatch-app` and `rentwatch-admin` | add `RW_LETTINGS=applications`; on all three remove `lettings` from `RW_HOLD_BACK`; redeploy |
+
+The website project does not serve the Lettings API, so it needs no `RW_LETTINGS`.
 
 To release an area: remove it from `RW_HOLD_BACK` on the three projects' Production settings and redeploy production.

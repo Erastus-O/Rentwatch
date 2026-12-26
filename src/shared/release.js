@@ -6,6 +6,11 @@ export const AREAS = {
   developers: /^\/(develop(\/|\?|$)|build\/develop\.(js|css)(\?|$)|api\/v1\/dev\/|api\/v1\/access-requests(\/|\?|$))/,
   // For Investors: the website section, the investor area at /invest and its API, and investor update sign-ups.
   investors: /^\/(invest(\/|\?|$)|build\/invest\.(js|css)(\?|$)|api\/v1\/invest\/|api\/public\/investors(\/|\?|$))/,
+  // Lettings (batch 2, viewings and applications only): the renter sign-up, applications and decisions API, and the staff
+  // Lettings API. Its screens live inside the app and admin bundles and appear only when the server runs Lettings.
+  // Viewing booking on the website is not part of it (released in batch 1). Held back on production until the Founder
+  // switches it on; the server also refuses to run Lettings while it is held back (lettingsMode in src/server/lettings.js).
+  lettings: /^\/api\/(lettings\/|v1\/ops\/lettings(\/|\?|$))/,
 };
 
 export function heldBack(value = '') {

@@ -1,4 +1,5 @@
-// Staff Lettings workspace (test mode only; docs/lettings/PLAN.md). Exceptions first: cases, statutory dates, checks to
+// Staff Lettings workspace (docs/lettings/PLAN.md). In 'applications' mode (release batch 2) only cases, challenges,
+// aggregate counts and the retention settings are shown. In 'full' (demo) mode, everything below. Exceptions first: cases, statutory dates, checks to
 // review, challenges for an independent reviewer, holding deposit resolutions, deposit protection and move-in problems.
 // Statutory dates are shown as they are; waiting on a case never moves them. Nothing here decides for a landlord.
 import { useState } from 'react';
@@ -22,6 +23,31 @@ export function Lettings({ me }) {
   const { data: d, err, load } = useLoad('/api/v1/ops/lettings');
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [k, setK] = useState(0);
   const done = async (fn, text) => { setE2(''); setMsg(''); try { await fn(); setForm(null); setMsg(text); load(); setK(x => x + 1); } catch (x) { setE2(x.message); } };
+  // Release batch 2 (viewings and applications only): cases, challenges, aggregate counts and the retention settings.
+  // No applicant list.
+  if (d?.mode === 'applications') return (<>
+    <p className="ad-test" role="note"><b>Viewings and applications only.</b> {d.notice}</p>
+    <Err>{err || e2}</Err><Ok>{msg}</Ok>
+    <Tiles items={[[d.cases.length, 'Open Lettings cases', d.cases.some(c => c.priority === 'P0')], [d.challenges.length, 'Challenges open', d.challenges.length > 0]]} />
+    <Section title="Lettings cases" intro="Claim a case before working it.">
+      <CaseList key={k} me={me} filters={{ team: 'lettings' }} empty="No open Lettings cases." />
+    </Section>
+    <Section title="Challenges" intro="Independent review of a landlord's decision. Upheld sends the application back to the landlord to decide again. Never decide for the landlord.">
+      <Table cols={['Opened', 'What the applicant says', '']} empty="No challenges open."
+        rows={d.challenges.map(c => <tr key={c.id}><td>{when(c.createdAt)}</td><td>{c.text}</td>
+          <td>{form === 'chl' + c.id
+            ? <ReasonForm label="Outcome explained for the applicant" submitLabel="Record outcome" onCancel={() => setForm(null)} fields={[{ name: 'outcome', label: 'Outcome', value: 'upheld', options: [['upheld', 'Upheld: landlord reviews again'], ['not_upheld', 'Not upheld']] }]}
+              onSubmit={v => done(() => api('POST', `/api/v1/ops/lettings/challenges/${c.id}/review`, { outcome: v.outcome || 'upheld', note: v.reason }), 'Challenge outcome recorded.')} />
+            : <Button size="sm" variant="secondary" onClick={() => setForm('chl' + c.id)}>Review</Button>}</td></tr>)} />
+    </Section>
+    <Section title="Funnel (aggregate, groups under 10 suppressed)">
+      <Table cols={['Stage', 'Count']} rows={Object.entries(d.funnel).map(([k2, v]) => <tr key={k2}><td>{k2.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td>{v}</td></tr>)} />
+    </Section>
+    <Section title="Applicant data retention" intro={d.retention?.note}>
+      <p className="ad-muted">{d.retention?.approved ? 'Approved: the daily job applies these periods.' : 'Proposed, waiting for the Founder’s approval: nothing is deleted automatically yet.'}</p>
+      <Table cols={['Rule', 'Period']} rows={Object.entries(d.retention?.periods || {}).map(([k2, v]) => <tr key={k2}><td>{k2.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td>{v}</td></tr>)} />
+    </Section>
+  </>);
   return (<>
     <p className="ad-test" role="note"><b>Test mode.</b> {(d?.testMode || 'Fictional data only.').replace(/^Test mode: /, '')} Statutory dates are calendar dates in London time; staff targets and waiting never move them.</p>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>

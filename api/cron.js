@@ -20,6 +20,8 @@ export default async function handler(req, res) {
   await step('outbox', () => d.outbox.process());
   await step('stripe inbox', () => d.collections.processInbox());
   await step('reconcile', () => d.collections.reconcile());
+  // Lettings applicant-data retention (CLO DPIA section 7): does nothing until the periods are approved (R.APPLICANT_RETENTION).
+  if (d.lettings) await step('lettings retention', () => d.lettings.retentionSweep());
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify({ ok: true, done }));
 }

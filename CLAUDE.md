@@ -24,7 +24,7 @@ endpoints (`/api/v1/webhooks/stripe/platform|connect`, since the app is behind V
 https://staging.rentwatch.org.uk, https://staging-app.rentwatch.org.uk and https://staging-admin.rentwatch.org.uk with
 its own Supabase database and branch-scoped Preview env vars, behind Vercel's sign-in; promote with a fast-forward merge.
 **Release batches:** production hides areas listed in `RW_HOLD_BACK` (Production env, all three projects; `src/shared/release.js`).
-Batch 1 (Founder, 26 Dec 2026): landlord and tenant only; `RW_HOLD_BACK=developers,investors`. Staging and localhost show everything.
+Batch 1 (Founder, 26 Dec 2026): landlord and tenant only; `RW_HOLD_BACK=developers,investors`. Batch 2 (Lettings, viewings and applications) pending: add `lettings` to `RW_HOLD_BACK` until released. Staging and localhost show everything.
 
 The developer workspace (For Developers, FRD F01–F19) is served at `/develop` by the app and, while the app is closed, publicly by the website (https://rentwatch.org.uk/develop; `SITE_DEV` in `api/server.js`, `DEVELOP_URL` for email links) (`web/develop`,
 `src/server/devspace.js`, API `/api/v1/dev/*`). Developer members have their own identity, authenticator app and
@@ -67,12 +67,17 @@ trial: up to 2 tenancies, no payment); Sign in opens `https://app.rentwatch.org.
 `#invite`; developer and investor buttons open `/develop` and `/invest`, and "Try the live demo" opens the clickable demo (`RW_APP_URL`,
 `RW_DEMO_URL` in `scripts/build-site-preview.mjs`; previews keep the demo for every app button).
 
-**Lettings (test mode only, 25 Dec 2026):** viewing to active tenancy for prospective tenants, built from the Founder's
+**Lettings (25 Dec 2026; batch 2 mode 26 Dec 2026):** viewing to active tenancy for prospective tenants, built from the Founder's
 Lettings implementation pack. Plan, requirement mapping, gates and ADRs: `docs/lettings/PLAN.md`. Code: `src/shared/lettings.js`
 (rules), `src/server/lettings.js` (module, routes `/api/lettings/*` and staff `/api/v1/ops/lettings*`),
 `src/server/lettings-sandbox.js` (sandbox payments, checks, signatures, AI stub; no network), `web/lettings.jsx`,
-`web/admin/lettings.jsx`, tests `test/lettings-*.test.js`. It is built only in demo mode (`lettingsAllowed`): production
-registers no routes, writes no tables and shows nothing, whatever `RW_LETTINGS` says. Live flags in `LIVE` are frozen
+`web/admin/lettings.jsx`, tests `test/lettings-*.test.js`. Two modes (`lettingsMode`): `full` (everything simulated) only in
+demo mode; `applications` (release batch 2, Founder decision 26 Dec 2026: viewings and applications only, the landlord decides
+with reasons, next steps outside RentWatch) only with `RW_LETTINGS=applications` and `lettings` not in `RW_HOLD_BACK`; otherwise
+off (no routes, no tables, nothing shown). Only `APPLICATION_ROUTES` are registered in that mode; every money, check,
+signature, AI and tenancy route answers 404. Batch 2 is pending on production (`RW_HOLD_BACK=developers,investors,lettings`
+until released); staging needs `RW_LETTINGS=applications` on rentwatch-app and rentwatch-admin. Applicant-data retention:
+`retentionSweep`, periods in `APPLICANT_RETENTION` (pending Founder approval, so it does nothing yet). Live flags in `LIVE` are frozen
 false; the advisory AI switch `lettings_ai_advice` defaults off. The browser demo passes `lettings: false`.
 Private demo (25 Dec 2026, Founder request): preview deployments of rentwatch-app run in demo mode with an in-memory
 database and the fictional demo data (preview-only env vars `DEMO_MODE=true`, `RW_DB=pglite`, `DATABASE_URL=pglite`,

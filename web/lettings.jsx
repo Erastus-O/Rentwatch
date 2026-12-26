@@ -1,6 +1,9 @@
-// RentWatch Lettings screens (test mode only; docs/lettings/PLAN.md): the tenant's Applications page and the landlord's
-// Lettings page. Shown only when the server has Lettings on (demo mode). Every payment, check and signature here is a
-// sandbox simulation and every screen says so. The server checks everything; buttons are only a convenience.
+// RentWatch Lettings screens (docs/lettings/PLAN.md): the tenant's Applications page and the landlord's Lettings page.
+// Shown only when the server has Lettings on. Two modes, from the server (L.mode):
+//   'full' (demo mode): every payment, check and signature is a sandbox simulation and every screen says so;
+//   'applications' (release batch 2): viewings and applications only. No holding deposit, payment, check, signature or
+//   tenancy step is shown; the screens say plainly that the next steps happen outside RentWatch.
+// The server checks everything; buttons are only a convenience.
 import { useCallback, useEffect, useState } from 'react';
 import { Radio } from '@nokgridcore/ui/radio';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
@@ -17,7 +20,8 @@ const ROLE = Object.fromEntries(R.PARTICIPANT_ROLES);
 const DOC_STATUS = { missing: ['Missing', 't-warn'], recorded: ['Recorded', 't-info'], delivered: ['Given to tenant', 't-ok'], acknowledged: ['Receipt acknowledged', 't-ok'] };
 const money = v => { const p = pence(v); return Number.isFinite(p) ? p : NaN; };
 
-export function TestMode({ who = 'tenant' }) {
+export function TestMode({ who = 'tenant', L }) {
+  if (L?.mode === 'applications') return <Banner tone="info" title="Viewings and applications only">{L.notice}</Banner>;
   return <Banner tone="info" title="Test mode">{R.TEST_MODE_NOTICE.replace(/^Test mode: /, '')} {who === 'landlord' ? 'Provider results, payments and signatures are sandbox simulations you can drive with the buttons marked "Sandbox".' : 'Payments and signatures are sandbox simulations.'}</Banner>;
 }
 
@@ -87,15 +91,18 @@ const SECTION_FIELDS = {
     { name: 's1basis', label: 'Before or after tax', type: 'select', options: [['gross', 'Before tax (gross)'], ['net', 'After tax (net)']] },
     { name: 's2kind', label: 'Other income (optional)', type: 'select', options: [['', 'None'], ...R.INCOME_KINDS.filter(k => k[0] !== 'none')] }, { name: 's2amount', label: 'Amount (£)', when: v => !!v.s2kind },
     { name: 's2period', label: 'How often', type: 'select', options: [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['annual', 'Yearly']], when: v => !!v.s2kind },
-    { node: <Note>Upload a payslip, a benefit letter, accounts or a bank statement later, or connect a bank where offered: every route is treated the same, and no bank connection is ever required.</Note> },
+    { node: <Note>Upload a payslip, a benefit letter, accounts or a bank statement later, or connect a bank where offered: every route is treated the same, and no bank connection is ever required.</Note>, mode: 'full' },
+    { node: <Note>Uploads are not available. If the landlord needs evidence of income, they arrange it with you directly; every kind of evidence counts the same.</Note>, mode: 'applications' },
   ],
   history: [
     { name: 'hasPriorTenancy', label: 'Have you rented before?', type: 'select', options: [['yes', 'Yes'], ['no', 'No (this is not held against you)']], required: true },
-    { name: 'referee', label: 'Previous landlord or agent we may ask for a reference', when: v => v.hasPriorTenancy === 'yes' },
-    { name: 'alternativeEvidence', label: 'Other evidence of paying housing costs (optional)', type: 'textarea', when: v => v.hasPriorTenancy === 'yes' },
+    { name: 'referee', label: 'Previous landlord or agent we may ask for a reference', when: v => v.hasPriorTenancy === 'yes', mode: 'full' },
+    { name: 'referee', label: R.REFEREE_LABEL_APPLICATIONS, when: v => v.hasPriorTenancy === 'yes', mode: 'applications' },
+    { name: 'alternativeEvidence', label: 'Other evidence of paying housing costs (optional)', type: 'textarea', when: v => v.hasPriorTenancy === 'yes', help: R.FREE_TEXT_HINT },
   ],
   declarations: [
-    { node: <Note>The landlord sees a necessary summary of verified results, never your documents, bank transactions or identity images. You can correct anything that is wrong and challenge a decision.</Note> },
+    { node: <Note>The landlord sees a necessary summary of verified results, never your documents, bank transactions or identity images. You can correct anything that is wrong and challenge a decision.</Note>, mode: 'full' },
+    { node: <Note>The landlord of this home sees your answers, marked as declared by you and not checked by RentWatch. Other people on this application see your name, role and progress, never your answers. You can challenge a decision you think is wrong.</Note>, mode: 'applications' },
     { name: 'truthful', label: 'The information I give is true to the best of my knowledge', type: 'checkbox' },
     { name: 'sharingNotice', label: 'I have read what is shared with the landlord and why', type: 'checkbox' },
   ],
@@ -116,8 +123,8 @@ const fromForm = (section, v) => {
   if (section === 'personal') return { ...v, householdAdults: v.householdAdults === '' ? '' : Number(v.householdAdults) };
   return v;
 };
-function SectionForm({ pid, section, saved, act }) {
-  const fields = SECTION_FIELDS[section].map(f => (f.name ? { ...f, value: toForm(section, saved.values)[f.name] ?? (f.type === 'checkbox' ? false : f.name === 's1period' || f.name === 's2period' ? 'monthly' : f.name === 's1basis' ? 'gross' : '') } : f));
+function SectionForm({ pid, section, saved, act, mode }) {
+  const fields = SECTION_FIELDS[section].filter(f => !f.mode || f.mode === mode).map(f => (f.name ? { ...f, value: toForm(section, saved.values)[f.name] ?? (f.type === 'checkbox' ? false : f.name === 's1period' || f.name === 's2period' ? 'monthly' : f.name === 's1basis' ? 'gross' : '') } : f));
   const [v, set] = useValues(fields);
   const save = submit => act(() => api('POST', `/api/lettings/participants/${pid}/sections/${section}`, { values: fromForm(section, v), rev: saved.rev, submit }), submit ? 'Section submitted' : 'Draft saved');
   return (
@@ -149,7 +156,8 @@ export function TenantLettings() {
     if (info.existing) return toast('You already have an application for this home.');
     dialog({
       title: 'Apply for ' + h.title, ok: 'Start application',
-      intro: <><KeyVals items={[['Rent', gbp(info.rentPence) + ' a month (fixed; offers above it are not allowed)'], ['Deposit', info.depositPence ? gbp(info.depositPence) : 'None stated'], ['Holding deposit', info.holdingPence ? gbp(info.holdingPence) + ' if the landlord asks for one (refundable, optional)' : 'Not stated'], ['Fees', info.fees]]} />
+      intro: <><KeyVals items={[['Rent', gbp(info.rentPence) + ' a month (fixed; offers above it are not allowed)'], ['Deposit', info.depositPence ? gbp(info.depositPence) + (apps ? ' (agreed and paid directly with the landlord, never through RentWatch)' : '') : 'None stated'], ...(apps ? [] : [['Holding deposit', info.holdingPence ? gbp(info.holdingPence) + ' if the landlord asks for one (refundable, optional)' : 'Not stated']]), ['Fees', info.fees]]} />
+        {apps && <Note>No fees or holding deposits are taken through RentWatch. Applying sends your application to the landlord; they decide and, if they approve, contact you about the next steps.</Note>}
         {info.attendedViewing ? <Gate tone="ok">You attended a viewing of this home.</Gate> : <Gate tone="info">You haven't attended a viewing here. You can apply after a virtual viewing, with an accessible alternative, or by choosing to apply without viewing.</Gate>}</>,
       fields: [
         ...(info.attendedViewing ? [] : [{ name: 'reason', label: 'Why you are applying without an in-person viewing', type: 'select', options: R.WAIVER_REASONS, required: true }, { name: 'ack', label: 'I understand I am applying without an in-person viewing', type: 'checkbox' }]),
@@ -158,13 +166,14 @@ export function TenantLettings() {
       submit: v => api('POST', '/api/lettings/applications', { listingId: h.id, intendedStart: v.intendedStart || undefined, householdAdults: Number(v.adults) || 1, ...(info.attendedViewing ? {} : { waiver: { reason: v.reason, acknowledged: !!v.ack } }) }),
     }, 'Application started. No fee is charged.');
   };
+  const apps = L.mode === 'applications';
   const resend = () => act(async () => { const r = await api('POST', '/api/lettings/resend-verification'); if (r.demo?.verifyToken) await api('POST', '/api/auth/verify', { token: r.demo.verifyToken }); return r; }, r => (r?.demo ? 'Email verified (demo link)' : 'Verification link sent'));
   return (
     <>
-      <div className="top"><div><h1>Applications</h1><Note>Apply for a home, complete your part, follow the landlord's decision and move in. One login from viewing to your rent account.</Note></div></div>
-      <TestMode />
+      <div className="top"><div><h1>Applications</h1><Note>{apps ? 'Apply for a home after a viewing, complete your part and follow the landlord’s decision. If the landlord approves, the next steps are arranged with them directly.' : 'Apply for a home, complete your part, follow the landlord\'s decision and move in. One login from viewing to your rent account.'}</Note></div></div>
+      <TestMode L={L} />
       {!L.verified && <Banner tone="wait">Verify your email before you apply. <Btn kind="link" onClick={resend}>Send the link again</Btn></Banner>}
-      {L.applications.map(a => <TenantApp key={a.id} a={a} act={act} dialog={dialog} />)}
+      {L.applications.map(a => <TenantApp key={a.id} a={a} act={act} dialog={dialog} mode={L.mode} nextSteps={L.nextSteps} />)}
       <Panel title="Find a home" intro="Live adverts on RentWatch. Every advert shows one fixed rent; there are no application, referencing or viewing fees.">
         <DataTable label="Homes to apply for" cols={[{ label: 'Home', grow: 3 }, { label: 'Area', grow: 2 }, { label: 'Rent', num: true }, { label: '' }]} empty="No homes are advertised right now."
           rows={homes.slice(0, 12).map(h => ({ key: h.id, cells: [<b>{h.title}</b>, h.area, gbp(h.rent) + ' pcm', <Btn size="xs" onClick={() => apply(h)} disabled={!L.verified}>Apply</Btn>] }))} />
@@ -173,10 +182,10 @@ export function TenantLettings() {
   );
 }
 
-function TenantApp({ a, act, dialog }) {
-  const lead = a.me.role === 'lead';
+function TenantApp({ a, act, dialog, mode, nextSteps }) {
+  const lead = a.me.role === 'lead', apps = mode === 'applications';
   const res = a.reservation, ten = a.tenancy, cur = a.decisions.find(d => d.current);
-  const next = nextForTenant(a);
+  const next = apps ? nextForApplicant(a) : nextForTenant(a);
   const k = () => ({ 'Idempotency-Key': newKey() });
   return (
     <Panel title={`${a.title} · ${a.area}`}>
@@ -186,7 +195,7 @@ function TenantApp({ a, act, dialog }) {
       <DataTable label="People" cols={[{ label: 'Name', grow: 2 }, { label: 'Role' }, { label: 'Progress' }]}
         rows={a.people.map(p => ({ key: p.id, cells: [p.name + (p.you ? ' (you)' : ''), ROLE[p.role], p.status === 'invited' ? 'Invited' : `${p.progress.done} of ${p.progress.total} sections`] }))} />
       {lead && ['initiated', 'reservation_pending', 'assessment_in_progress', 'info_required'].includes(a.status) && <Row>
-        <Btn icon="UserPlus" iconPosition="left" onClick={() => dialog({ title: 'Add someone to the application', intro: <Note>Every adult who will live there is checked. Each person completes and sees only their own information.</Note>, ok: 'Send invitation',
+        <Btn icon="UserPlus" iconPosition="left" onClick={() => dialog({ title: 'Add someone to the application', intro: <Note>{apps ? 'Add every adult who will live there, and any guarantor. Each person completes and sees only their own part.' : 'Every adult who will live there is checked. Each person completes and sees only their own information.'}</Note>, ok: 'Send invitation',
           fields: [{ name: 'role', label: 'Role', type: 'select', options: R.PARTICIPANT_ROLES.filter(r => r[0] !== 'lead'), required: true }, { name: 'name', label: 'Their name', required: true }, { name: 'email', label: 'Their email', type: 'email', required: true }],
           submit: v => api('POST', `/api/lettings/applications/${a.id}/participants`, v) }, r => (r?.demo?.token ? 'Invitation sent (demo link: #lettings-invite=' + r.demo.token + ')' : 'Invitation sent'))}>Add a person</Btn>
       </Row>}
@@ -207,15 +216,16 @@ function TenantApp({ a, act, dialog }) {
       </>}
 
       <h3>Your part</h3>
+      {apps && <Gate tone="info" title={R.APPLICATION_NOTICE.title}>{R.APPLICATION_NOTICE.paragraphs.map((t, i) => <p key={i}>{t}</p>)}<Note>{R.APPLICATION_NOTICE.more}</Note></Gate>}
       {Object.entries(a.me.sections).map(([s, saved]) => (
         <Details key={s} summary={<span>{R.SECTIONS[s].label} <Tag c={label(SEC_TAG, saved.status)[1]}>{label(SEC_TAG, saved.status)[0]}</Tag></span>}>
-          {['initiated', 'reservation_pending', 'assessment_in_progress', 'info_required'].includes(a.status) ? <SectionForm pid={a.me.participantId} section={s} saved={saved} act={act} /> : <Note>Submitted. Ask the landlord if something needs correcting, or dispute a result below.</Note>}
+          {['initiated', 'reservation_pending', 'assessment_in_progress', 'info_required'].includes(a.status) ? <SectionForm pid={a.me.participantId} section={s} saved={saved} act={act} mode={mode} /> : <Note>{apps ? 'Submitted. If the landlord asks for more information, you can update it then.' : 'Submitted. Ask the landlord if something needs correcting, or dispute a result below.'}</Note>}
         </Details>
       ))}
       {a.me.checks.length > 0 && <>
         <h4>Your checks</h4>
         <DataTable label="Your checks" cols={[{ label: 'Check', grow: 2 }, { label: 'Status', grow: 2 }, { label: '' }]}
-          rows={a.me.checks.map(c => ({ key: c.id, cells: [CAT[c.category], <StatusTag map={R.CHECK_STATUS} k={c.status} />, ['verified', 'action_required', 'unavailable'].includes(c.status) ? <Btn size="xs" kind="tertiary" onClick={() => dialog({ title: 'Something is wrong with this result', ok: 'Send', fields: [{ name: 'reason', label: 'What is wrong', type: 'textarea', required: true }], submit: v => api('POST', `/api/lettings/checks/${c.id}/dispute`, v) }, 'Sent. The result is not treated as confirmed while it is reviewed.')}>Dispute</Btn> : ''] }))} />
+          rows={a.me.checks.map(c => ({ key: c.id, cells: [CAT[c.category], <StatusTag map={R.CHECK_STATUS} k={c.status} />, ['verified', 'action_required', 'unavailable'].includes(c.status) ? <Btn size="xs" kind="tertiary" onClick={() => dialog({ title: 'Something is wrong with this result', ok: 'Send', fields: [{ name: 'reason', label: 'What is wrong', type: 'textarea', required: true, help: R.FREE_TEXT_HINT }], submit: v => api('POST', `/api/lettings/checks/${c.id}/dispute`, v) }, 'Sent. The result is not treated as confirmed while it is reviewed.')}>Dispute</Btn> : ''] }))} />
       </>}
       {lead && ['assessment_in_progress', 'info_required'].includes(a.status) && <Row><Btn kind="primary" onClick={() => act(() => api('POST', `/api/lettings/applications/${a.id}/submit`, { rev: a.rev }), 'Application submitted')}>Submit application</Btn><Note>Everyone must have submitted their sections.</Note></Row>}
 
@@ -225,14 +235,14 @@ function TenantApp({ a, act, dialog }) {
           <Gate key={d.id} tone={d.outcome === 'DECLINE' ? 'block' : d.outcome.startsWith('APPROVE') ? 'ok' : 'info'} title={`${d.label}${d.current ? '' : ' (replaced)'}`}>
             <p>{d.explanation}</p><Note>Reasons: {d.reasons.join('; ')}. Decided by {d.by}, {fT(d.at)}.{d.condition ? ' Condition: ' + d.condition : ''}</Note>
             {d.challenge && <Note>Your challenge: {d.challenge.status.replace('_', ' ')}{d.challenge.note ? ` — ${d.challenge.note}` : ''}</Note>}
-            {d.current && !d.challenge && d.outcome !== 'APPROVE' && <Btn kind="link" onClick={() => dialog({ title: 'Challenge this decision', intro: <Note>An independent reviewer at RentWatch looks at it. Any holding deposit is handled separately and its deadlines don't change.</Note>, ok: 'Send challenge',
-              fields: [{ name: 'text', label: 'What you think is wrong', type: 'textarea', required: true }], submit: v => api('POST', `/api/lettings/applications/${a.id}/challenges`, { decisionId: d.id, text: v.text }) }, 'Challenge sent')}>Challenge this decision</Btn>}
+            {d.current && !d.challenge && d.outcome !== 'APPROVE' && <Btn kind="link" onClick={() => dialog({ title: 'Challenge this decision', intro: <Note>{apps ? 'An independent reviewer at RentWatch looks at it. If they uphold it, the landlord must look at your application again.' : 'An independent reviewer at RentWatch looks at it. Any holding deposit is handled separately and its deadlines don\'t change.'}</Note>, ok: 'Send challenge',
+              fields: [{ name: 'text', label: 'What you think is wrong', type: 'textarea', required: true, help: R.FREE_TEXT_HINT }], submit: v => api('POST', `/api/lettings/applications/${a.id}/challenges`, { decisionId: d.id, text: v.text }) }, 'Challenge sent')}>Challenge this decision</Btn>}
           </Gate>
         ))}
       </>}
-      {cur && cur.outcome === 'APPROVE' && !ten && <Note>Your tenancy is being prepared.</Note>}
+      {cur && cur.outcome === 'APPROVE' && !ten && (apps ? <Gate tone="ok" title="What happens next">{nextSteps}</Gate> : <Note>Your tenancy is being prepared.</Note>)}
       {ten && <TenantTenancy a={a} ten={ten} res={res} act={act} dialog={dialog} lead={lead} />}
-      {lead && !['withdrawn', 'declined', 'expired', 'tenancy_linked'].includes(a.status) && <Row><Btn kind="tertiary" onClick={() => dialog({ title: 'Withdraw your application?', intro: <Note>Checks stop. Any holding deposit is resolved separately under the law.</Note>, ok: 'Withdraw', fields: [{ name: 'confirm', label: 'Yes, withdraw my application', type: 'checkbox' }], submit: v => api('POST', `/api/lettings/applications/${a.id}/withdraw`, { confirm: !!v.confirm }) }, 'Application withdrawn')}>Withdraw</Btn></Row>}
+      {lead && !['withdrawn', 'declined', 'expired', 'tenancy_linked'].includes(a.status) && <Row><Btn kind="tertiary" onClick={() => dialog({ title: 'Withdraw your application?', intro: <Note>{apps ? 'The landlord is told and stops considering your application.' : 'Checks stop. Any holding deposit is resolved separately under the law.'}</Note>, ok: 'Withdraw', fields: [{ name: 'confirm', label: 'Yes, withdraw my application', type: 'checkbox' }], submit: v => api('POST', `/api/lettings/applications/${a.id}/withdraw`, { confirm: !!v.confirm }) }, 'Application withdrawn')}>Withdraw</Btn></Row>}
       <Timeline events={a.events} />
     </Panel>
   );
@@ -272,6 +282,15 @@ function TenantTenancy({ a, ten, res, act, dialog, lead }) {
     {ten.stage === 'commenced' && <Gate tone="ok">Your tenancy has started. Your rent account is under Rent account, with the same login.</Gate>}
   </>);
 }
+// Applications mode: no holding deposit, checks, agreement or move-in in RentWatch.
+function nextForApplicant(a) {
+  const lead = a.me.role === 'lead', mine = a.me.progress.done < a.me.progress.total;
+  if (a.status === 'assessment_in_progress') return mine ? 'Complete and submit your part.' : lead ? 'When everyone has submitted their part, submit the application to the landlord.' : 'Waiting for the others to finish.';
+  if (a.status === 'info_required') return 'The landlord asked for more information (see the decision below). Update your answers, then submit again.';
+  if (['submitted', 'reviewing'].includes(a.status)) return 'The landlord is reviewing your application. Nothing is decided automatically.';
+  if (a.status === 'declined') return 'The landlord did not approve this application. Their reasons are below. If you think the decision is wrong, you can ask for an independent review.';
+  return null;
+}
 function nextForTenant(a) {
   const lead = a.me.role === 'lead', res = a.reservation, ten = a.tenancy;
   const mine = a.me.progress.done < a.me.progress.total;
@@ -295,12 +314,23 @@ export function LandlordLettings() {
   if (err) return <Banner>{err}</Banner>;
   if (!L) return <p className="loading">Loading applications…</p>;
   const sel = ui.lapp && L.applications.find(a => a.id === ui.lapp);
-  if (sel) return <LandlordApp a={sel} L={L} act={act} dialog={dialog} back={() => setUI({ lapp: null })} />;
+  if (sel) return L.mode === 'applications' ? <LandlordApplication a={sel} L={L} act={act} back={() => setUI({ lapp: null })} /> : <LandlordApp a={sel} L={L} act={act} dialog={dialog} back={() => setUI({ lapp: null })} />;
   const A = L.applications;
+  if (L.mode === 'applications') return (
+    <>
+      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>
+      <TestMode who="landlord" L={L} />
+      <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />
+      <Panel title="Applications">
+        <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
+          rows={A.map(a => ({ key: a.id, label: 'Open application for ' + a.title, onOpen: () => setUI({ lapp: a.id }), cells: [<b>{a.title}</b>, a.people.find(p => p.role === 'lead')?.name, <StatusTag map={R.APP_STATUS} k={a.status} />, fT(a.updatedAt)] }))} />
+      </Panel>
+    </>
+  );
   return (
     <>
       <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts: reservation, checks, the assessment report, your decision, the agreement and move-in. You decide; nothing is decided automatically.</Note></div></div>
-      <TestMode who="landlord" />
+      <TestMode who="landlord" L={L} />
       <Figs items={[[A.filter(a => ['initiated', 'reservation_pending'].includes(a.status)).length, 'New interest'], [A.filter(a => ['submitted', 'reviewing', 'info_required', 'conditional'].includes(a.status)).length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.tenancy && !['commenced', 'cancelled'].includes(a.tenancy.stage)).length, 'Agreements in progress'], [A.filter(a => a.tenancy?.stage === 'commenced').length, 'Started']]} />
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Applicants apply from your live adverts."
@@ -371,6 +401,69 @@ function LandlordApp({ a, L, act, dialog, back }) {
       {ten && <LandlordTenancy ten={ten} act={act} dialog={dialog} />}
       <Timeline events={a.events} />
     </>
+  );
+}
+// Applications mode (release batch 2): the application, the people and their summaries, the decision, then plain
+// next steps outside RentWatch. No reservation, checks, report, property link or tenancy.
+function LandlordApplication({ a, L, act, back }) {
+  const cur = a.decisions.find(d => d.current);
+  return (
+    <>
+      <div className="top"><div><Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={back}>All applications</Btn><h1>{a.title}</h1><Note>{a.area} · {gbp(a.rentPence)} a month · viewing: {a.viewing}{a.intendedStart ? ` · would like to move in from ${fD(a.intendedStart)}` : ''} · adults: {a.householdAdults}</Note></div><StatusTag map={R.APP_STATUS} k={a.status} /></div>
+      <TestMode who="landlord" L={L} />
+      <Panel title="People">
+        <DataTable label="People" cols={[{ label: 'Name', grow: 2 }, { label: 'Role' }, { label: 'Progress' }]}
+          rows={a.people.map(p => ({ key: p.id, cells: [p.name, ROLE[p.role], p.status === 'invited' ? 'Invited' : `${p.progress.done} of ${p.progress.total} sections`] }))} />
+        <Note>No fees or holding deposits are taken through RentWatch. Answers appear below once the application is submitted.</Note>
+      </Panel>
+      {a.people.some(p => p.declared) && <Panel title="Answers" intro={`${R.DECLARED_LABEL}. RentWatch gives no pass or fail result: you review the answers against the rent of ${gbp(a.rentPence)} a month and ask for any evidence you need directly. Treat every applicant the same way.`}>
+        {a.people.filter(p => p.declared).map(p => <DeclaredAnswers key={p.id} p={p} />)}
+      </Panel>}
+      {a.status === 'reviewing' && <ApplicationDecision a={a} act={act} />}
+      {a.decisions.length > 0 && <Panel title="Decisions">
+        {a.decisions.slice().reverse().map(d => <Gate key={d.id} tone={d.current ? 'info' : 'wait'} title={`${d.label}${d.current ? '' : ' (replaced)'} · ${fT(d.at)}`}><p>{d.explanation}</p><Note>Reasons: {d.reasons.join('; ')}.{d.challenge ? ` Challenge: ${d.challenge.status.replace('_', ' ')}.` : ''}</Note></Gate>)}
+      </Panel>}
+      {a.status === 'approved' && cur?.outcome === 'APPROVE' && <Panel title="Next steps, outside RentWatch">
+        <Gate tone="ok">{L.nextSteps}</Gate>
+        <KeyVals items={a.people.filter(p => p.email).map(p => [`${p.declared?.personal?.legalName || p.name} (${ROLE[p.role].toLowerCase()})`, p.email])} />
+        <Note>Use these details only to arrange this tenancy.</Note>
+      </Panel>}
+      <Timeline events={a.events} />
+    </>
+  );
+}
+const PERIOD = { monthly: 'a month', weekly: 'a week', four_weekly: 'every 4 weeks', annual: 'a year', irregular: '(irregular)' };
+function DeclaredAnswers({ p }) {
+  const d = p.declared;
+  const items = [['Legal name', d.personal.legalName || '—'], ['Phone', d.personal.phone || '—'], ['Current address', d.personal.currentAddress || '—'], ['Living there since', d.personal.addressSince ? fD(d.personal.addressSince) : '—'], ['Would like to move in', d.personal.intendedStart ? fD(d.personal.intendedStart) : '—'], ['Adults who will live there', String(d.personal.householdAdults || '—')]];
+  if (d.identity) items.push(['Right to rent: how they will show it', d.identity.route || '—'], ['Share code ready', d.identity.shareCodeGiven ? 'Yes' : 'No'], ['Asked for help with this step', d.identity.assistedRoute ? 'Yes' : 'No']);
+  if (d.income) items.push(['Income (type not shown)', d.income.length ? d.income.map(x => (x.amountPence ? `${gbp(x.amountPence)} ${PERIOD[x.period] || ''} ${x.basis === 'net' ? 'after tax' : 'before tax'}` : 'None declared')).join('; ') : '—']);
+  if (d.history) items.push(['Rented before', d.history.rentedBefore === 'yes' ? 'Yes' : d.history.rentedBefore === 'no' ? 'No (never held against anyone)' : '—'], ['Referee named', d.history.referee || '—'], ['Other evidence', d.history.alternativeEvidence || '—']);
+  items.push(['Declarations', d.declarations ? 'Confirmed' : 'Not confirmed']);
+  return <Details summary={`${p.name} · ${ROLE[p.role]}`}><Note>{d.label}.</Note><KeyVals items={items} /></Details>;
+}
+function ApplicationDecision({ a, act }) {
+  const [outcome, setOutcome] = useState('');
+  const [codes, setCodes] = useState([]);
+  const [v, set] = useValues([{ name: 'explanation' }, { name: 'alternatives' }]);
+  const reasons = R.APPLICATION_REASONS.filter(r => r[2] === outcome);
+  const submit = () => act(() => api('POST', `/api/lettings/applications/${a.id}/decisions`, { outcome, reasonCodes: codes, explanation: v.explanation, consideredAlternatives: v.alternatives }, { 'If-Match': `"${a.rev}"`, 'Idempotency-Key': newKey() }), 'Decision recorded. The applicant has been told.');
+  return (
+    <Panel title="Your decision" intro="Decide on this application alone, from what it contains. Write to the applicants. Do not describe one person's income, history or circumstances in a way that another person on the application would not already know. Decisions must not rest on a protected characteristic, children or receiving benefits.">
+      <div className="lt-choices" role="radiogroup" aria-label="Decision">
+        {R.APPLICATION_OUTCOMES.map(([k, l]) => <Radio key={k} className="lt-choice" label={l} name={'out' + a.id} checked={outcome === k} onChange={() => { setOutcome(k); setCodes([]); }} />)}
+      </div>
+      {outcome && <><h4>Reasons</h4>
+        <div className="lt-choices">
+          {reasons.map(([k, l]) => <Checkbox key={k} className="lt-choice" label={l} checked={codes.includes(k)} onChange={e => setCodes(c => (e.target.checked ? [...c, k] : c.filter(x => x !== k)))} />)}
+        </div></>}
+      <Fields values={v} set={set} fields={[
+        { name: 'explanation', label: outcome === 'REQUEST_INFO' ? 'What you need, for the applicant' : 'Explanation for the applicant (your own words)', type: 'textarea', required: true },
+        ...(outcome === 'DECLINE' ? [{ name: 'alternatives', label: 'Alternatives you considered before declining', type: 'textarea', required: true }] : []),
+      ]} />
+      {outcome === 'APPROVE' && <Note>After you approve, the next steps (right to rent check, references, deposit, agreement, move-in) happen directly between you and the applicant, outside RentWatch.</Note>}
+      <Row><Btn kind="primary" onClick={submit} disabled={!outcome || !codes.length}>Record decision</Btn></Row>
+    </Panel>
   );
 }
 function CheckActions({ c, act, dialog }) {
