@@ -2,6 +2,7 @@
 // authenticator app), see a sample portfolio and the performance of each holding, browse the fictional catalogue and
 // register interest. Nothing here is a real investment: every screen says so, and no money or commitment is taken.
 import { useEffect, useState } from 'react';
+import { Logo } from '../brand/logo.jsx';
 import { Tab } from '@nokgridcore/ui/tab';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { StaffTable } from '../admin/table.jsx';
@@ -25,7 +26,7 @@ export const Notice = () => (
     <p><b>Illustration only. No investment is available.</b> Every opportunity, holding and figure here is fictional. You can't invest, reserve or pay, and registering interest commits you to nothing.</p>
   </div>
 );
-const Brand = () => <div className="ad-brand"><span className="ad-mark iv-mark"><Icon name="TrendingUp" size="sm" color="white" /></span><b>RentWatch for Investors</b></div>;
+const Brand = () => <div className="ad-brand"><Logo height={30} /><b>for Investors</b></div>;
 
 /* ---------- sign up / sign in ---------- */
 function Enrol({ enrol }) {

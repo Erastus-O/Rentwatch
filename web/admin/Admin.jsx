@@ -2,6 +2,7 @@
 // Served on its own host (admin.rentwatch.org.uk) with its own sign-in and two-step verification. It only talks to the
 // staff API (/api/v1/ops/*, /api/v1/cases/*), which the server refuses on the app's host.
 import { useEffect, useState } from 'react';
+import { Logo } from '../brand/logo.jsx';
 import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
@@ -36,7 +37,7 @@ function SignIn({ onDone, mfaOnly, notice, onForgot }) {
   return (
     <main className="ad-auth">
       <form className="ad-auth-card" onSubmit={submit} noValidate>
-        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         <p className="ad-muted">Staff only. Every sign-in and action is recorded.</p>
         {step === 'password' ? (<>
           <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
@@ -67,7 +68,7 @@ function Forgot({ onBack }) {
   return (
     <main className="ad-auth">
       <form className="ad-auth-card" onSubmit={submit} noValidate>
-        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         <h2 className="ad-h">Reset your password</h2>
         <p className="ad-muted">Enter your staff email. We'll send a link that works once and expires in 30 minutes. You'll also need your authenticator app.</p>
         <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
@@ -95,7 +96,7 @@ function Reset({ token, onDone }) {
   return (
     <main className="ad-auth">
       <form className="ad-auth-card" onSubmit={submit} noValidate>
-        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         <h2 className="ad-h">Choose a new password</h2>
         {!info && !err && <p className="ad-muted">Checking your link…</p>}
         {info && <>
@@ -179,7 +180,7 @@ export default function Admin() {
   return (
     <div className="ad-shell">
       <nav className="ad-side" aria-label="Admin">
-        <div className="ad-brand"><span className="ad-mark"><Icon name="ShieldCheck" size="sm" color="white" /></span><b>RentWatch Admin</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         {nav.map(([k, l, ic]) => <a key={k} href={'#' + k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}><Icon name={ic} size="sm" aria-hidden="true" />{l}</a>)}
         <div className="ad-me"><b>{me.name}</b><span className="ad-muted">{me.roles.join(', ')}</span><a href="#account" className={page === 'account' ? 'on' : ''}><Icon name="KeyRound" size="sm" aria-hidden="true" />Change password</a><Button size="sm" variant="tertiary" onClick={signOut}>Sign out</Button></div>
       </nav>

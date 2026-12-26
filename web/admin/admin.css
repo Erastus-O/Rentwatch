@@ -6,7 +6,6 @@ body { margin: 0; background: var(--nok-color-background-canvas); color: var(--n
 .ad-ok { color: var(--nok-color-text-success); font-size: 14px; margin: 8px 0; }
 .ad-late { color: var(--nok-color-text-error); font-weight: 600; }
 .ad-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; }
-.ad-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--nok-color-background-brand); }
 .ad-auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .ad-auth-card { width: min(380px, 100%); background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 16px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
 .ad-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }

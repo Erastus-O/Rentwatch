@@ -116,10 +116,11 @@ the terms checkbox on onboarding (its label holds two links).
 
 ## The logo
 
-There is no logo file. The mark is NokGridCore's `Home` icon (white) in a rounded square filled with
-`nok-color-background-brand`, radius 9–10px, followed by "RentWatch" in Inter 500/600. The staff
-console uses `ShieldCheck`, the developer workspace `Building2`, the investor area `TrendingUp`,
-all on the same pink square.
+The logo is the two-line "Rent watch" wordmark (plum `#960061` over pink `#ff25b2`): `web/brand/rentwatch-logo.png`,
+used through `Logo` in `web/brand/logo.jsx` (bundled as a data URL, so it works on every host). It carries the name, so
+no "RentWatch" text sits beside it. Areas add their own label after it: "Admin", "for Developers", "for Investors".
+Heights: 36px in the website header, 30px in app, staff and sign-in headers. The browser-tab icon is
+`web/brand/favicon.png`; emails load the same logo from `https://rentwatch.org.uk/images/email/`.
 
 ## Accessibility
 

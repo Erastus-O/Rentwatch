@@ -91,7 +91,7 @@ export function OnboardPage({ hash = '' }) {
       <a className="skip" href="#ob-main">Skip to content</a>
       <header className="obp-top">
         <div className="obp-top-in">
-          <a className="brand" href={home}><Mark /><span>RentWatch</span></a>
+          <a className="brand" href={home}><Mark /></a>
           <div className="obp-top-act">
             <a href="mailto:support@rentwatch.org.uk" className="obp-help"><Icon name="HelpCircle" size="sm" aria-hidden="true" /> Help</a>
             <a href={home} className="obp-exit">Exit set-up</a>

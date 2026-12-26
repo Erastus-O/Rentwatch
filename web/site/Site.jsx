@@ -51,7 +51,7 @@ function TopNav({ page }) {
   return (
     <nav className="topnav" aria-label="Main">
       <div className="wrap topnav-in">
-        <a className="brand" href="#top" onClick={close}><Mark /><span>RentWatch</span></a>
+        <a className="brand" href="#top" onClick={close}><Mark /></a>
         <ul className={'links' + (menu ? ' open' : '')} id="site-menu">
           <li className="pn-item">
             <button type="button" {...cur('landlords')} aria-expanded={sub} aria-controls="pn-landlords" onClick={() => setSub(v => !v)}>
@@ -426,7 +426,7 @@ function Footer() {
       <div className="wrap">
         <div className="sfoot-top">
           <div className="sfoot-brand">
-            <a className="brand" href="#top"><Mark /><span>RentWatch</span></a>
+            <a className="brand" href="#top"><Mark /></a>
             <p>One rent account that landlord and tenant both see. For private landlords in England.</p>
           </div>
           {cols.map(([h, links]) => (

@@ -1,5 +1,6 @@
 // Small pieces shared by the website's sections: links into the app, buttons as links, headings.
 import { Icon } from '@nokgridcore/ui/icon';
+import { Logo } from '../brand/logo.jsx';
 import { appOrigin } from '../hosts.js';
 
 /* Where the landlord and tenant app lives. Production: https://app.rentwatch.org.uk/app, opening the right screen
@@ -57,9 +58,8 @@ export const SectionHead = ({ pill, title, sub, id }) => (
     {sub && <p>{sub}</p>}
   </header>
 );
-export const Mark = ({ size = 32 }) => (
-  <span className="mark" style={{ width: size, height: size }} aria-hidden="true"><Icon name="Home" size="sm" color="white" /></span>
-);
+// The brand mark: the RentWatch logo (web/brand/logo.jsx). It carries the name, so no text sits beside it.
+export const Mark = ({ size = 36 }) => <Logo height={size} />;
 export const Tick = ({ children, off }) => (
   <li className={off ? 'off' : ''}><Icon name={off ? 'X' : 'Check'} size="sm" aria-hidden="true" /><span>{children}</span></li>
 );

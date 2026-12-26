@@ -1,6 +1,7 @@
 // RentWatch for Developers: the private development workspace (PRD "Private workspace", product specification
 // routes /develop and /develop/projects/:id). The active organisation and role are shown on every screen.
 import { useEffect, useState } from 'react';
+import { Logo } from '../brand/logo.jsx';
 import { StaffTable } from '../admin/table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
@@ -43,7 +44,7 @@ function Access({ onDone }) {
   return (
     <main className="ad-auth">
       <div className="ad-auth-card">
-        <div className="ad-brand"><span className="ad-mark dv-mark"><Icon name="Building2" size="sm" color="white" /></span><b>RentWatch for Developers</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>for Developers</b></div>
         {mode === 'signin' && <form onSubmit={run(async () => afterPassword(await api('POST', '/api/v1/dev/signin', { email: v.email, password: v.password })))} className="dv-form">
           <p className="ad-muted">Private workspace for invited members of verified organisations.</p>
           <Input label="Work email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
@@ -196,7 +197,7 @@ export default function Develop() {
   const available = me.memberships.filter(m => m.available);
   if (!me.member) return (
     <main className="ad-auth"><div className="ad-auth-card">
-      <div className="ad-brand"><span className="ad-mark dv-mark"><Icon name="Building2" size="sm" color="white" /></span><b>RentWatch for Developers</b></div>
+      <div className="ad-brand"><Logo height={30} /><b>for Developers</b></div>
       {me.suspended && <p className="ad-err">Your access to this organisation is suspended. Contact RentWatch support at support@rentwatch.org.uk.</p>}
       {available.length ? <><p>Choose an organisation:</p>{available.map(m => <Button key={m.orgId} variant="secondary" onClick={() => switchTo(m.orgId)}>{m.name} · {m.roleLabel}</Button>)}</> : !me.suspended && <p className="ad-muted">You have no active membership. Ask your organisation's administrator for an invitation.</p>}
       <Button variant="tertiary" size="sm" onClick={signOut}>Sign out</Button>
@@ -207,7 +208,7 @@ export default function Develop() {
   return (
     <div className="ad-shell">
       <nav className="ad-side" aria-label="Developer workspace">
-        <div className="ad-brand"><span className="ad-mark dv-mark"><Icon name="Building2" size="sm" color="white" /></span><b>For Developers</b></div>
+        <div className="ad-brand"><Logo height={30} /><b>for Developers</b></div>
         {NAV.map(([k, l, ic]) => <a key={k} href={'#' + k} className={page === k || (k === 'projects' && page === 'project') ? 'on' : ''} aria-current={page === k ? 'page' : undefined}><Icon name={ic} size="sm" aria-hidden="true" />{l}</a>)}
         <div className="ad-me"><b>{me.user.name}</b><span className="ad-muted">{me.user.email}</span><Button size="sm" variant="tertiary" onClick={signOut}>Sign out</Button></div>
       </nav>

@@ -1,6 +1,7 @@
 // Left-hand navigation, built from the design system's Sidebar. On narrow screens the same
 // sidebar slides in from the left in a Drawer, opened from the top bar.
 import { Sidebar } from '@nokgridcore/ui/sidebar';
+import { Logo } from './brand/logo.jsx';
 import { SidebarHeader } from '@nokgridcore/ui/sidebar-header';
 import { SidebarContent } from '@nokgridcore/ui/sidebar-content';
 import { SidebarGroup } from '@nokgridcore/ui/sidebar-group';
@@ -41,7 +42,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
   const page = ['tenancy', 'setup'].includes(ui.view) ? null : ui.view;
   return (
     <Sidebar className="sidebar" collapsed={collapsed} onCollapsedChange={onCollapsedChange} showBorder={false} aria-label="Main">
-      <SidebarHeader logo="Home" title="RentWatch" subtext={owner ? org.name : S.tenancy ? 'Tenant account' : 'Renter account'} showChevron={false} trailing={trailing} />
+      <SidebarHeader logo={<Logo height={30} />} title="RentWatch" showTitle={false} subtext={owner ? org.name : S.tenancy ? 'Tenant account' : 'Renter account'} showChevron={false} trailing={trailing} />
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
