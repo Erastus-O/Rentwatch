@@ -37,7 +37,9 @@ export const MACHINES = {
     checkout_locked: ['received', 'offered', 'expired', 'cancelled'],
     received: ['resolution_due'],
     resolution_due: ['refunded', 'credited', 'retained'],
-    waived: [], refunded: [], credited: [], retained: [], expired: [], cancelled: [],
+    // A confirmed refund that later fails at the provider is still owed (QA-P01-D5).
+    refunded: ['refund_failed'], refund_failed: ['refunded'],
+    waived: [], credited: [], retained: [], expired: [], cancelled: [],
   },
   attempt: {
     created: ['pending', 'unknown', 'failed', 'cancelled'],
@@ -112,7 +114,7 @@ export const TENANCY_STAGE = {
 };
 export const RESERVATION_STATUS = {
   offered: ['Awaiting holding deposit', 't-warn'], checkout_locked: ['Payment processing', 't-info'], received: ['Reserved', 't-ok'],
-  resolution_due: ['Reserved', 't-ok'], waived: ['No holding deposit', 't-mute'], refunded: ['Returned', 't-ok'], credited: ['Credited by agreement', 't-ok'],
+  resolution_due: ['Reserved', 't-ok'], waived: ['No holding deposit', 't-mute'], refunded: ['Returned', 't-ok'], refund_failed: ['Refund not received yet', 't-warn'], credited: ['Credited by agreement', 't-ok'],
   retained: ['Kept after review', 't-mute'], expired: ['Offer expired', 't-mute'], cancelled: ['Cancelled', 't-mute'],
 };
 export const CHECK_STATUS = {

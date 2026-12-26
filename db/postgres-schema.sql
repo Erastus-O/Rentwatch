@@ -580,8 +580,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS lettings_resolution_open ON lettings_resolutio
 CREATE TABLE IF NOT EXISTS lettings_refunds (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
-  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed')), confirmed_at BIGINT, created_at BIGINT NOT NULL
+  amount_pence BIGINT NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at BIGINT, created_at BIGINT NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_refund_one_open ON lettings_refunds(resolution_id) WHERE status IN ('pending','unknown');
 CREATE TABLE IF NOT EXISTS lettings_inbox (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL,

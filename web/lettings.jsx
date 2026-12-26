@@ -185,7 +185,7 @@ function TenantApp({ a, act, dialog }) {
           {res.deadline && <KeyVals items={[['Received', fD(res.receivedDate)], ['Deadline to enter the agreement', fD(res.deadline) + ' (changes only if both sides agree in writing)']]} />}
           {res.changes.filter(c => c.status === 'proposed').map(c => <Gate key={c.id} tone="wait">{c.side === 'landlord' ? 'The landlord proposes' : 'You proposed'} moving the deadline to {fD(c.agreed)}.{c.side === 'landlord' && lead && <> <Btn kind="link" onClick={() => act(() => api('POST', `/api/lettings/deadline-agreements/${c.id}/accept`), 'Deadline change agreed in writing')}>Agree in writing</Btn></>}</Gate>)}
           {res.resolutions.filter(x => x.status !== 'superseded').map(x => <Note key={x.id}>{x.type === 'REFUND' ? 'Refund' : x.type.startsWith('CREDIT') ? 'Credited by agreement' : 'Kept after review'} of {gbp(x.amountPence)}: {x.status === 'completed' ? 'done' : x.status}{x.type === 'REFUND' && x.status !== 'completed' ? ` (due by ${fD(x.due)})` : ''}.</Note>)}
-          {res.refunds.map(f => <Note key={f.id}>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (confirmed by the provider)' : f.status === 'failed' ? 'failed, support is following it up' : 'on its way, not yet confirmed'}.</Note>)}
+          {res.refunds.map(f => <Note key={f.id}>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (confirmed by the provider)' : f.status === 'failed' ? 'failed, support is following it up' : f.status === 'over_cap' ? 'being checked by support' : f.status === 'unknown' ? 'sent, waiting for the provider to confirm' : 'on its way, not yet confirmed'}.</Note>)}
         </>}
       </>}
 
@@ -330,7 +330,7 @@ function LandlordApp({ a, L, act, dialog, back }) {
                   submit: v => api('POST', `/api/lettings/resolutions/${x.id}/retention`, v) }, 'Review requested')}>Ask to keep it (legal review)</Btn>}
               </Row>}
             </Gate>))}
-          {res.refunds.map(f => <Row key={f.id} className="tight"><Note>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (provider confirmed)' : f.status}.</Note>{f.status === 'pending' && <><Btn size="xs" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'succeeded' }), 'Sandbox: refund confirmed')}>Sandbox: refund succeeds</Btn><Btn size="xs" kind="tertiary" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'failed' }), 'Sandbox: refund failed')}>Sandbox: refund fails</Btn></>}</Row>)}
+          {res.refunds.map(f => <Row key={f.id} className="tight"><Note>Refund {gbp(f.amountPence)}: {f.status === 'succeeded' ? 'returned (provider confirmed)' : f.status === 'unknown' ? 'outcome unknown, being checked with the provider' : f.status === 'over_cap' ? 'held: would exceed the amount received' : f.status}.</Note>{f.status === 'pending' && <><Btn size="xs" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'succeeded' }), 'Sandbox: refund confirmed')}>Sandbox: refund succeeds</Btn><Btn size="xs" kind="tertiary" onClick={() => act(() => api('POST', `/api/lettings/sandbox/refunds/${f.id}`, { outcome: 'failed' }), 'Sandbox: refund failed')}>Sandbox: refund fails</Btn></>}</Row>)}
         </>}
       </Panel>
 

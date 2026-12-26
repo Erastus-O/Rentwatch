@@ -61,6 +61,9 @@ function snapshot(ctx, label) {
     .filter(r => r.intent === ctx.rc.provider_txn).map(r => ({ ref: r.ref, key: r.key, amount: r.amount, status: r.status }));
   const received = db.get(`SELECT COALESCE(SUM(pence),0) AS n FROM lettings_journal WHERE type = 'holding_received' AND source_id = ?`, ctx.rc.id).n;
   const refundedJ = local.length ? db.get(`SELECT COALESCE(SUM(pence),0) AS n, COUNT(*) AS c FROM lettings_journal WHERE type = 'holding_refunded' AND source_id IN (${local.map(() => '?').join(',')})`, ...local.map(f => f.id)) : { n: 0, c: 0 };
+  // Reversal entries (file 07 Accounting: a reversal references the original entry; no edits) net off refunds.
+  const reversedJ = local.length ? db.get(`SELECT COALESCE(SUM(pence),0) AS n, COUNT(*) AS c FROM lettings_journal WHERE type = 'holding_refund_reversed' AND source_id IN (${local.map(() => '?').join(',')})`, ...local.map(f => f.id)) : { n: 0, c: 0 };
+  refundedJ.n -= reversedJ.n;
   const providerSettled = provider.filter(p => p.status === 'succeeded').reduce((s, p) => s + p.amount, 0);
   const cases = db.all(`SELECT key, priority, status FROM cases WHERE key LIKE ? OR key LIKE ? OR key LIKE ? ORDER BY created_at, rowid`, `lettings:refund%${ctx.rs.id}%`, 'lettings:refund-failed:%', `lettings:%${ctx.resId}%`)
     .filter(c => c.key.includes(ctx.rs.id) || c.key.includes(ctx.resId) || local.some(f => c.key.includes(f.id)));
@@ -70,7 +73,7 @@ function snapshot(ctx, label) {
     label,
     record: { resolution: rs.status, reservation: db.get('SELECT status FROM lettings_reservations WHERE id = ?', ctx.resId).status, localRefunds: local.map(f => `${f.idem_key}:${f.status}:${f.amount_pence}`) },
     provider: provider.map(p => `${p.key}:${p.status}:${p.amount}`),
-    journal: { receivedPence: received, refundedPence: refundedJ.n, refundEntries: refundedJ.c },
+    journal: { receivedPence: received, refundedPence: refundedJ.n, refundEntries: refundedJ.c, reversalEntries: reversedJ.c },
     outstandingPence: received - refundedJ.n,
     providerReturnedPence: providerSettled,
     customer: { lastSharedEvent: shared.at(-1)?.text || null, refundEmails: mail.length },
@@ -96,11 +99,11 @@ test('P01 run 1: refund timeout, alternate requested, original success replayed 
   await t.test('E1a provider holds exactly one refund for 27692p after the timeout', () => {
     assert.deepEqual(s1.provider.map(p => p.split(':').slice(-2).join(':')), [`pending:${AMOUNT}`]);
   });
-  await t.test('E1b the uncertain attempt is recorded and reserves the balance (refund status unknown, not due)', { todo: 'QA-P01-D2: timeout leaves no local refund record; resolution stays due' }, () => {
+  await t.test('E1b the uncertain attempt is recorded and reserves the balance (refund status unknown, not due)', () => {
     assert.equal(s1.record.localRefunds.length, 1, 'a local record of the uncertain attempt');
     assert.notEqual(s1.record.resolution, 'due', 'the balance is reserved, not still due');
   });
-  await t.test('E1c the caller gets a safe "outcome unknown" answer, not a server error', { todo: 'QA-P01-D2: ProviderTimeout from refund() is not caught; route answers 500' }, () => {
+  await t.test('E1c the caller gets a safe "outcome unknown" answer, not a server error', () => {
     assert.ok([200, 202, 503].includes(r1.status), `HTTP ${r1.status}`);
   });
 
@@ -111,7 +114,7 @@ test('P01 run 1: refund timeout, alternate requested, original success replayed 
   await t.test('E2a no second provider refund is created while the first is uncertain', () => {
     assert.equal(s2.provider.length, 1, 'one provider refund for the original payment');
   });
-  await t.test('E2b a request made while the attempt is uncertain is refused until reconciled', { todo: 'QA-P01-D2: request accepted (no unknown state to block it); safe only because the key reuses the refund count' }, () => {
+  await t.test('E2b a request made while the attempt is uncertain is refused until reconciled', () => {
     assert.equal(r2.status, 409);
   });
 
@@ -148,11 +151,11 @@ test('P01 run 1b: success webhook for a timed-out refund arrives before any retr
   const inboxNote = db.get(`SELECT state, note FROM lettings_inbox WHERE type = 'refund.updated' ORDER BY received_at DESC, rowid DESC LIMIT 1`);
 
   await t.test('E1a provider has returned 27692p', () => { assert.equal(s1.providerReturnedPence, AMOUNT); });
-  await t.test('E1b a provider refund with no matching local record is quarantined and raises an urgent case', { todo: 'QA-P01-D1: event marked applied, nothing recorded, no case; money left with no matching record' }, () => {
+  await t.test('E1b a provider refund with no matching local record is quarantined and raises an urgent case', () => {
     assert.notEqual(inboxNote.state, 'applied');
     assert.ok(s1.cases.some(c => /unmatched|quarantine|refund/.test(c) && /P0|P1/.test(c)));
   });
-  await t.test('E1c the books agree with the provider (outstanding 0 once the provider returned the money)', { todo: 'QA-P01-D1: outstanding stays 27692p while the provider has returned 27692p' }, () => {
+  await t.test('E1c the books agree with the provider (outstanding 0 once the provider returned the money)', () => {
     assert.equal(s1.outstandingPence, AMOUNT - s1.providerReturnedPence);
   });
 
@@ -161,7 +164,7 @@ test('P01 run 1b: success webhook for a timed-out refund arrives before any retr
   L.sweep(); // scheduled reconcile
   const s2 = snapshot(ctx, `E2 finance retried (HTTP ${r.status}) and the sweep/reconcile ran`);
   await t.test('E2a the retry does not create a second provider refund', () => { assert.equal(s2.provider.length, 1); });
-  await t.test('E2b reconciliation settles the linked refund from provider state without a new event', { todo: 'QA-P01-D3: reconcile() covers payment attempts only; refund stays pending, outstanding 27692p' }, () => {
+  await t.test('E2b reconciliation settles the linked refund from provider state without a new event', () => {
     assert.equal(s2.record.resolution, 'completed'); assert.equal(s2.outstandingPence, 0);
   });
   t.diagnostic('P01-R1b ' + JSON.stringify([s1, { inbox: inboxNote }, s2]));
@@ -214,7 +217,7 @@ test('P01 run 2: definitive failure, finance-approved replacement, only one repl
   const orig = db.get('SELECT * FROM lettings_refunds WHERE id = ?', r1.data.refundId);
   deliver(L.sandbox.payments.simulateRefund(orig.provider_ref, 'succeeded'));
   const s6 = snapshot(ctx, 'E6 original refund later reported succeeded'); log.push(s6);
-  await t.test('E6 the refund cap holds: no second refund effect, outstanding never below zero, case raised', { todo: 'QA-P01-D4: second holding_refunded entry posted; liability goes to -27692p; no case' }, () => {
+  await t.test('E6 the refund cap holds: no second refund effect, outstanding never below zero, case raised', () => {
     assert.equal(s6.journal.refundEntries, 1); assert.ok(s6.outstandingPence >= 0, `outstanding ${s6.outstandingPence}`);
   });
   t.diagnostic('P01-R2 ' + JSON.stringify(log));
@@ -233,14 +236,14 @@ test('P01 run 3: succeeded then failed refund is reversed before any replacement
   const s2 = snapshot(ctx, 'E2 same refund later failed at the provider');
   const view = (await ctx.a.get('/api/lettings/state')).data.applications.find(x => x.id === ctx.appId).reservation;
   await t.test('E1 success: one entry, zero outstanding', () => { assert.equal(s1.journal.refundEntries, 1); assert.equal(s1.outstandingPence, 0); });
-  await t.test('E2 the later failure reverses the refund entry and restores 27692p outstanding; not shown as returned', { todo: 'QA-P01-D5: no reversal entry; books show 0 outstanding; reservation stays refunded' }, () => {
+  await t.test('E2 the later failure reverses the refund entry and restores 27692p outstanding; not shown as returned', () => {
     assert.equal(s2.outstandingPence, AMOUNT, `outstanding ${s2.outstandingPence}`);
     assert.notEqual(view.status, 'refunded');
   });
   const r2 = await o.post(`/api/lettings/resolutions/${ctx.rs.id}/refund`);
   if (r2.status === 200) await ctx.a.post(`/api/lettings/sandbox/refunds/${r2.data.refundId}`, { outcome: 'succeeded' });
   const s3 = snapshot(ctx, `E3 replacement requested (HTTP ${r2.status}) and settled`);
-  await t.test('E3 after the replacement the books match the provider: net returned 27692p, outstanding 0', { todo: 'QA-P01-D5: two refund entries (55384p) against 27692p net returned; outstanding -27692p' }, () => {
+  await t.test('E3 after the replacement the books match the provider: net returned 27692p, outstanding 0', () => {
     assert.equal(s3.journal.refundedPence, s3.providerReturnedPence); assert.equal(s3.outstandingPence, 0);
   });
   t.diagnostic('P01-R3 ' + JSON.stringify([s1, s2, { tenantView: { status: view.status, refunds: view.refunds.map(f => f.status) } }, s3]));

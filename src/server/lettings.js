@@ -93,8 +93,9 @@ CREATE TABLE IF NOT EXISTS lettings_resolutions (
 CREATE UNIQUE INDEX IF NOT EXISTS lettings_resolution_open ON lettings_resolutions(reservation_id) WHERE status IN ('due','proposed','approved','processing','failed');
 CREATE TABLE IF NOT EXISTS lettings_refunds (
   id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
-  amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','succeeded','failed')), confirmed_at INTEGER, created_at INTEGER NOT NULL
+  amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at INTEGER, created_at INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS lettings_refund_one_open ON lettings_refunds(resolution_id) WHERE status IN ('pending','unknown');
 CREATE TABLE IF NOT EXISTS lettings_inbox (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, env TEXT NOT NULL, account TEXT NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL,
   payload TEXT NOT NULL, received_at INTEGER NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, note TEXT,
@@ -153,6 +154,22 @@ CREATE TABLE IF NOT EXISTS lettings_move_in (
 `;
 
 const J = s => (s ? JSON.parse(s) : {});
+// Databases created before refunds gained 'unknown' and 'over_cap' (QA-P01, 26 Dec 2026). Demo databases only.
+export function migrateRefunds(db) {
+  let sql = null;
+  try { sql = db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lettings_refunds'`)?.sql; }
+  catch {
+    const c = db.get(`SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE t.relname = 'lettings_refunds' AND c.conname = 'lettings_refunds_status_check' AND t.relnamespace = to_regnamespace(current_schema())`);
+    if (c && !String(c.def).includes('unknown')) db.exec(`ALTER TABLE lettings_refunds DROP CONSTRAINT lettings_refunds_status_check; ALTER TABLE lettings_refunds ADD CONSTRAINT lettings_refunds_status_check CHECK (status IN ('pending','unknown','succeeded','failed','over_cap'))`);
+    return;
+  }
+  if (sql && !sql.includes("'unknown'")) db.exec(`ALTER TABLE lettings_refunds RENAME TO lettings_refunds_old;
+    CREATE TABLE lettings_refunds (
+      id TEXT PRIMARY KEY, resolution_id TEXT NOT NULL, receipt_id TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, provider_ref TEXT,
+      amount_pence INTEGER NOT NULL CHECK (amount_pence > 0), status TEXT NOT NULL CHECK (status IN ('pending','unknown','succeeded','failed','over_cap')), confirmed_at INTEGER, created_at INTEGER NOT NULL);
+    INSERT INTO lettings_refunds SELECT * FROM lettings_refunds_old;
+    DROP TABLE lettings_refunds_old;`);
+}
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const stale = (m = 'This changed since you loaded it. Reload and try again.') => new HttpError(412, m);
 const unprocessable = m => new HttpError(422, m);
@@ -162,6 +179,7 @@ const INVITE_MS = 7 * 864e5;
 
 export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { seal: x => x, open: x => x }, demo = false, publicUrl = '', secret = 'lettings-sandbox', clock = now, log = () => {} }) {
   if (!lettingsAllowed({ demo })) throw new Error('Lettings runs only in demo mode: it has no approved live providers.');
+  migrateRefunds(db);
   db.exec(SCHEMA);
   const sb = makeSandbox(db, { secret: secret + ':sandbox', clock });
   ops.extend({
@@ -440,8 +458,8 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     if (!Number(r.changes)) throw stale();
     return resRow(res.id);
   }
-  const journal = (key, type, debit, credit, pence, source) => {
-    try { db.run('INSERT INTO lettings_journal (id, event_key, type, debit, credit, pence, source_id, at) VALUES (?,?,?,?,?,?,?,?)', uid(), key, type, debit, credit, pence, source, clock()); return true; }
+  const journal = (key, type, debit, credit, pence, source, reversalOf = null) => {
+    try { db.run('INSERT INTO lettings_journal (id, event_key, type, debit, credit, pence, source_id, reversal_of, at) VALUES (?,?,?,?,?,?,?,?,?)', uid(), key, type, debit, credit, pence, source, reversalOf, clock()); return true; }
     catch (e) { if (/UNIQUE/.test(e.message)) return false; throw e; }
   };
   const obligation = (scope, kind, amount, termRev, ids = {}) => {
@@ -563,7 +581,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
           const ev = JSON.parse(row.payload), obj = ev.data?.object || {};
           if (row.env !== SANDBOX.env || row.account !== SANDBOX.account) { state = 'quarantined'; note = 'Event from an unexpected account or environment.'; caseFor('lettings:quarantine:' + row.event_id, { priority: 'P1', title: 'Payment event quarantined', reason: 'A provider event came from an unexpected account or environment. Nothing was applied.' }); return; }
           if (ev.type.startsWith('checkout.') || ev.type.startsWith('payment_intent.')) { const r = paymentEvent(obj); state = r.state; note = r.note || null; }
-          else if (ev.type.startsWith('refund.')) refundEvent(obj);
+          else if (ev.type.startsWith('refund.')) { const r = refundEvent(obj); state = r.state; note = r.note || null; }
           else if (ev.type === 'verification.updated') verificationEvent(obj);
           else if (ev.type === 'envelope.updated') envelopeEvent(obj);
           else { state = 'ignored'; note = 'Unknown event type kept for triage.'; }
@@ -653,6 +671,8 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       if (!s) { if (a.status === 'unknown' && a.created_at < clock() - 3600e3) caseFor('lettings:unknown:' + a.id, { priority: 'P1', title: 'Payment outcome unknown', reason: 'The provider has no session for this attempt after an hour. Confirm with the provider before any new attempt.' }); continue; }
       db.tx(() => { if (a.status === 'unknown' || a.status === 'created') db.run(`UPDATE lettings_attempts SET status = 'pending', checkout_ref = ?, intent_ref = ?, updated_at = ? WHERE id = ?`, s.ref, s.intent, clock(), a.id); out.push(applyPayment(db.get('SELECT * FROM lettings_attempts WHERE id = ?', a.id), s)); });
     }
+    // File 07 step 10: refunds too, pending and unknown alike (D3).
+    out.push(...reconcileRefunds());
     return out;
   }
 
@@ -705,41 +725,153 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
     if (!quiet) caseFor('lettings:refund:' + res.id, { priority: 'P2', title: 'Holding deposit refund due', reason: `Refund due by ${fD(due)} (statutory date; staff targets don't move it). Trigger: ${trigger}.`, orgId: res.org_id });
   }
   const openResolution = resId => db.get(`SELECT * FROM lettings_resolutions WHERE reservation_id = ? AND status IN ('due','proposed','approved','processing','failed') ORDER BY created_at DESC LIMIT 1`, resId);
+  /* ---------- refunds: the local ledger is authoritative (file 05 refund_attempt, file 07 steps 9-10) ----------
+     1. The attempt is recorded, and the balance reserved, before the provider is called (D2).
+     2. A timeout or provider error leaves the attempt 'unknown'; nobody can start another refund until it is reconciled,
+        and a retry re-sends the same attempt with the same idempotency key (D2).
+     3. Refund effects never exceed what was received for the receipt (D4).
+     4. A refund that succeeded and later fails is reversed with a new journal entry (D5).
+     5. A provider refund that matches no local attempt is quarantined for staff; nothing is journalled (D1).
+     6. reconcile() retrieves every pending or unknown refund (D3). */
+  const OPEN_REFUND = ['pending', 'unknown'];
+  // Money the provider has actually returned, or may return, against one receipt.
+  const refundedFor = (receiptId, except = '') => db.get(`SELECT COALESCE(SUM(amount_pence), 0) AS n FROM lettings_refunds WHERE receipt_id = ? AND status IN ('succeeded','over_cap') AND id != ?`, receiptId, except).n;
+  const reservedFor = receiptId => db.get(`SELECT COALESCE(SUM(amount_pence), 0) AS n FROM lettings_refunds WHERE receipt_id = ? AND status IN ('pending','unknown','succeeded','over_cap')`, receiptId).n;
+  const soonDue = rs => !!rs && rs.due_date <= addDays(today(), 2);
+  const refundRow = id => db.get('SELECT * FROM lettings_refunds WHERE id = ?', id);
+  const unknownRefund = (f, why) => {
+    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', f.resolution_id), res = resRow(rs.reservation_id);
+    db.run(`UPDATE lettings_refunds SET status = 'unknown' WHERE id = ? AND status = 'pending'`, f.id);
+    caseFor('lettings:refund-unknown:' + rs.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Refund outcome unknown', reason: `${why} The refund of ${gbp(f.amount_pence)} (attempt ${f.id}) may or may not exist at the provider. The balance stays reserved and no other refund can start until it is reconciled. Do not send money another way. Due by ${fD(rs.due_date)}.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+  };
+  const refundUnknownError = f => new HttpError(503, 'The payment provider did not answer, so we do not know yet whether the refund was made. Nothing will be refunded twice: we are checking with the provider.', {
+    code: 'REFUND_OUTCOME_UNKNOWN', retryable: true, refundId: f.id, refundStatus: 'UNKNOWN',
+    safeNextAction: 'Do not send the money another way. Check again later: asking again re-sends the same refund (same idempotency key) and cannot pay twice.' });
+  // Calls the provider for an attempt that is already recorded. Same row, same key, however many times it is sent.
+  function sendRefund(f, rc) {
+    let ref;
+    try { ref = sb.payments.refund({ intent: rc.provider_txn, amount: f.amount_pence, idemKey: f.idem_key }); }
+    catch (e) {
+      db.tx(() => unknownRefund(refundRow(f.id), e instanceof ProviderTimeout ? 'The provider did not answer in time.' : 'The provider returned an error.'));
+      if (!(e instanceof ProviderTimeout)) log('error', e);
+      throw refundUnknownError(f);
+    }
+    return db.tx(() => {
+      const r = applyRefund(refundRow(f.id), ref);
+      if (r.state === 'quarantined') throw conflict('The provider answered with a refund that does not match this request. Staff have been asked to check it.');
+      return { ok: true, refundId: f.id, providerRef: ref.ref, status: refundRow(f.id).status.toUpperCase() };
+    });
+  }
   function startRefund(actor, resolutionId, { scope } = {}) {
-    const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', resolutionId); if (!rs) throw notFound();
-    const res = resRow(rs.reservation_id);
+    const rs0 = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', resolutionId); if (!rs0) throw notFound();
+    const res = resRow(rs0.reservation_id);
     if (scope?.user) landlordApp(scope.user, res.application_id);
-    if (!['due', 'failed', 'proposed'].includes(rs.status)) throw conflict('This refund is already in progress or settled.');
-    const d = J(rs.doc), rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', d.receiptId);
-    if (!rc) throw conflict('No verified receipt to refund.');
-    const id = 'rfd_' + uid(), key = 'refund:' + rs.id + ':' + (db.get('SELECT COUNT(*) AS n FROM lettings_refunds WHERE resolution_id = ?', rs.id).n + 1);
-    const ref = sb.payments.refund({ intent: rc.provider_txn, amount: rs.amount_pence, idemKey: key });
-    db.tx(() => {
-      db.run(`INSERT INTO lettings_refunds (id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, created_at) VALUES (?,?,?,?,?,?, 'pending', ?)`, id, rs.id, rc.id, key, ref.ref, rs.amount_pence, clock());
+    // An attempt whose outcome is unknown: reconcile it first; re-send it (same key) only if the provider has no record.
+    const open = db.get(`SELECT * FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') ORDER BY created_at DESC, rowid DESC LIMIT 1`, rs0.id);
+    if (open?.status === 'unknown') {
+      reconcileRefund(open);
+      const now2 = refundRow(open.id);
+      if (now2.status === 'unknown' && !now2.provider_ref) return sendRefund(now2, db.get('SELECT * FROM lettings_receipts WHERE id = ?', now2.receipt_id));
+    }
+    const f = db.tx(() => {
+      const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', resolutionId);
+      const busy = db.get(`SELECT status FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') LIMIT 1`, rs.id);
+      if (busy) throw conflict(busy.status === 'unknown' ? 'A refund was sent and its outcome is still unknown. We are checking with the provider; no other refund can start until then.' : 'A refund is already in progress. It shows as returned once the provider confirms it.');
+      if (!['due', 'failed', 'proposed'].includes(rs.status)) throw conflict('This refund is already in progress or settled.');
+      const rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', J(rs.doc).receiptId);
+      if (!rc) throw conflict('No verified receipt to refund.');
+      // File 05: refund attempts never add up to more than was received for the receipt.
+      if (reservedFor(rc.id) + rs.amount_pence > rc.amount_pence) return { overCap: { rs, rc, reserved: reservedFor(rc.id) } };
+      const id = 'rfd_' + uid(), key = 'refund:' + rs.id + ':' + (db.get('SELECT COUNT(*) AS n FROM lettings_refunds WHERE resolution_id = ?', rs.id).n + 1);
+      db.run(`INSERT INTO lettings_refunds (id, resolution_id, receipt_id, idem_key, provider_ref, amount_pence, status, created_at) VALUES (?,?,?,?, NULL, ?, 'pending', ?)`, id, rs.id, rc.id, key, rs.amount_pence, clock());
       db.run(`UPDATE lettings_resolutions SET type = 'REFUND', status = 'processing', updated_at = ? WHERE id = ?`, clock(), rs.id);
       event({ appId: res.application_id, orgId: res.org_id, actor, kind: 'refund', text: `Refund of ${gbp(rs.amount_pence)} started (sandbox). It shows as returned only once the provider confirms it.` });
+      return refundRow(id);
     });
-    return { ok: true, refundId: id, providerRef: ref.ref };
+    if (f.overCap) {
+      const { rs, rc, reserved } = f.overCap;
+      caseFor('lettings:refund-cap:' + rs.id, { priority: 'P0', title: 'Refund would exceed the amount received', reason: `A new refund of ${gbp(rs.amount_pence)} was refused: ${gbp(reserved)} of the ${gbp(rc.amount_pence)} received is already returned or in progress. Reconcile with the provider.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+      throw conflict('This would refund more than was received. Staff have been asked to check the refunds already made.');
+    }
+    return sendRefund(f, db.get('SELECT * FROM lettings_receipts WHERE id = ?', f.receipt_id));
   }
-  function refundEvent(obj) {
-    const f = db.get('SELECT * FROM lettings_refunds WHERE provider_ref = ?', obj.ref || '');
-    if (!f) return;
-    const real = sb.payments.retrieve(f.provider_ref);
-    if (!real || real.status === f.status) return;
+  // Applies the provider's authoritative refund object to one local attempt. Runs inside a transaction.
+  function applyRefund(f, real) {
+    if (!real) return { state: 'ignored', note: 'Refund not found at the provider.' };
     const rs = db.get('SELECT * FROM lettings_resolutions WHERE id = ?', f.resolution_id), res = resRow(rs.reservation_id);
+    const rc = db.get('SELECT * FROM lettings_receipts WHERE id = ?', f.receipt_id);
+    if (real.env !== SANDBOX.env || real.account !== SANDBOX.account || real.currency !== 'gbp' || real.amount !== f.amount_pence || real.intent !== rc.provider_txn) {
+      caseFor('lettings:refund-mismatch:' + f.id, { priority: 'P1', title: 'Refund does not match the attempt', reason: `The provider's refund differs from attempt ${f.id} (expected ${gbp(f.amount_pence)} on the original payment). Nothing was journalled.`, orgId: res.org_id });
+      return { state: 'quarantined', note: 'Refund amount, currency, account or payment mismatch.' };
+    }
+    if (!f.provider_ref) db.run('UPDATE lettings_refunds SET provider_ref = ? WHERE id = ?', real.ref, f.id);
+    if (real.status === 'pending') {
+      if (f.status === 'unknown') db.run(`UPDATE lettings_refunds SET status = 'pending' WHERE id = ?`, f.id);
+      return { state: f.status === 'unknown' ? 'applied' : 'ignored', note: f.status === 'unknown' ? null : 'No change.' };
+    }
+    if (real.status === f.status || (real.status === 'succeeded' && f.status === 'over_cap')) return { state: 'ignored', note: 'No change.' };
     if (real.status === 'succeeded') {
+      // File 05 cap: the money returned for a receipt never exceeds the money received (D4).
+      if (refundedFor(rc.id, f.id) + f.amount_pence > rc.amount_pence) {
+        db.run(`UPDATE lettings_refunds SET status = 'over_cap', confirmed_at = ? WHERE id = ?`, clock(), f.id);
+        caseFor('lettings:refund-over-cap:' + f.id, { priority: 'P0', title: 'Refund exceeds the amount received', reason: `The provider reports refund ${f.id} of ${gbp(f.amount_pence)} succeeded, but ${gbp(refundedFor(rc.id, f.id))} of the ${gbp(rc.amount_pence)} received was already returned. It was not journalled and the tenant was not told again. Reconcile with the provider and decide recovery with Finance.`, orgId: res.org_id, subject: { type: 'lettings_resolution', id: rs.id } });
+        event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', vis: 'staff', text: `Provider reported a second refund of ${gbp(f.amount_pence)} that would exceed the amount received. Not journalled; P0 case opened.` });
+        return { state: 'quarantined', note: 'Refund would exceed the amount received: not journalled; P0 case opened.' };
+      }
       db.run(`UPDATE lettings_refunds SET status = 'succeeded', confirmed_at = ? WHERE id = ?`, clock(), f.id);
       journal('refund:' + f.id, 'holding_refunded', 'holding_deposit_liability', 'processor_clearing', f.amount_pence, f.id);
       db.run(`UPDATE lettings_resolutions SET status = 'completed', updated_at = ? WHERE id = ?`, clock(), rs.id);
-      if (res.status === 'resolution_due') moveRes(res, 'refunded');
+      if (['resolution_due', 'refund_failed'].includes(res.status)) moveRes(res, 'refunded');
       event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', text: `Holding deposit of ${gbp(f.amount_pence)} returned (provider confirmed, sandbox).` });
       notifyLead(res.application_id, 'Holding deposit returned (test mode)', `Your holding deposit of ${gbp(f.amount_pence)} has been returned (sandbox).`, 'lettings-refunded:' + f.id);
-    } else if (real.status === 'failed') {
-      db.run(`UPDATE lettings_refunds SET status = 'failed' WHERE id = ?`, f.id);
-      db.run(`UPDATE lettings_resolutions SET status = 'failed', updated_at = ? WHERE id = ?`, clock(), rs.id);
-      const soon = rs.due_date <= addDays(today(), 2);
-      caseFor('lettings:refund-failed:' + f.id, { priority: soon ? 'P0' : 'P1', title: 'Holding deposit refund failed', reason: `The refund failed (sandbox). Due by ${fD(rs.due_date)}. Use an approved safe route; it is not shown as returned.`, orgId: res.org_id });
+      return { state: 'applied' };
     }
+    if (real.status === 'failed') {
+      const was = f.status;
+      db.run(`UPDATE lettings_refunds SET status = 'failed' WHERE id = ?`, f.id);
+      if (was === 'succeeded') {
+        // File 07: a reversal references the original entry; nothing is edited (D5).
+        const orig = db.get('SELECT id FROM lettings_journal WHERE event_key = ?', 'refund:' + f.id);
+        journal('refund-reversal:' + f.id, 'holding_refund_reversed', 'processor_clearing', 'holding_deposit_liability', f.amount_pence, f.id, orig?.id || null);
+        db.run(`UPDATE lettings_resolutions SET status = 'failed', updated_at = ? WHERE id = ?`, clock(), rs.id);
+        if (res.status === 'refunded') moveRes(res, 'refund_failed');
+        event({ appId: res.application_id, orgId: res.org_id, actor: 'RentWatch', kind: 'refund', text: `The provider reports that the refund of ${gbp(f.amount_pence)} did not complete. Your holding deposit has not been returned yet; it is still owed and will be refunded by ${fD(rs.due_date)} (sandbox).` });
+        notifyLead(res.application_id, 'Holding deposit refund did not complete (test mode)', `The refund of your holding deposit of ${gbp(f.amount_pence)} did not complete, so it has not been returned yet. It is still owed to you and we are arranging it (sandbox). You do not need to do anything.`, 'lettings-refund-reversed:' + f.id);
+      } else if (rs.status === 'processing') db.run(`UPDATE lettings_resolutions SET status = 'failed', updated_at = ? WHERE id = ?`, clock(), rs.id);
+      const reason = was === 'succeeded' ? `The refund had been confirmed and then failed at the provider (sandbox). A reversal entry restores ${gbp(f.amount_pence)} owed; the applicant was told it was not returned.` : was === 'over_cap' ? 'A refund held over the cap later failed at the provider. Nothing was journalled for it; confirm with the provider.' : 'The refund failed (sandbox).';
+      caseFor('lettings:refund-failed:' + f.id, { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Holding deposit refund failed', reason: `${reason} Due by ${fD(rs.due_date)}. Use an approved safe route; it is not shown as returned.`, orgId: res.org_id });
+      return { state: 'applied' };
+    }
+    return { state: 'ignored', note: 'No change.' };
+  }
+  // Retrieves one pending or unknown attempt from the provider (by its reference, or by its key if the call timed out).
+  function reconcileRefund(f) {
+    const real = f.provider_ref ? sb.payments.retrieve(f.provider_ref) : sb.payments.findByKey(f.idem_key);
+    if (!real) {
+      if (f.status === 'unknown' && f.created_at < clock() - 3600e3) db.tx(() => unknownRefund(f, 'The provider still has no record of this refund after an hour.'));
+      return null;
+    }
+    return db.tx(() => applyRefund(refundRow(f.id), real));
+  }
+  function reconcileRefunds() {
+    return db.all(`SELECT * FROM lettings_refunds WHERE status IN ('pending','unknown') ORDER BY created_at, rowid`).map(reconcileRefund).filter(Boolean);
+  }
+  function refundEvent(obj) {
+    let f = db.get('SELECT * FROM lettings_refunds WHERE provider_ref = ?', obj.ref || '');
+    if (f) return applyRefund(f, sb.payments.retrieve(f.provider_ref));
+    // No attempt carries this reference. File 07 step 10: reconcile uncertain attempts by their own key first.
+    reconcileRefunds();
+    f = db.get('SELECT * FROM lettings_refunds WHERE provider_ref = ?', obj.ref || '');
+    if (f) return { state: 'reconciled', note: `Matched uncertain refund attempt ${f.id} by its idempotency key; provider state retrieved and applied.` };
+    // D1: a provider refund with no local attempt. Keep it as an exception; journal nothing; staff match it.
+    const real = obj.ref ? sb.payments.retrieve(obj.ref) : null;
+    const rc = db.get('SELECT * FROM lettings_receipts WHERE provider_txn = ?', real?.intent || obj.intent || '');
+    const rs = rc && db.all('SELECT * FROM lettings_resolutions ORDER BY created_at DESC, rowid DESC').find(x => J(x.doc).receiptId === rc.id);
+    const res = rs && resRow(rs.reservation_id);
+    caseFor('lettings:refund-unmatched:' + (obj.ref || 'unknown'), { priority: soonDue(rs) ? 'P0' : 'P1', title: 'Provider refund with no matching record',
+      reason: `The provider reports a refund ${obj.ref || '(no reference)'} of ${real ? gbp(real.amount) : 'an unknown amount'} (${real?.status || 'status unknown'}) that matches no RentWatch refund. Nothing was journalled. Match it to a refund record before any further refund.${rs ? ` Refund due by ${fD(rs.due_date)}.` : ''}`,
+      orgId: res?.org_id || null, subject: rs ? { type: 'lettings_resolution', id: rs.id } : null });
+    return { state: 'quarantined', note: 'No local refund matches this provider refund. Nothing journalled; case opened.' };
   }
   // The landlord may ask for a retention review on a lawful ground with written reasons; staff need two people.
   function proposeRetention(user, resolutionId, body) {
@@ -1444,7 +1576,8 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       }
       for (const rs of db.all(`SELECT * FROM lettings_resolutions WHERE status IN ('due','proposed','processing','failed') AND due_date <= ?`, addDays(today(), 2))) {
         if (rs.status === 'proposed' && rs.due_date < today()) db.run(`UPDATE lettings_resolutions SET status = 'due', updated_at = ? WHERE id = ?`, clock(), rs.id);
-        caseFor('lettings:refund-due:' + rs.id, { priority: 'P0', title: 'Holding deposit refund deadline', reason: `Refund due by ${fD(rs.due_date)}. Retention was not approved in time, or the refund is not confirmed. Refund now.`, orgId: db.get('SELECT org_id FROM lettings_reservations WHERE id = ?', rs.reservation_id)?.org_id }); out.alerts++;
+        const openRefund = db.get(`SELECT status FROM lettings_refunds WHERE resolution_id = ? AND status IN ('pending','unknown') LIMIT 1`, rs.id);
+        caseFor('lettings:refund-due:' + rs.id, { priority: 'P0', title: 'Holding deposit refund deadline', reason: `Refund due by ${fD(rs.due_date)}. ` + (openRefund ? `A refund attempt is ${openRefund.status === 'unknown' ? 'sent with an unknown outcome' : 'pending at the provider'}: confirm it with the provider. Do not start another refund or send money another way.` : 'Retention was not approved in time, or the refund is not confirmed. Refund now.'), orgId: db.get('SELECT org_id FROM lettings_reservations WHERE id = ?', rs.reservation_id)?.org_id }); out.alerts++;
       }
       for (const p of db.all(`SELECT * FROM lettings_protection WHERE status IN ('pending','registered') AND due_date IS NOT NULL AND due_date <= ?`, addDays(today(), 7))) {
         caseFor('lettings:protection:' + p.tenancy_id, { priority: p.due_date <= addDays(today(), 2) ? 'P0' : 'P1', title: 'Deposit protection deadline', reason: `Protection and prescribed information due by ${fD(p.due_date)}. Task stays open until proof is recorded.`, tenancyId: p.tenancy_id }); out.alerts++;
@@ -1468,7 +1601,7 @@ export function makeLettings(db, { repo, ops, outbox, auth, billing, sealer = { 
       challenges: db.all(`SELECT * FROM lettings_challenges WHERE status IN ('open','in_review') ORDER BY created_at`).map(c => ({ id: c.id, applicationId: c.application_id, status: c.status, text: J(c.doc).text, createdAt: c.created_at })),
       protection: db.all(`SELECT * FROM lettings_protection WHERE status IN ('pending','registered') ORDER BY due_date`).map(p => ({ tenancyId: p.tenancy_id, status: p.status, amountPence: p.amount_pence, receiptDate: p.receipt_date, due: p.due_date })),
       moveIns: db.all(`SELECT * FROM lettings_move_in WHERE status != 'handed_over' ORDER BY legal_start`).map(m => ({ tenancyId: m.tenancy_id, status: m.status, legalStart: m.legal_start, scheduledAt: m.scheduled_at, problems: (J(m.doc).problems || []).length })),
-      payments: { unknown: db.get(`SELECT COUNT(*) AS n FROM lettings_attempts WHERE status = 'unknown'`).n, quarantined: db.get(`SELECT COUNT(*) AS n FROM lettings_inbox WHERE state = 'quarantined'`).n, isolated: db.get('SELECT COUNT(*) AS n FROM lettings_receipts WHERE isolated = 1').n, failedRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'failed'`).n },
+      payments: { unknown: db.get(`SELECT COUNT(*) AS n FROM lettings_attempts WHERE status = 'unknown'`).n, quarantined: db.get(`SELECT COUNT(*) AS n FROM lettings_inbox WHERE state = 'quarantined'`).n, isolated: db.get('SELECT COUNT(*) AS n FROM lettings_receipts WHERE isolated = 1').n, failedRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'failed'`).n, unknownRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'unknown'`).n, overCapRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_refunds WHERE status = 'over_cap'`).n, unmatchedRefunds: db.get(`SELECT COUNT(*) AS n FROM lettings_inbox WHERE state = 'quarantined' AND type LIKE 'refund.%'`).n },
       journalBalanced: journalBalance(),
       ai: { switchOn: ops.isOn('lettings_ai_advice'), invalid: db.get(`SELECT COUNT(*) AS n FROM lettings_ai WHERE state != 'generated'`).n, generated: db.get(`SELECT COUNT(*) AS n FROM lettings_ai WHERE state = 'generated'`).n, promptVersion: R.AI_PROMPT_VERSION, modelVersion: sb.MODEL_VERSION },
       funnel: metrics(),

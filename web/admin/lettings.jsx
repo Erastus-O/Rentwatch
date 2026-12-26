@@ -31,7 +31,7 @@ export function Lettings({ me }) {
         [d.checks.length, 'Checks to review'],
         [d.challenges.length, 'Challenges open', d.challenges.length > 0],
         [d.resolutions.length, 'Holding deposits to resolve', d.resolutions.some(r => days(r.due) <= 2)],
-        [d.payments.unknown + d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds, 'Payment exceptions', d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds > 0],
+        [d.payments.unknown + d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds + (d.payments.unknownRefunds || 0) + (d.payments.overCapRefunds || 0), 'Payment exceptions', d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds + (d.payments.unknownRefunds || 0) + (d.payments.overCapRefunds || 0) > 0],
         [d.journalBalanced.total === 0 ? 'Balanced' : 'Check', 'Lettings journal', d.journalBalanced.total !== 0],
       ]} />
       <Section title="Lettings cases" intro="Claim a case before working it. Deadlines shown on the related record are statutory and are never paused."
@@ -80,7 +80,7 @@ export function Lettings({ me }) {
           rows={d.moveIns.map(m => <tr key={m.tenancyId}><td>{date(m.legalStart)}</td><td>{m.scheduledAt ? m.scheduledAt.replace('T', ' ') : '—'}</td><td>{m.status.replace('_', ' ')}</td><td>{m.problems ? <span className="ad-late">{m.problems}</span> : 0}</td></tr>)} />
       </Section>
       <Section title="Payments (sandbox) and advisory AI">
-        <Tiles items={[[d.payments.unknown, 'Outcome unknown'], [d.payments.quarantined, 'Quarantined events', d.payments.quarantined > 0], [d.payments.isolated, 'Late money kept apart', d.payments.isolated > 0], [d.payments.failedRefunds, 'Failed refunds', d.payments.failedRefunds > 0],
+        <Tiles items={[[d.payments.unknown, 'Outcome unknown'], [d.payments.quarantined, 'Quarantined events', d.payments.quarantined > 0], [d.payments.isolated, 'Late money kept apart', d.payments.isolated > 0], [d.payments.failedRefunds, 'Failed refunds', d.payments.failedRefunds > 0], [d.payments.unknownRefunds || 0, 'Refunds outcome unknown', d.payments.unknownRefunds > 0], [d.payments.overCapRefunds || 0, 'Refunds over the cap', d.payments.overCapRefunds > 0],
           [d.ai.switchOn ? 'On (stub)' : 'Off', 'Advisory AI'], [d.ai.invalid, 'Advice hidden (failed checks)']]} />
         <p className="ad-muted">Prompt {d.ai.promptVersion}, model {d.ai.modelVersion}. Switch it under Controls (two people to switch on). Advice never decides and is hidden if it fails validation.</p>
       </Section>
