@@ -211,7 +211,7 @@ export function Access() {
   if (a === 'invite') form = (
     <Form key="invite" title="Join your rent account" submitLabel="Check invitation"
       intro={<p className="auth-sub">Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
-      fields={[{ name: 'code', label: 'Invitation code', required: true, attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
+      fields={[{ name: 'code', label: 'Invitation code', required: true, value: (() => { try { return sessionStorage.getItem('rw_invite_code') || ''; } catch { return ''; } })(), attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
       onSubmit={async v => { const r = await api('POST', '/api/invites/check', { code: v.code, postcode: v.postcode }); Object.assign(A_, { invite: r.invite, code: v.code, postcode: v.postcode }); to('invite-confirm'); }}
       after={demo && <Note>Demo: code MRGN-4567 for Morgan Reid, postcode LS3 1HS. If it has expired, the landlord can reissue it from the tenancy page.</Note>} />
   );
@@ -229,7 +229,7 @@ export function Access() {
         terms={<>By creating your account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.2, 25 December 2026, including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
         onSubmit={async (v, raw) => {
           try {
-            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true });
+            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
             for (const k of Object.keys(A_)) delete A_[k];
             await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }

@@ -39,6 +39,13 @@ export function newTenancyDoc({ orgId, actorName, propertyId = null }) {
 }
 
 /* ---------------- invitations ---------------- */
+// The invitation carries the code and a link to the tenant platform. The link opens "Join your rent account" with the
+// code filled in; the tenant still confirms the postcode of the home before any details are shown. The code sits after
+// the # so it never reaches a server log.
+export function inviteMessage(t, code, expires, appUrl = '') {
+  const link = `${appUrl || ''}/app#invite=${encodeURIComponent(code)}`;
+  return `${t.orgName} has invited you to see your rent account for ${t.address}.\n\nYour code is ${code}. It works once and expires ${fT(expires)}.\n\nJoin on the RentWatch tenant platform:\n${link}\n\nThe link fills in your code; you'll confirm the postcode of the home you rent.`;
+}
 export function issueInvite(t, ctx) {
   const { db } = ctx;
   if (!ctx.user.verified) throw new HttpError(403, 'Verify your email before you invite a tenant.');
@@ -49,7 +56,7 @@ export function issueInvite(t, ctx) {
   db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + code), t.id, t.tenant.channel, expires, now());
   t.invite = { expires, channel: t.tenant.channel, sentAt: now() };
   ctx.outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'invite', channel: t.tenant.channel, recipient: t.tenant.email || t.tenant.phone || 'post',
-    subject: 'Your RentWatch invitation', body: `${t.orgName} has invited you to see your rent account for ${t.address}. Your code is ${code}. It works once and expires ${fT(expires)}.`, dedupe: 'invite:' + sha256(code) });
+    subject: 'Your RentWatch invitation', body: inviteMessage(t, code, expires, ctx.appUrl), dedupe: 'invite:' + sha256(code) });
   ctx.audit(`Invitation sent by ${t.tenant.channel}. Any earlier invitation cancelled. Expires ${fT(expires)}.`);
   return { code, expires };
 }

@@ -92,6 +92,9 @@ export function App() {
       const inv = (v.match(/^lettings-invite=([\w-]{16,})$/) || [])[1];
       if (inv) { try { sessionStorage.setItem('rw_lettings_invite', inv); } catch { /* private mode */ } setUI({ view: 'applications' }); history.replaceState(null, '', location.pathname); }
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
+      // The tenant invitation link (#invite=CODE) opens "Join your rent account" with the code filled in.
+      const invCode = (v.match(/^invite=([A-Za-z0-9-]{4,24})$/) || [])[1];
+      if (invCode) { try { sessionStorage.setItem('rw_invite_code', invCode.toUpperCase()); } catch { /* private mode */ } setUI({ access: 'invite' }); history.replaceState(null, '', location.pathname); }
       // Links from the website open a given access tab: /app#signup, /app#invite, /app#signin.
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
       const link = await takeEmailLink(v);

@@ -182,6 +182,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     return {
       db, repo, outbox, receipts, user, plan: t?.orgId ? billing.get(t.orgId) : null, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
+      appUrl,
       ...extra,
     };
   }

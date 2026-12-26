@@ -61,6 +61,11 @@ test('signup, single-use verification, and unverified owners cannot invite', asy
   assert.equal((await env.client().post('/api/invites/check', { code: inv.data.demo.code, postcode: 'LS1 1AA' })).status, 400, 'reissue cancels the old code');
   assert.equal((await env.client().post('/api/invites/check', { code: again.data.demo.code, postcode: 'LS9 9ZZ' })).status, 400, 'postcode must match');
   assert.equal((await env.client().post('/api/invites/check', { code: again.data.demo.code, postcode: 'ls1 1aa' })).status, 200);
+  // The invitation carries the code and a link to the tenant platform that fills the code in (after the #, never sent to a server).
+  const msg = env.app.deps.db.get("SELECT id FROM outbox WHERE kind = 'invite' ORDER BY created_at DESC, rowid DESC LIMIT 1");
+  const body = env.app.deps.outbox.read(msg.id).body;
+  assert.match(body, new RegExp('Your code is ' + again.data.demo.code));
+  assert.match(body, new RegExp('/app#invite=' + again.data.demo.code.replace('-', '\\-')));
 });
 
 test('deposit cap and duplicate address are enforced', async () => {
