@@ -22,6 +22,10 @@ export default async function handler(req, res) {
   await step('reconcile', () => d.collections.reconcile());
   // Lettings applicant-data retention (CLO DPIA section 7): does nothing until the periods are approved (R.APPLICANT_RETENTION).
   if (d.lettings) await step('lettings retention', () => d.lettings.retentionSweep());
+  // Tenant verification (only where released and VERIFY_DOC_KEY is set): Right to Rent follow-up reminders to the
+  // landlord, and the deletion job, which does nothing until the periods are approved (TV_RETENTION).
+  if (d.verification) await step('verification follow-ups', () => d.verification.remindFollowUps());
+  if (d.verification) await step('verification retention', () => d.verification.retentionSweep());
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify({ ok: true, done }));
 }

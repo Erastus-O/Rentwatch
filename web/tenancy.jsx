@@ -18,6 +18,8 @@ import { TriggerMessage, pauseDialog, resumeDialog } from './journey.jsx';
 import { endTenancyDialog, EndingBanner } from './ending.jsx';
 import { DepositPanel } from './deposit.jsx';
 import { TransferFlow, TransferBanner } from './transfer.jsx';
+import { LandlordVerification } from './verification.jsx';
+import { held as verifyHeld } from '../src/shared/verification.js';
 
 const TABS = [['details', 'Details'], ['account', 'Account'], ['recovery', 'Recovery'], ['evidence', 'Evidence'], ['possession', 'Possession'], ...(INSURANCE_ON ? [['insurance', 'Insurance']] : []), ['activity', 'Activity']];
 
@@ -26,6 +28,8 @@ export function Tenancy() {
   const { S, ui, setUI, go, me, blocked, act, toast } = ctx;
   const t = S.tenancies.find(x => x.id === ui.tid);
   if (!t) { setTimeout(() => go('portfolio')); return null; }
+  // Held for tenant verification: the Verification page until the tenancy starts.
+  if (t.status === 'draft' && verifyHeld(t)) return <LandlordVerification t={t} />;
   if (t.status === 'draft') { setTimeout(() => setUI({ view: 'setup' })); return null; }
   const tab = TABS.some(([k]) => k === ui.tab) ? ui.tab : 'details', b = bal(t), tabIndex = TABS.findIndex(([k]) => k === tab);
   const prop = (S.properties || []).find(p => p.id === t.propertyId);

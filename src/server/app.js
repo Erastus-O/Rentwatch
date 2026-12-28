@@ -12,6 +12,8 @@ import { makeInvestorPortal } from './investor-portal.js';
 import { makeOnboarding } from './onboarding.js';
 import { makeLettings, mountLettings, lettingsMode } from './lettings.js';
 import { heldBack } from '../shared/release.js';
+import { makeVerification, mountVerification, DEMO_DOC_KEY } from './verification.js';
+import { locked as verifyLocked, STAGES as VERIFY_STAGES } from '../shared/verification.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
 import * as totp from './totp.js';
@@ -61,6 +63,7 @@ const STATIC = {
 const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
+const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/password$|verification\/)/;
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -73,7 +76,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt, verification: verificationOpt, verifyDocKey = process.env.VERIFY_DOC_KEY } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -121,9 +124,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     { name: 'Jordan Ellis (fictional tenant)', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
     { name: 'Sam Newcomer (no RentWatch account)', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
   ] });
+  // Tenant verification before letting (src/server/verification.js): only where the release area 'verification' is not
+  // held back and a document key of its own is set (VERIFY_DOC_KEY; demo mode has a local stand-in). Otherwise nothing
+  // of it exists. The verification option (tests, the browser demo) can only turn it off.
+  const verifyKey = verifyDocKey || (demo ? DEMO_DOC_KEY : null);
+  const verification = verificationOpt !== false && !heldBack(process.env.RW_HOLD_BACK).has('verification') && verifyKey
+    ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t) }) : null;
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings };
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -186,6 +195,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       reported: r.reported ? { t: r.reported.t, times: r.reported.times } : null, reply: r.reply ? { text: r.reply.text, t: r.reply.t } : null })),
   });
 
+  // A tenant waiting for verification: where they are renting and the stage, nothing of the rent account.
+  const lockedView = t => ({ id: t.id, address: t.address, postcode: t.postcode, orgName: t.orgName, rent: t.rent, start: t.start, status: t.status, locked: true,
+    tenant: { name: t.tenant.name }, verify: { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } });
+
   /* ---------- access ---------- */
   // Authorisation comes from the server-side membership, never from a role the browser selects.
   function access(user, id, roles = ['owner']) {
@@ -198,7 +211,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     return {
       db, repo, outbox, receipts, user, plan: t?.orgId ? billing.get(t.orgId) : null, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
-      appUrl,
+      appUrl, verificationOn: !!verification,
       ...extra,
     };
   }
@@ -226,13 +239,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     if (user.role === 'tenant') {
       repo.syncAll(user.org_id);
       const t = repo.load(user.tenancy_id);
+      // While verification is in progress the tenant sees only their verification steps and status.
+      if (t && verifyLocked(t)) return { serverNow: now(), user: publicUser(user), tenancy: lockedView(t), verification: verification ? verification.tenantState(t, user) : null };
       return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) };
     }
     repo.syncAll(user.org_id);
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
-      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}),
+      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}), ...(verification ? { verification: true } : {}),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
@@ -240,7 +255,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       listings: market.forOwner(user),
     };
   });
-  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, google: google.enabled, ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) }), { auth: false });
+  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, google: google.enabled, ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}), ...(verification ? { verification: true } : {}) }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
   // Viewings: free slots for a live advert, and booking one (from the website, or the tenant app when signed in).
@@ -422,7 +437,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     auth.checkRate('invite:' + ip);
     try {
       const { t } = findInvite(body.code, body.postcode);
-      return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email } };
+      return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email, verification: !!(verification && t.verify?.required && t.verify.stage === 'awaiting_tenant') } };
     } catch (e) { auth.recordFail('invite:' + ip); throw e; }
   }, { auth: false });
   route('POST', '/api/invites/accept', async ({ body, res, ip }) => {
@@ -439,7 +454,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       const id = uid();
       db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', ?,?,?,1,?,?,?)`, id, t.orgId, t.tenant.name, email, hash, t.id, TERMS_VERSION, now());
       db.run('UPDATE invites SET used_at = ? WHERE hash = ?', now(), r.hash);
-      repo.mutate(t.id, tt => { tt.tenantUser = id; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant accepted the invitation and created an account.', vis: 'shared' }); });
+      repo.mutate(t.id, tt => {
+        tt.tenantUser = id; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant accepted the invitation and created an account.', vis: 'shared' });
+        // The landlord asked for verification: the tenant goes straight on to it, starting at Personal information.
+        if (verification && tt.verify?.required && tt.verify.stage === 'awaiting_tenant') { tt.verify.stage = 'in_progress'; tt.verify.joinedAt = now(); repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant started verification.' }); }
+      });
       return id;
     });
     setCookie(res, auth.createSession(userId));
@@ -747,6 +766,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
 
   if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow, mode: lettings.mode });
+  if (verification) mountVerification({ route, sroute, Vf: verification, sendNow });
 
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
@@ -869,9 +889,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/demo/billing-event', ({ user, body }) => { if (!demo) throw notFound(); ownerOnly(user); return { ok: true, ...billing.simulate(user.org_id, body.type) }; });
   route('POST', '/api/demo/reset', async ({ res }) => {
     if (!demo) throw notFound();
-    db.tx(() => wipe(db));
+    db.tx(() => { verification?.wipe(); wipe(db); });
     await seed(deps);
     properties.migrate();
+    if (verification) await verification.seed(deps);
     clearCookie(res);
     return { ok: true };
   }, { auth: false });
@@ -916,6 +937,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       if (rawBody && !WEBHOOKS.includes(url.pathname)) { try { body = JSON.parse(rawBody); } catch { throw bad('Invalid JSON.'); } }
       const user = auth.userForSession(cookies(req).rw_session);
       if (r.auth && !user) throw new HttpError(401, 'Please sign in.');
+      // A tenant waiting for verification can use only their verification, the state and their account (fail closed,
+      // whether or not the verification area is running on this server).
+      if (user?.role === 'tenant' && user.tenancy_id && !TENANT_WHILE_VERIFYING.test(url.pathname)) {
+        const tr = db.get('SELECT doc FROM tenancies WHERE id = ?', user.tenancy_id);
+        if (tr && verifyLocked(JSON.parse(tr.doc))) throw new HttpError(403, 'Your rent account opens once your landlord has approved your verification and the tenancy has started.');
+      }
       const ip = req.socket.remoteAddress || '';
       const args = { req, res, url, params, body, rawBody, user, ip };
       let out;
@@ -979,7 +1006,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const seedAllowed = database?.driver !== 'pg';
   return { server, deps, seed: async () => {
     if (!seedAllowed) throw new Error('Refusing to load the fictional demo data into a Postgres database (DATABASE_URL). Use SQLite or RW_DB=pglite.');
-    await seed(deps); properties.migrate(); if (demo) await seedStaff(ops);
+    await seed(deps); properties.migrate(); if (verification) await verification.seed(deps); if (demo) await seedStaff(ops);
   }, close: () => new Promise(r => server.close(() => { db.close(); r(); })) };
 }
 

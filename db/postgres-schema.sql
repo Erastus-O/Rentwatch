@@ -682,6 +682,60 @@ CREATE TABLE IF NOT EXISTS google_logins (
   user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT
 );
 
+-- verification
+CREATE TABLE IF NOT EXISTS tv_checks (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('draft','submitted')),
+  answers TEXT NOT NULL, review TEXT CHECK (review IN ('verified','disputed','requested')), review_note TEXT, review_by TEXT, review_at BIGINT,
+  verified_gross BIGINT, landlord_record TEXT, notice_version TEXT, privacy_version TEXT,
+  updated_at BIGINT NOT NULL, created_at BIGINT NOT NULL, UNIQUE (tenancy_id, kind)
+);
+CREATE TABLE IF NOT EXISTS tv_documents (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, check_kind TEXT NOT NULL, evidence_type TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL,
+  size BIGINT NOT NULL, data TEXT, wrapped_key TEXT, redacted BIGINT NOT NULL DEFAULT 0, health BIGINT NOT NULL DEFAULT 0,
+  notice_version TEXT, status TEXT NOT NULL CHECK (status IN ('current','removed','deleted')), uploaded_by TEXT NOT NULL, created_at BIGINT NOT NULL, removed_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS tv_documents_tenancy ON tv_documents(tenancy_id, check_kind, status);
+CREATE TABLE IF NOT EXISTS tv_reports (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, version BIGINT NOT NULL, hash TEXT NOT NULL, content TEXT NOT NULL,
+  created_at BIGINT NOT NULL, superseded_at BIGINT, UNIQUE (tenancy_id, version)
+);
+CREATE TABLE IF NOT EXISTS tv_decisions (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, report_version BIGINT, outcome TEXT NOT NULL CHECK (outcome IN ('APPROVE','REQUEST_EVIDENCE','CONDITIONAL','DECLINE','LAPSE')),
+  reasons TEXT NOT NULL, explanation TEXT NOT NULL, detail TEXT, by_name TEXT NOT NULL, by_user TEXT NOT NULL, at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_decisions_tenancy ON tv_decisions(tenancy_id, at);
+CREATE TABLE IF NOT EXISTS tv_rtr (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, person TEXT NOT NULL, method TEXT NOT NULL, result TEXT NOT NULL, checked_on TEXT NOT NULL,
+  permission_ends TEXT, follow_up TEXT, original_seen BIGINT NOT NULL DEFAULT 0, reminded TEXT, by_name TEXT NOT NULL, by_user TEXT NOT NULL, at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_messages (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, side TEXT NOT NULL CHECK (side IN ('landlord','tenant','system')), text TEXT NOT NULL, kind TEXT, at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_access (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, document_id TEXT, action TEXT NOT NULL, actor_type TEXT NOT NULL CHECK (actor_type IN ('tenant','landlord','staff')),
+  actor_id TEXT NOT NULL, actor_name TEXT NOT NULL, reason TEXT, at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_access_tenancy ON tv_access(tenancy_id, at);
+CREATE TABLE IF NOT EXISTS tv_stepups (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_staff_grants (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, action_id TEXT NOT NULL UNIQUE, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_deletions (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, count BIGINT NOT NULL, rule TEXT NOT NULL, at BIGINT NOT NULL
+);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;

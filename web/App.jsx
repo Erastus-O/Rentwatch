@@ -19,6 +19,7 @@ import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
 import { Tenants } from './tenants.jsx';
 import { TenantLettings, LandlordLettings } from './lettings.jsx';
+import { TenantVerification } from './verification.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -138,6 +139,8 @@ export function App() {
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S) body = <Access />;
+  // A tenant waiting for verification sees only their checks (the server refuses everything else).
+  else if (S.user.role === 'tenant' && S.tenancy?.locked) body = <TenantVerification />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.lettings && (ui.view === 'applications' || !S.tenancy) ? <TenantLettings /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
     const View = { portfolio: Portfolio, ...(S.lettings ? { lettings: LandlordLettings } : {}), tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;

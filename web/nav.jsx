@@ -52,7 +52,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
           </SidebarGroup>
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
-            {(S.lettings ? (S.tenancy ? [...TENANT_PAGES, LETTINGS_TENANT] : [LETTINGS_TENANT]) : TENANT_PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+            {(S.tenancy?.locked ? [['account', 'Your checks', 'ShieldCheck']] : S.lettings ? (S.tenancy ? [...TENANT_PAGES, LETTINGS_TENANT] : [LETTINGS_TENANT]) : TENANT_PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
               active={k === 'homes' ? ui.view === 'homes' : k === 'applications' ? ui.view === 'applications' || !S.tenancy : ui.view !== 'homes' && ui.view !== 'applications'} onSelect={() => nav(k, { home: null })} />)}
           </SidebarGroup>
         )}

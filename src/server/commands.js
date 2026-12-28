@@ -49,7 +49,9 @@ export function inviteMessage(t, code, expires, appUrl = '') {
 export function issueInvite(t, ctx) {
   const { db } = ctx;
   if (!ctx.user.verified) throw new HttpError(403, 'Verify your email before you invite a tenant.');
-  if (t.status !== 'active') throw bad('Invite the tenant once the tenancy is active.');
+  // A tenancy held for tenant verification (src/server/verification.js) is invited before it starts.
+  const verifying = ctx.verificationOn && t.verify?.required && t.verify.stage === 'awaiting_tenant';
+  if (t.status !== 'active' && !verifying) throw bad('Invite the tenant once the tenancy is active.');
   if (t.tenantUser) throw bad('The tenant has already joined.');
   db.run('UPDATE invites SET cancelled_at = ? WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL', now(), t.id);
   const code = ctx.fixedCode || inviteCode(), expires = now() + INVITE_HOURS * 36e5;
@@ -66,6 +68,8 @@ export function setupStep(t, body, ctx) {
   if (t.status !== 'draft') throw bad('Setup is already complete.');
   // A tenancy prepared in Lettings (demo mode only) is completed and started from Lettings, where its agreement lives.
   if (t.lettings && !ctx.lettingsActivation) throw bad('This tenancy is being prepared in Lettings. Continue it from the Lettings page.');
+  // A tenancy held for tenant verification starts only from the verification page, once the initial rent is recorded.
+  if (ctx.verificationOn && t.verify?.required && t.verify.stage && t.verify.stage !== 'setup' && !ctx.verificationActivation) throw bad('This tenancy is waiting for tenant verification. Continue it from the Verification page.');
   const s = Number(body.step), d = body.data || {};
   if (!(s >= 0 && s <= 6) || s > (t.setupStep || 0)) throw bad('Complete the earlier steps first.');
   if (s === 0) {
@@ -131,10 +135,29 @@ export function setupStep(t, body, ctx) {
     if (t.tenant.channel === 'email' && !t.tenant.email) throw bad('Add the tenant email on the Agreement step, or choose another channel.');
     if (t.tenant.channel === 'text' && !t.tenant.phone) throw bad('Add the tenant mobile on the Agreement step, or choose another channel.');
     t.sendInvite = !!d.sendInvite && !!ctx.user.verified;
+    // "Verify this tenant before letting" (release area 'verification'): only for a tenancy that hasn't started.
+    if (ctx.verificationOn) {
+      if (d.verifyTenant) {
+        if (!(t.start > T0())) throw bad('Verification is only for a tenancy that has not started yet. Change the start date on the Agreement step, or untick it.');
+        t.verify = { required: true, stage: 'setup' };
+      } else t.verify = null;
+    }
   }
   if (s === 6) {
     if (!d.confirm) throw bad('Tick the box to confirm the summary.');
     if (!t.rent || !t.firstDue || !t.address) throw bad('Some steps are incomplete.');
+    // Held for tenant verification: the tenant is invited now; the tenancy starts once the landlord approves, records
+    // the signed agreement and records the initial rent (src/server/verification.js).
+    if (!ctx.verificationOn) t.verify = null;
+    if (t.verify?.required && !ctx.verificationActivation) {
+      if (!(t.start > T0())) throw bad('Verification is only for a tenancy that has not started yet. Change the start date, or untick verification on the Invitation step.');
+      t.verify = { required: true, stage: 'awaiting_tenant', since: now() };
+      t.rev++;
+      ctx.audit('Setup confirmed. The tenancy waits for tenant verification before it starts; no rent is charged until then.');
+      let invite = null;
+      if (t.sendInvite && ctx.user.verified) invite = issueInvite(t, ctx);
+      return { held: true, invite };
+    }
     const active = ctx.db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, t.orgId).n;
     const lim = tenancyLimit(ctx.plan);
     if (lim && active >= lim) throw bad(`The free trial covers up to ${lim} active tenancies. Choose Basic or Premium in Settings to add more.`);

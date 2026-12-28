@@ -10,6 +10,7 @@ import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
 import { DocumentBlock } from './documents.jsx';
+import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
 
 /* ---------- shared dialogs ---------- */
 export function inviteDialog({ openDialog, S }, code, expires) {
@@ -97,8 +98,8 @@ function HomesTable({ list, label, multi, monthStatus, open }) {
             draft ? '—' : <span className={b > 0 ? 'owed' : ''}>{b < 0 ? gbp(-b) + ' credit' : gbp(b)}</span>,
             draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH[m][1]}>{MONTH[m][0]}</Tag> : '—',
             // "This month" already shows paid status, so the all-clear tag is left out here.
-            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant')).slice(0, 2)),
-            draft ? 'Resume setup to finish the details.' : nextAction(t),
+            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant')).slice(0, 2)),
+            verifyHeld(t) ? 'Tenant verification before the tenancy starts.' : draft ? 'Resume setup to finish the details.' : nextAction(t),
             <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => open(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.address || 'new tenancy'}`}>{draft ? 'Resume' : 'View'}</Btn>,
           ],
         };
@@ -125,7 +126,7 @@ export function Portfolio() {
   const viewOwed = inView.filter(t => t.status === 'active').reduce((a, t) => a + Math.max(0, bal(t)), 0);
   const chooseProperty = () => startAddTenant(ctx, pf !== 'all' ? pf : sorted[0]?.id);
 
-  const open = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
+  const open = t => t.status === 'draft' && !verifyHeld(t) ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
   const lim = org.limit, full = blocked || (!!lim && active.length >= lim);
 
   return (
@@ -197,7 +198,7 @@ const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post (
 const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['easy read', 'Easy read'], ['translated', 'Translated']];
 const money = p => (p ? String(p / 100) : '');
 
-function stepFields(s, t, u, props = []) {
+function stepFields(s, t, u, props = [], verification = false) {
   if (s === 0) return [
     { name: 'eng', type: 'checkbox', label: 'The property is in England.', value: !!t.scope.eng },
     { name: 'type', type: 'checkbox', label: 'It is a private assured periodic tenancy (not social housing, a lodger or a company let).', value: !!t.scope.type },
@@ -238,6 +239,9 @@ function stepFields(s, t, u, props = []) {
     { name: 'format', label: 'Preferred format', type: 'select', options: FORMATS, value: t.tenant.format },
     { name: 'safe', label: 'Contact restrictions or safety notes (internal)', type: 'textarea', value: t.tenant.safe || '' },
     { name: 'sendInvite', type: 'checkbox', label: 'Send the invitation when I confirm.', value: !!u.verified, disabled: !u.verified },
+    // Tenant verification (release area 'verification'): only for a tenancy that hasn't started.
+    ...(verification && t.start > T0() ? [{ name: 'verifyTenant', type: 'checkbox', label: 'Verify this tenant before letting', value: !!t.verify?.required,
+      help: 'The tenant completes checks after creating their account; you review the evidence and decide. The tenancy starts once you approve, record the signed agreement and record the initial rent. Right to Rent applies to every adult who will live here, whether or not you verify.' }] : []),
   ];
   return [{ name: 'confirm', type: 'checkbox', label: 'I confirm these details are correct. Rent charges start from the first due date.', value: false }];
 }
@@ -258,7 +262,7 @@ export function Setup() {
 function SetupStep({ t, s }) {
   const ctx = useApp();
   const { me, refresh, go, setUI, toast } = ctx;
-  const fields = stepFields(s, t, me, ctx.S.properties || []);
+  const fields = stepFields(s, t, me, ctx.S.properties || [], !!ctx.S.verification);
   const extra = s === 3 ? [
     { name: 'openingAmount', label: 'Opening arrears (£)', type: 'number', value: money(t.opening?.amt), attrs: { min: 0, step: '0.01' } },
     { name: 'openingSource', label: 'Where this figure comes from', value: t.opening?.prov || '', attrs: { placeholder: 'For example, previous agent statement 30 Nov' } },
@@ -273,6 +277,11 @@ function SetupStep({ t, s }) {
       const r = await api('PUT', tPath(t, '/setup'), { step: s, data: stepData(s, trim(v)) });
       const res = r.result || {};
       if (res.referred) { await refresh(); go('portfolio', { step: null }); toast('Referred for specialist handling'); return; }
+      if (res.held) {
+        await refresh(); go('tenancy', { tid: t.id, step: null });
+        if (res.invite) inviteDialog(ctx, res.invite.code, res.invite.expires); else toast('Waiting for tenant verification');
+        return;
+      }
       if (res.activated) {
         await refresh(); go('tenancy', { tid: t.id, tab: 'account', step: null });
         if (res.invite) inviteDialog(ctx, res.invite.code, res.invite.expires); else toast('Tenancy active');
@@ -314,6 +323,7 @@ function SetupStep({ t, s }) {
       ['Opening arrears', t.opening?.amt ? gbp(t.opening.amt) + ' from ' + t.opening.prov : 'none'],
       ['Evidence', EVID.filter(([k]) => ['verified', 'upcoming', 'n/a'].includes(evStatus(t, k))).length + ' of ' + EVID.length + ' complete'],
       ['Invitation', t.sendInvite ? 'Send by ' + t.tenant.channel : 'Not sending yet'],
+      ...(t.verify?.required ? [['Verification', 'The tenant is verified before the tenancy starts; no rent is charged until then']] : []),
     ]} />
     <Fields fields={fields} values={v} set={set} /></>;
 

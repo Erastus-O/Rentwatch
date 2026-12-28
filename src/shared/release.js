@@ -11,6 +11,10 @@ export const AREAS = {
   // Viewing booking on the website is not part of it (released in batch 1). Held back on production until the Founder
   // switches it on; the server also refuses to run Lettings while it is held back (lettingsMode in src/server/lettings.js).
   lettings: /^\/api\/(lettings\/|v1\/ops\/lettings(\/|\?|$))/,
+  // Tenant verification before letting (Founder, 28 Dec 2026): the tenant's and landlord's verification API and the staff
+  // verification API. Held back on production until the Founder releases it; while held back the server also builds
+  // nothing of it (no tables, no routes, no tickbox) and invited tenants join exactly as before (src/server/app.js).
+  verification: /^\/api\/(verification\/|v1\/ops\/verification(\/|\?|$))/,
 };
 
 export function heldBack(value = '') {

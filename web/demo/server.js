@@ -13,6 +13,7 @@ export async function startDemoServer() {
     dbFile: ':memory:', demo: true, webhookSecret: 'browser-demo-secret', secureCookies: false,
     dispatchDelayMs: 8000, log: (level, e) => console.error(level, e),
     lettings: false, // Lettings (test mode) stays out of the public clickable demo until the Founder decides to show it
+    verification: false, // tenant verification (sealed documents) stays out of the public clickable demo
     google: false, // no Google sign-in in the self-contained demo: the page has no server to come back to
   });
   handler = lastHandler;

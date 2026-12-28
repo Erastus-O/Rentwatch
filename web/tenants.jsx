@@ -6,6 +6,7 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { Chip } from '@nokgridcore/ui/chip';
 import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfolioAnalytics } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
+import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
 import { startAddTenant } from './owner.jsx';
 
@@ -102,7 +103,7 @@ export function Tenants() {
     ...f.flags.map(k => [FLAGS.find(x => x[0] === k)[1], () => set({ ...f, flags: f.flags.filter(x => x !== k) })]),
   ];
   const count = chips.length;
-  const openTenant = t => t.status === 'draft' ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
+  const openTenant = t => t.status === 'draft' && !verifyHeld(t) ? go('setup', { tid: t.id, step: null }) : go('tenancy', { tid: t.id, tab: 'details', preview: false, step: null });
   const close = refocus => { setOpen(false); if (refocus) btn.current?.querySelector('button')?.focus(); };
   const active = all.filter(t => t.status === 'active').length;
 
@@ -140,7 +141,7 @@ export function Tenants() {
             { label: 'This month', grow: 0.9 }, { label: 'Status', grow: 1.6 }, { label: 'Account', grow: 1 }, { label: 'Next step', grow: 1.8 }, { label: '', grow: 0.9 }]}
           rows={shown.map(t => {
             const draft = t.status === 'draft', ended = statusOf(t) === 'ended', b = t.status === 'active' ? bal(t) : 0, p = propOf(t), m = month[t.id];
-            const st = draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
+            const st = verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
             const acc = ACCOUNT[t.inviteStatus?.state || 'none'];
             return {
               key: t.id, cls: draft ? 'row-draft' : '',

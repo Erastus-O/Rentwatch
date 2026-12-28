@@ -22,6 +22,7 @@ Open http://localhost:3000 for the public website and http://localhost:3000/app 
 | Landlord | demo@rentwatch.example | leeds-demo-2026 |
 | Tenant | jordan.ellis@example.com | tenant-demo-2026 |
 | Tenant invite | code `MRGN-4567`, postcode `LS3 1HS` | (valid for 40 hours after seeding) |
+| Tenant mid-verification (Flat 1, 9 Cardigan Road) | riley.morgan@example.com | tenant-verify-2026 |
 
 Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
 
@@ -46,7 +47,16 @@ npm test
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Google OAuth client for "Sign in using Google" (secret: set in Vercel, never in git). Both are needed; without them the button is hidden. Demo mode uses a local sandbox instead (`docs/google-signin.md`) |
 | `APP_PUBLIC_URL` | from `PUBLIC_URL` | The app's own address; Google's redirect URI is `${APP_PUBLIC_URL}/api/auth/google/callback` |
+| `VERIFY_DOC_KEY` | none (demo: a local stand-in) | Key for sealing tenant verification documents and answers. Its own secret, never `APP_SECRET`; set on the app and admin projects only. Without it tenant verification is off (`docs/tenant-verification.md`) |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
+
+## Tenant verification before letting
+
+When adding a tenancy that hasn't started, the landlord can tick "Verify this tenant before letting": the invited
+tenant completes checks and uploads evidence after creating their account, the landlord reviews a versioned report,
+records each adult's Right to Rent check and decides with reasons, and the tenancy starts once the agreement is
+recorded as signed and the initial rent recorded. It runs only where the release area `verification` is not held back
+and `VERIFY_DOC_KEY` is set (`docs/tenant-verification.md`).
 
 ## Sign in using Google
 

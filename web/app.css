@@ -651,3 +651,17 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .auth-card .auth-submit + .auth-links, .auth-card > .auth-alt { margin-top: 12px; }
 .auth-google-g { flex: none; }
 .auth-google-note { margin: 8px 0 0; font-size: 12px; color: var(--nok-color-text-tertiary); text-align: center; } .auth-google-note a { color: inherit; text-decoration: underline; }
+
+/* Tenant verification (web/verification.jsx): step list beside the current step; one column on narrow screens. */
+.tv-layout { display: grid; grid-template-columns: 240px 1fr; gap: var(--nok-space-6); align-items: start; margin-top: var(--nok-space-4); }
+.tv-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--nok-space-1); }
+.tv-steps li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-2); padding: var(--nok-space-1) var(--nok-space-2); border-radius: var(--nok-radius-md, 8px); }
+.tv-steps li.now { background: var(--nok-color-background-subtle, rgba(0,0,0,.04)); }
+.tv-step { margin-top: 0; }
+.tv-sub { margin: var(--nok-space-4) 0 0; font-size: 14px; grid-column: 1 / -1; }
+.tv-docs { margin: var(--nok-space-4) 0; display: grid; gap: var(--nok-space-2); }
+.tv-msgs { list-style: none; padding: 0; margin: 0 0 var(--nok-space-3); display: grid; gap: var(--nok-space-2); }
+.tv-msgs small { color: var(--nok-color-text-secondary); }
+.tv-msgs p { margin: 0; white-space: pre-wrap; }
+@media (max-width: 900px) { .tv-layout { grid-template-columns: 1fr; } }
+.tv-steps .tag { flex-shrink: 0; white-space: nowrap; }
