@@ -26,7 +26,7 @@ export const useApp = () => useContext(Ctx);
 // Lettings pages exist only when the server has Lettings on ('full' in demo mode, or 'applications' where released);
 // otherwise their hashes fall back.
 const NAV = [...PAGES, ...TENANT_PAGES, ['lettings'], ['applications']];
-const ACCESS = ['signin', 'signup', 'invite'];
+const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
 export function App() {

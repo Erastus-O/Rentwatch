@@ -166,8 +166,10 @@ export function Access() {
   const group = GROUP[a] || a;
   let form;
 
-  if (a === 'signin') form = (
-    <Form key="signin" title="Welcome back" submitLabel="Sign in" intro={<p className="auth-sub">Sign in to your RentWatch account</p>}
+  // Landlords sign in on 'signin'; tenants on 'tenant' (the tenancy-account strip). Same account check on the server.
+  if (a === 'signin' || a === 'tenant') form = (
+    <Form key={a} title={a === 'tenant' ? 'Sign in to your tenancy account' : 'Welcome back'} submitLabel="Sign in"
+      intro={<p className="auth-sub">{a === 'tenant' ? 'For tenants invited by their landlord' : 'Sign in to your RentWatch account'}</p>}
       beforeSubmit={<Btn kind="link" size="xs" className="auth-forgot" onClick={() => to('recover')}>Forgot password?</Btn>}
       fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username', placeholder: 'you@example.com' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
       onSubmit={async (v, raw) => {
@@ -292,7 +294,7 @@ export function Access() {
   // The other way in, under an "or" divider: what the social sign-in buttons are in other products.
   const ALT = {
     signup: ['I\'m a tenant with an invite', 'invite', 'Ticket'],
-    invite: ['I\'m a landlord: sign in', 'signin', 'LogIn'],
+    invite: ['Already joined? Sign in', 'tenant', 'LogIn'],
   }[group];
   const showAlt = ALT && ['signin', 'signup', 'invite'].includes(a);
 
@@ -302,10 +304,10 @@ export function Access() {
     <div className="auth-page">
       <div className="auth-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
       <div className="auth-col">
-    <div className={'auth auth-card' + (a === 'signin' ? ' is-signin' : '')}>
+    <div className={'auth auth-card' + (a === 'signin' || a === 'tenant' ? ' is-signin' : '')}>
       <Logo height={52} className="auth-logo" />
       {form}
-      {google && a === 'signin' && <>
+      {google && (a === 'signin' || a === 'tenant') && <>
         <div className="auth-or" role="separator"><span>or</span></div>
         <a className="auth-google" href="/api/auth/google/start"><GoogleG /><span>Sign in using Google</span></a>
       </>}
@@ -313,16 +315,25 @@ export function Access() {
         <div className="auth-or" role="separator"><span>or</span></div>
         <Btn kind="secondary" size="md" icon={ALT[2]} iconPosition="left" className="auth-alt" onClick={() => to(ALT[1])}>{ALT[0]}</Btn>
       </>}
-      {lettings && a === 'signin' && <Btn kind="tertiary" size="md" icon="Home" iconPosition="left" className="auth-alt" onClick={renterSignup}>{tm ? 'Renting? Apply for a home (test mode)' : 'Renting? Apply for a home'}</Btn>}
-      {demo && a === 'signin' && <div className="auth-creds"><p><b>Demo landlord</b> demo@rentwatch.example · leeds-demo-2026</p><p><b>Demo tenant</b> jordan.ellis@example.com · tenant-demo-2026</p></div>}
+      {a === 'tenant' && <>
+        <div className="auth-or" role="separator"><span>first time here?</span></div>
+        <Btn kind="secondary" size="md" icon="Ticket" iconPosition="left" className="auth-alt" onClick={() => to('invite')}>Use your invitation code</Btn>
+      </>}
+      {lettings && a === 'tenant' && <Btn kind="tertiary" size="md" icon="Home" iconPosition="left" className="auth-alt" onClick={renterSignup}>{tm ? 'Renting? Apply for a home (test mode)' : 'Renting? Apply for a home'}</Btn>}
+      {demo && a === 'signin' && <div className="auth-creds"><p><b>Demo landlord</b> demo@rentwatch.example · leeds-demo-2026</p></div>}
+      {demo && a === 'tenant' && <div className="auth-creds"><p><b>Demo tenant</b> jordan.ellis@example.com · tenant-demo-2026</p></div>}
       {demo && <div className="auth-demo">
         <Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note>
         <Btn kind="link" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn>
       </div>}
-      <div className="auth-card-switch"><AccessSwitch /></div>
+      {a !== 'tenant' && <div className="auth-card-switch"><AccessSwitch /></div>}
     </div>
-    {a === 'signin' && <button type="button" className="auth-tenancy" onClick={() => to('invite')}>
+    {a === 'signin' && <button type="button" className="auth-tenancy" onClick={() => to('tenant')}>
       <span><b>Sign in to your tenancy account</b><small>Only tenants invited by the landlord can sign in</small></span>
+      <Icon name="ChevronRight" size="md" aria-hidden="true" />
+    </button>}
+    {a === 'tenant' && <button type="button" className="auth-tenancy" onClick={() => to('signin')}>
+      <span><b>Are you a landlord?</b><small>Sign in to your landlord account</small></span>
       <Icon name="ChevronRight" size="md" aria-hidden="true" />
     </button>}
       </div>
@@ -335,7 +346,7 @@ export function AccessSwitch() {
   const { ui, setUI } = useApp();
   const group = GROUP[ui.access || 'signin'] || ui.access || 'signin';
   const { demo } = useApp();
-  const [q, label, to] = group === 'signin' ? ['New to RentWatch?', 'Create account', 'signup'] : ['Already have an account?', 'Sign in', 'signin'];
+  const [q, label, to] = group === 'signin' ? ['New to RentWatch?', 'Create account', 'signup'] : group === 'invite' ? ['Are you a landlord?', 'Sign in', 'signin'] : ['Already have an account?', 'Sign in', 'signin'];
   // Outside the demo, creating an account always goes to the website's onboarding.
   if (to === 'signup' && !demo) return <p className="auth-switch"><span>{q}</span> <a className="auth-switch-link" href={onboardingUrl('trial')}>{label}</a></p>;
   return <p className="auth-switch"><span>{q}</span> <Btn kind="link" onClick={() => setUI({ access: to })}>{label}</Btn></p>;
