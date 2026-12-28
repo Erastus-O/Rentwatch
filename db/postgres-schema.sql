@@ -654,6 +654,14 @@ CREATE TABLE IF NOT EXISTS lettings_protection (
   _rid BIGSERIAL,
   tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, amount_pence BIGINT NOT NULL, receipt_date TEXT, due_date TEXT, doc TEXT NOT NULL, updated_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lettings_retention_log (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, at BIGINT NOT NULL, category TEXT NOT NULL, action TEXT NOT NULL, count BIGINT NOT NULL, rule TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lettings_account_warnings (
+  _rid BIGSERIAL,
+  user_id TEXT PRIMARY KEY, warned_at BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lettings_move_in (
   _rid BIGSERIAL,
   tenancy_id TEXT PRIMARY KEY, status TEXT NOT NULL, scheduled_at TEXT, legal_start TEXT, handed_over_at BIGINT, doc TEXT NOT NULL, updated_at BIGINT NOT NULL
@@ -664,3 +672,16 @@ CREATE TABLE IF NOT EXISTS lettings_sandbox (
   _rid BIGSERIAL,
   ref TEXT PRIMARY KEY, kind TEXT NOT NULL, idem_key TEXT UNIQUE, doc TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
 );
+
+-- googleLogins
+CREATE TABLE IF NOT EXISTS google_logins (
+  _rid BIGSERIAL,
+  id_hash TEXT PRIMARY KEY,
+  state_hash TEXT NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+  created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, used_at BIGINT,
+  user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT
+);
+
+-- googleUsers
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;

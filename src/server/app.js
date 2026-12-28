@@ -30,7 +30,8 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import { makeAlerts } from './alerts.js';
 import * as C from './commands.js';
-import { seed } from './seed.js';
+import { seed, DEMO } from './seed.js';
+import { makeGoogle, googleConfig, GOOGLE_ERRORS } from './google.js';
 import { checkPartner } from '../shared/partners.js';
 import { now, T0, normPC, tenancyLimit, isPremium, feeCovered, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
 
@@ -72,7 +73,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -113,6 +114,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     : lettingsOpt === 'full' ? (demo ? 'full' : 'off')
     : lettingsMode({ demo });
   const lettings = lettingsOn === 'off' ? null : makeLettings(db, { repo, ops, outbox, auth, billing, sealer, demo, mode: lettingsOn, publicUrl, secret: webhookSecret + ':lettings', log });
+  // Sign in using Google (src/server/google.js): Google when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set, a sandbox
+  // in demo mode, off in the self-contained browser demo (google: false).
+  const google = makeGoogle(db, { config: googleConfig({ option: googleOpt, demo }), sealer, auth, audit: ops.audit, accounts: [
+    { name: 'Demo landlord (fictional)', email: DEMO.owner.email, sub: 'sandbox-landlord-1' },
+    { name: 'Jordan Ellis (fictional tenant)', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
+    { name: 'Sam Newcomer (no RentWatch account)', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
+  ] });
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings };
@@ -232,7 +240,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       listings: market.forOwner(user),
     };
   });
-  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) }), { auth: false });
+  route('GET', '/api/session', ({ user }) => ({ user: user ? publicUser(user) : null, demo, google: google.enabled, ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) }), { auth: false });
   // Live adverts for the public website: no sign-in needed. Enquiring needs a tenant account.
   route('GET', '/api/public/homes', () => ({ homes: market.publicHomes() }), { auth: false });
   // Viewings: free slots for a live advert, and booking one (from the website, or the tenant app when signed in).
@@ -298,6 +306,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const ok = await verifyPassword(String(body.password || ''), u?.pw_hash);
     if (!u || !ok) { auth.recordFail('signin:' + email); throw new HttpError(401, 'Email or password is incorrect.'); }
     auth.clearFails('signin:' + email);
+    return afterFirstStep(u, res);
+  }, { auth: false });
+  // After the password (or Google): tenants are signed in; landlords go on to the second step.
+  async function afterFirstStep(u, res) {
     if (u.role === 'tenant') { setCookie(res, auth.createSession(u.id)); return { ok: true }; }
     // Landlords confirm with an authenticator app. The first sign-in sets it up (scan the QR code, enter a code).
     // The demo keeps the emailed code, which it shows on screen.
@@ -312,6 +324,51 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     outbox.enqueue({ orgId: u.org_id, kind: 'mfa', channel: 'email', recipient: u.email, subject: 'Your RentWatch sign-in code', body: `Your RentWatch sign-in code is ${code}.\n\nIt expires in 5 minutes. If you didn't try to sign in, change your password.`, dedupe: 'mfa:' + pending });
     await sendNow();
     return { ok: true, mfa: true, pending, demo: demo ? { code } : undefined };
+  }
+
+  // Sign in using Google (src/server/google.js). Sign-in only; the landlord's authenticator step still follows.
+  // The browser carries the login in an HttpOnly cookie (SameSite=Lax, so it comes back on Google's redirect); the
+  // redirect targets are fixed paths on this host, never taken from the request.
+  const googleCookie = (res, bid) => addCookie(res, `rw_g=${bid || ''}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=${bid ? 600 : 0}${secureCookies ? '; Secure' : ''}`);
+  const googleRedirectUri = req => `${appUrl || `${secureCookies ? 'https' : 'http'}://${String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost').split(',')[0].trim()}`}/api/auth/google/callback`;
+  const googleBack = code => ({ __redirect: '/app#google-error=' + (GOOGLE_ERRORS.includes(code) ? code : 'failed') });
+  route('GET', '/api/auth/google/start', ({ req, res, ip }) => {
+    if (!google.enabled) throw notFound();
+    try { auth.checkRate('google:' + ip); } catch { return googleBack('limited'); }
+    const { bid, url } = google.begin(googleRedirectUri(req));
+    googleCookie(res, bid);
+    return { __redirect: url };
+  }, { auth: false });
+  route('GET', '/api/auth/google/callback', async ({ req, res, url, ip }) => {
+    if (!google.enabled) throw notFound();
+    try {
+      auth.checkRate('google:' + ip);
+      const { handle, user: u } = await google.callback({ bid: cookies(req).rw_g, query: Object.fromEntries(url.searchParams) });
+      auth.clearFails('google:' + ip);
+      ops.audit(u.id, 'user.google_signin', u.id, u.role === 'tenant' ? 'tenant' : 'landlord, authenticator step next');
+      return { __redirect: '/app#google=' + handle };
+    } catch (e) {
+      googleCookie(res, null);
+      if (e instanceof HttpError) return googleBack('limited');
+      if (!e.googleCode) log('error', e);
+      if (e.googleCode !== 'cancelled') auth.recordFail('google:' + ip);
+      ops.audit('google', 'user.google_failed', null, e.detail || 'error');
+      return googleBack(e.googleCode || 'failed');
+    }
+  }, { auth: false });
+  route('POST', '/api/auth/google/finish', async ({ req, res, body }) => {
+    if (!google.enabled) throw notFound();
+    const u = google.finish({ bid: cookies(req).rw_g, handle: body.handle });
+    if (!u) throw bad('This Google sign-in has expired. Sign in again.');
+    const out = await afterFirstStep(u, res);
+    googleCookie(res, null);
+    return out;
+  }, { auth: false, bodyLimit: 1024 });
+  route('GET', '/api/auth/google/sandbox', ({ req, url }) => {
+    if (!google.sandboxPage) throw notFound();
+    const html = google.sandboxPage(Object.fromEntries(url.searchParams), googleRedirectUri(req));
+    if (!html) throw bad('The sandbox refused this request.');
+    return { raw: html, type: 'text/html; charset=utf-8' };
   }, { auth: false });
   route('POST', '/api/auth/mfa', ({ body, res }) => {
     const pending = String(body.pending || '');
@@ -895,6 +952,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
         out = await r.handler(args);
       }
       if (out && out.__status) return send(res, out.__status, out.body); // e.g. 202 for a request awaiting approval
+      if (out && out.__redirect) { res.writeHead(302, { Location: out.__redirect, 'Cache-Control': 'no-store' }); return res.end(); }
       if (out && out.raw !== undefined) { res.writeHead(200, { 'Content-Type': out.type }); return res.end(out.raw); }
       return send(res, 200, out ?? { ok: true });
     } catch (e) {
@@ -904,11 +962,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     }
   }
 
+  // Several cookies can be set on one response (the session and the Google login cookie).
+  function addCookie(res, c) {
+    const prev = res.getHeader?.('Set-Cookie');
+    res.setHeader('Set-Cookie', prev ? [].concat(prev, c) : c);
+  }
   function setCookie(res, token) {
-    res.setHeader('Set-Cookie', `rw_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${secureCookies ? '; Secure' : ''}`);
+    addCookie(res, `rw_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${secureCookies ? '; Secure' : ''}`);
   }
   function clearCookie(res) {
-    res.setHeader('Set-Cookie', `rw_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`);
+    addCookie(res, `rw_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`);
   }
 
   const server = createServer((req, res) => { handle(req, res).catch(e => { log('error', e); if (!res.headersSent) send(res, 500, { error: 'Server error.' }); }); });

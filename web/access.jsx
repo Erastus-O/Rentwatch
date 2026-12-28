@@ -26,12 +26,38 @@ const LegalLink = ({ to, children }) => <a href={LEGAL() + '#' + to} target="_bl
 // Links in RentWatch emails: /app#verify=TOKEN confirms the email address; /app#reset=TOKEN opens the new-password form.
 // The token is taken out of the address bar straight away.
 export async function takeEmailLink(v) {
+  const g = await takeGoogleReturn(v);
+  if (g) return g;
   const m = v.match(/^(verify|reset)=([A-Za-z0-9_-]{16,})$/);
   if (!m) return null;
   history.replaceState(null, '', location.pathname);
   if (m[1] === 'reset') { A_.resetToken = m[2]; return { access: 'reset' }; }
   try { await api('POST', '/api/auth/verify', { token: m[2] }); return { access: 'signin', message: 'Email verified. Sign in to continue.' }; }
   catch (e) { return { access: 'signin', message: e.message }; }
+}
+
+// Back from Google (src/server/google.js): /app#google=HANDLE finishes the sign-in (a single-use, two-minute handle that
+// only works with this browser's login cookie); /app#google-error=CODE says why it didn't work.
+const GOOGLE_MESSAGES = {
+  unknown: 'There is no RentWatch account for that Google email. Landlords create an account with Start free trial; tenants join with the invitation from their landlord.',
+  unverified: 'Google has not verified that email address. Sign in with your email and password instead.',
+  mismatch: 'That Google account is not the one linked to this RentWatch account. Sign in with your email and password.',
+  expired: 'That Google sign-in expired or was already used. Try again.',
+  cancelled: 'Google sign-in was cancelled.',
+  limited: 'Too many attempts. Try again in a minute.',
+  failed: 'Google sign-in did not work. Try again, or sign in with your email and password.',
+};
+async function takeGoogleReturn(v) {
+  const err = (v.match(/^google-error=([a-z]+)$/) || [])[1];
+  if (err) { history.replaceState(null, '', location.pathname); return { access: 'signin', message: GOOGLE_MESSAGES[err] || GOOGLE_MESSAGES.failed }; }
+  const handle = (v.match(/^google=([A-Za-z0-9_-]{16,})$/) || [])[1];
+  if (!handle) return null;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const r = await api('POST', '/api/auth/google/finish', { handle });
+    if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; A_.method = r.method || 'email'; A_.enrol = r.enrol || null; return { access: 'mfa' }; }
+    return { access: 'signin' }; // tenants are signed in; the app loads their account
+  } catch (e) { return { access: 'signin', message: e.message }; }
 }
 
 // Password strength. Only the length is required (the server checks it too); the rest is advice.

@@ -54,7 +54,7 @@ Postgres, and `npm run test:pg` runs the suite on in-memory Postgres.
 
 **Secrets the Founder sets in Vercel (never in git or chat):** `DATABASE_URL` (Supabase connection string, session
 pooler), `APP_SECRET`, `CRON_SECRET`, and Stripe test keys (`STRIPE_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`,
-`STRIPE_CONNECT_WEBHOOK_SECRET`), and `BREVO_API_KEY` for email. `DATABASE_URL` and `APP_SECRET` are needed on all three
+`STRIPE_CONNECT_WEBHOOK_SECRET`), `BREVO_API_KEY` for email, and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for "Sign in using Google" (rentwatch-app, Production and the `staging` Preview; `docs/google-signin.md`). `DATABASE_URL` and `APP_SECRET` are needed on all three
 projects (the same `APP_SECRET` everywhere), and the Stripe keys on both `rentwatch` and `rentwatch-app`; without them the app, admin and the website's forms answer 503.
 
 **DNS (GoDaddy, nameservers `ns25/ns26.domaincontrol.com`):** root A record to 216.198.79.1; CNAMEs `www` and `staging` →

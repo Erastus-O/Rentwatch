@@ -44,7 +44,16 @@ npm test
 | `STRIPE_PREMIUM_PRICE_ID` | none | The Stripe Price for Premium (per tenancy, monthly) |
 | `PUBLIC_URL` | none | The public address of this server, used for Stripe Checkout and onboarding return links, e.g. `https://rentwatch.example` |
 | `SECURE_COOKIES` | `false` | Set to `true` behind HTTPS |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Google OAuth client for "Sign in using Google" (secret: set in Vercel, never in git). Both are needed; without them the button is hidden. Demo mode uses a local sandbox instead (`docs/google-signin.md`) |
+| `APP_PUBLIC_URL` | from `PUBLIC_URL` | The app's own address; Google's redirect URI is `${APP_PUBLIC_URL}/api/auth/google/callback` |
 | `DISPATCH_DELAY_MS` | `30000` | How long a supportive message waits in the queue before its final check and dispatch |
+
+## Sign in using Google
+
+Landlords and tenants can sign in with Google (`src/server/google.js`, `test/google.test.js`): OpenID Connect with PKCE,
+state and nonce, the ID token checked against Google's keys. It only signs in existing users, matched by the email
+Google has verified, and it keeps the Google account it first saw for each user. Landlords still complete the
+authenticator step. Setting up the Google client: `docs/google-signin.md`.
 
 ## Browser demo
 
