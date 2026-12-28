@@ -54,7 +54,81 @@ check the process, and deletion is held while the review is open.
 - The share code is deleted when the landlord records the tenant's check.
 - Retention: `TV_RETENTION` (CLO's recommendation) is inert until the Founder approves it; the daily cron runs
   `retentionSweep` and `remindFollowUps`. The deletion log holds no content.
-- Provider adapters (`PROVIDERS`) are interfaces only, never registered; `LIVE` flags are frozen false.
+- Live provider adapters (`PROVIDERS`) are interfaces only, never registered; `LIVE` flags are frozen false. The one
+  exception is Stripe Identity in **test mode** (below).
+
+## Identity check with Stripe Identity (test mode only)
+
+Founder decision, 28 December 2026; built to the CLO's DPIA addendum 1 (Stripe Identity), sections 5 to 7. Code:
+`src/server/identity-stripe.js` (adapter and gating), `src/server/verification.js` (records, routes, webhook handling,
+redaction), `src/shared/verification.js` (wording, `IDENTITY_SETTINGS`), `web/verification.jsx`, tests
+`test/verification-identity.test.js` (Stripe mocked, no network).
+
+**When it runs.** Only where all of these hold; otherwise the Identity step is the upload flow described above:
+
+- the verification area runs on the server (released, `VERIFY_DOC_KEY` set),
+- `VERIFY_IDENTITY_PROVIDER=stripe`,
+- `STRIPE_SECRET_KEY` is a **test** key (`sk_test_…` or `rk_test_…`). A live key is refused outright (the adapter stays
+  off and the server logs why); a session Stripe marks `livemode` is refused too. `LIVE.identity_provider_live` stays
+  false until the addendum's conditions G1 to G12 are met and the Founder approves,
+- not the website project (`RW_SURFACE=site` never runs it).
+
+**The flow.**
+
+1. Setup step 5: under "Verify this tenant before letting", the landlord sees **Ask the tenant to verify their identity
+   with Stripe** (on by default, per letting) with the 7D wording: a Stripe check is not a Right to Rent check and gives
+   no statutory excuse. The switch is the landlord's request, not the tenant's consent.
+2. The tenant's Identity step shows the consent screen (7A) with a separate, unticked consent tick, and **Use another
+   way** (7B) with equal standing. Nothing is sent to Stripe before the tick (`POST /api/verification/identity/stripe/start`
+   with `consent: true`); the consent time and notice version are recorded.
+3. RentWatch creates a VerificationSession (`type=document`, `require_matching_selfie`, `require_live_capture`;
+   metadata: the tenancy id and our record id only) and the browser opens Stripe's hosted page. Stripe returns the tenant
+   to `/app#verify-return`, where the app retrieves the session (`/api/verification/identity/stripe/refresh`). This works
+   without any webhook. "Check again" does the same while Stripe is processing.
+4. If the check doesn't complete, the tenant (only) sees the reason in plain words, with "Try again with Stripe" and
+   "Use another way". Declining, withdrawing (Use another way after consenting: the session is cancelled and Stripe is
+   asked to redact it at once), an unfinished or a failed check never blocks the application: the tenant uploads a
+   document for the landlord to review instead.
+5. The landlord sees only neutral lines (7D): "Identity: confirmed with Stripe on 28 Dec 2026 · Name matches the
+   invitation" (or "Name differs from the invitation: ask your tenant …"), "Identity: your tenant chose to upload a
+   document for you to review", or "Identity: not yet completed". Never the reason, the document type, a country or a
+   score. Right to Rent is unchanged: approval still needs the landlord's own Right to Rent record for every adult.
+
+**What is stored (`tv_identity`).** Stripe session id, status, last error code (shown to the tenant only), document type
+(never shown to the landlord), verified-at time, name match and date-of-birth match (true/false), and the consent record
+(given at, notice version, declined at, withdrawn at), plus redaction times. The issuing country is **not** stored
+(D16). The matches are computed on the server from Stripe's `verified_outputs` (expanded only for that comparison) and
+the outputs are discarded at once, never stored, logged or returned. The date of birth is compared only where the tenant
+gave one, and needs a key allowed to read Stripe's sensitive results; without it the date-of-birth match stays empty.
+Identity webhook events are stored in the Stripe inbox minimised (event id, type, session id only).
+`IDENTITY_SETTINGS` (src/shared/verification.js) holds the Founder's open choices (D15, D16, D18).
+
+**Redaction at Stripe** (`redactionSweep`, daily cron step "identity redaction"): 30 days after a session reaches a
+final state, at once on withdrawal, and unfinished sessions cancelled and redacted after 7 days; paused while a review
+is open. Vercel runs crons on production deployments only, so on staging the sweep runs only when called by hand.
+
+**Webhooks.** Events `identity.verification_session.verified`, `.requires_input`, `.processing`, `.canceled` and
+`.redacted` are accepted on the existing platform endpoint `/api/v1/webhooks/stripe/platform` (signature checked with
+`STRIPE_PLATFORM_WEBHOOK_SECRET`, stored once in the Stripe inbox). The handler never trusts the event body: it
+re-fetches the session. The website project receives the webhook but leaves identity events in the inbox; the app
+processes them (after requests and in the daily cron).
+
+### Staging setup (test mode)
+
+1. **Stripe Dashboard, test mode:** open Identity and enable it for the account. If Stripe asks to accept the Stripe
+   Identity Terms, that is accepting a contract: the Founder does it (addendum section 4, Level 3). Optionally set the
+   branding shown on Stripe's hosted page.
+2. **Vercel, rentwatch-app, Preview (branch `staging`):** `VERIFY_IDENTITY_PROVIDER=stripe`. `STRIPE_SECRET_KEY` (a
+   test key), `VERIFY_DOC_KEY` and `PUBLIC_URL=https://staging-app.rentwatch.org.uk` must already be set (the return
+   address is built from `PUBLIC_URL`, or `APP_PUBLIC_URL` if set). A restricted test key needs: Identity verification
+   sessions (write), verification reports (read) and, for the date-of-birth match, access to recent sensitive
+   verification results. Not needed on rentwatch (website) or rentwatch-admin.
+3. **Optional webhook:** in Stripe (test mode), add the five events above to the platform endpoint that points at the
+   staging website (`https://staging.rentwatch.org.uk/api/v1/webhooks/stripe/platform`), whose signing secret is
+   `STRIPE_PLATFORM_WEBHOOK_SECRET` on the rentwatch project (Preview, `staging`). Staging sits behind Vercel's sign-in,
+   so Stripe can only reach it through a Vercel protection bypass; without a webhook, the return page and "Check again"
+   do the work.
+4. Test with Stripe's test documents and outcomes only. Never a real document or a real person's face (addendum 6).
 
 ## Not built yet (before production)
 

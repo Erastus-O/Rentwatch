@@ -5,7 +5,8 @@
 // Existing tenancies and tenants already living there are never asked. Invited tenants start at Personal information.
 // How: the tenant answers questions and uploads evidence per check; the landlord reviews each check, records each
 // adult's Right to Rent check and records a decision with reasons against the current report version. No outside
-// provider is called (LIVE below is frozen; the adapters are interfaces only).
+// provider is called (LIVE below is frozen; the adapters are interfaces only), except Stripe Identity in TEST MODE for
+// the Identity step when the landlord asks for it (Founder decision 28 Dec 2026; src/server/identity-stripe.js).
 // Access: while verification is in progress the tenant sees only their verification; the rent account opens once the
 // landlord approves, records the agreement as signed and records the initial rent.
 //
@@ -14,8 +15,8 @@
 import { annualise, affordability as lettingsAffordability, POLICIES, PROHIBITED_TERMS as LETTINGS_PROHIBITED } from './lettings.js';
 
 /* ---------------- flags (C15) ----------------
-   Provider adapters (identity, Open Banking, credit) exist as interfaces only and are never registered. These stay
-   false until contracts, permissions and data handling are agreed and approved by the Founder. */
+   Live provider adapters (identity, Open Banking, credit) exist as interfaces only and are never registered. Stripe
+   Identity runs in TEST MODE only (a live Stripe key is refused). These stay false until contracts, permissions and data handling are agreed and approved by the Founder. */
 export const LIVE = Object.freeze({ identity_provider_live: false, open_banking_live: false, credit_provider_live: false });
 
 // Versions of what the tenant is shown (C14): recorded with every step they save.
@@ -44,11 +45,13 @@ export const locked = t => !!(t?.verify?.required && t.verify.stage && t.verify.
 export const held = t => !!(t?.verify?.required && t.verify.stage && t.verify.stage !== 'setup');
 
 // The checks, in the order the tenant completes them. required(answersByKind, condition): needed before sending.
-// Identity is asked only when the Right to Rent route doesn't identify the person (C3); credit is optional (D6).
+// Identity is asked only when the Right to Rent route doesn't identify the person (C3), or when the landlord asked for
+// a Stripe Identity check and it runs on this server (opts.stripeIdentity; test mode only, see IDENTITY_PROVIDER below);
+// credit is optional (D6). opts: { stripeIdentity }.
 export const CHECKS = [
   ['personal', 'Personal information', () => true],
   ['right_to_rent', 'Right to Rent', () => true],
-  ['identity', 'Identity document', a => a.right_to_rent?.route === 'help'],
+  ['identity', 'Identity', (a, cond, o) => a.right_to_rent?.route === 'help' || !!o?.stripeIdentity],
   ['address', 'Address', () => true],
   ['employment', 'Work', () => true],
   ['income', 'Income', () => true],
@@ -59,12 +62,13 @@ export const CHECKS = [
 ];
 export const CHECK_KINDS = CHECKS.map(c => c[0]);
 export const checkLabel = k => (CHECKS.find(c => c[0] === k) || [])[1] || k;
-export const isRequired = (kind, answers = {}, condition = null) => !!(CHECKS.find(c => c[0] === kind)?.[2](answers, condition));
+export const isRequired = (kind, answers = {}, condition = null, opts = {}) => !!(CHECKS.find(c => c[0] === kind)?.[2](answers, condition, opts));
 // Whether a check is offered to the tenant at all (identity only when needed; guarantor once asked or offered).
-export const isShown = (kind, answers = {}, condition = null) => kind === 'identity' ? isRequired(kind, answers, condition) : true;
+export const isShown = (kind, answers = {}, condition = null, opts = {}) => kind === 'identity' ? isRequired(kind, answers, condition, opts) : true;
 
 // Checks that need at least one uploaded document.
-const DOCS_NEEDED = { identity: 'always', address: a => a.evidence === 'document', income: a => (a.sources || []).length > 0, credit: a => a.provide === 'yes', guarantor: 'always' };
+// Identity: a document unless the tenant's identity was checked by Stripe Identity (method 'stripe', set by the server).
+const DOCS_NEEDED = { identity: a => a.method !== 'stripe', address: a => a.evidence === 'document', income: a => (a.sources || []).length > 0, credit: a => a.provide === 'yes', guarantor: 'always' };
 export const needsDocs = (kind, answers = {}) => { const r = DOCS_NEEDED[kind]; return r === 'always' || (typeof r === 'function' && !!r(answers)); };
 export const MAX_DOCS_PER_CHECK = 6;
 // Vercel caps a request body at 4.5 MB and uploads travel as base64 (4/3 larger), so 3 MB is the largest file that
@@ -101,8 +105,85 @@ export const STEP_NOTICES = {
 // The report shows each check as one of these. Right to Rent has its own words (section 6.2: never "verified").
 export const REPORT_STATUS = {
   verified: ['Reviewed by the landlord', 't-ok'], pending: ['Waiting for review', 't-info'], missing: ['Missing', 't-warn'], disputed: ['Questioned', 't-warn'], not_requested: ['Not needed', 't-mute'],
+  provider_verified: ['Confirmed with Stripe', 't-info'],
   rtr_recorded: ['Check recorded by the landlord', 't-info'], rtr_not_recorded: ['No check recorded yet', 't-warn'], rtr_awaiting: ['Waiting for the Landlord Checking Service', 't-warn'], rtr_not_established: ['Right to rent not established', 't-warn'],
 };
+
+/* ---------------- identity by Stripe Identity (Founder decision 28 Dec 2026; TEST MODE ONLY) ----------------
+   CLO DPIA addendum 1 (28 Dec 2026), sections 5 to 7. The landlord may ask for it ("Ask the tenant to verify their
+   identity with Stripe", on by default per letting) when the adapter runs on the server (src/server/identity-stripe.js).
+   The landlord's switch is a request, not consent: the tenant's own separate, unticked tick is the consent, and the
+   alternative route (upload and landlord review) has equal standing, no fee and no penalty. A decline, an unfinished or
+   a failed check never blocks the application and never reaches the landlord as a negative. Never a Right to Rent check.
+   RentWatch keeps: status, last error code (tenant only), document type (never shown to the landlord), verified-at,
+   Stripe's session id, the consent record and name / date-of-birth match booleans. Never the issuing country (D16). */
+export const IDENTITY_PROVIDER = Object.freeze({ key: 'stripe', name: 'Stripe Identity' });
+// Founder decisions the addendum leaves open, kept configurable here (D15, D16, D18).
+export const IDENTITY_SETTINGS = Object.freeze({
+  storeNameMatch: true, storeDobMatch: true, // D15 (CLO recommendation: yes, as booleans; landlord sees the name result only)
+  storeIssuingCountry: false, // D16: not stored (a nationality proxy). There is no column for it.
+  redaction: Object.freeze({ finalDays: 30, unfinishedDays: 7, onWithdrawal: true }), // D18
+});
+// The wording the tenant saw (main DPIA C14). Addendum 1 section 7, v0.1 (awaiting Founder approval).
+export const IDENTITY_NOTICE_VERSION = 'RW-TV-IDV-7A-2026-12-28-v0.1';
+const PRIVACY_LINK = 'rentwatch.org.uk/#privacy';
+// 7A: the consent screen, shown before Stripe's flow opens. [D15] text included because D15 is on.
+export const IDENTITY_CONSENT_SCREEN = {
+  title: 'Confirm your identity with Stripe',
+  intro: 'Your landlord has asked you to confirm your identity. You can do it with Stripe, our identity check provider, or another way (see below). Both are free, and your landlord treats them the same.',
+  whatHappens: [
+    'On Stripe’s secure pages, you photograph an identity document (such as a passport or photo driving licence) and take a short live selfie.',
+    'Stripe checks the document is genuine and compares your selfie with the photo on it, to confirm you are the person the document belongs to. Comparing your face this way uses biometric data, which is a special category of personal information. We need your explicit consent to do it.',
+    'Stripe tells us the result. We keep only: whether the check was completed, the reason if it was not, the type of document, the date, Stripe’s reference for the check, and whether the name and date of birth on your document match the details you gave us. We never receive or keep your photos, your selfie or your document number.',
+    'Your landlord sees only that your identity was confirmed, and when, and whether your name matches your invitation. They do not see your photos, your document or the reason a check did not work.',
+    'Stripe stores the photos and check data in the United States. We ask Stripe to delete them 30 days after your check ends. Stripe deletes the biometric data it creates within one year, and may keep other check data for its own fraud prevention and legal duties under its own privacy notice (stripe.com/privacy).',
+    'Stripe may separately ask whether it can use your data to improve its technology. That is optional and is Stripe’s request, not ours. Saying no does not affect your check.',
+  ],
+  notRightToRent: 'This is not a right to rent check. Your landlord will still check your right to rent separately.',
+  changeMind: 'You can change your mind at any time before or after the check, by choosing "Use another way" in RentWatch or emailing support@rentwatch.org.uk with "Privacy" in the subject line. We will cancel the Stripe check and ask Stripe to delete it.',
+  consent: 'I agree to Stripe checking my identity document and comparing my live selfie with the photo on it, to confirm my identity for this application. I understand this uses biometric data.',
+  continueLabel: 'Continue to Stripe', otherLabel: 'Use another way', privacy: `How we use your information: ${PRIVACY_LINK}`,
+};
+// 7B: the alternative route, and the tenant-only message after a check that did not complete.
+export const IDENTITY_ALTERNATIVE = {
+  title: 'Use another way',
+  text: 'If you would rather not use Stripe, or it does not work for you (for example you have no smartphone or camera, your document is not accepted, or the check did not succeed), you can upload a copy of one identity document instead. Your landlord looks at it and may ask to see the original when they meet you or check your right to rent. There is no charge, and choosing this way does not count against you.',
+  // [CTO and CLO to confirm what may be covered]: kept general until confirmed.
+  cover: 'Cover up anything not needed to show who you are. Only your landlord sees the copy. We delete it on the same timetable as your other verification documents (see our privacy notice).',
+  uploadLabel: 'Upload a document',
+};
+export const identityNotCompleted = reason => `Your identity check with Stripe did not complete: ${reason}. You can try again, or use another way instead. This does not count against you, and your landlord is not told the reason.`;
+// 7D: landlord-facing wording. Beside the switch, on the landlord's view, and neutral result lines only.
+export const IDENTITY_LANDLORD_SWITCH = 'Identity check with Stripe is not a Right to Rent check. It does not give you a statutory excuse against a civil penalty. You must still check the right to rent of every adult who will live in the home, in the same way, by a route the Home Office allows, before the tenancy starts. Your tenant can choose Stripe or upload a document for you to review instead; treat both the same.';
+export const IDENTITY_NOT_RTR = 'A Stripe check is not a Right to Rent check and gives no statutory excuse. Your tenant can choose Stripe or upload a document for you to review instead; treat both the same.';
+export const IDENTITY_TEST_MODE = 'Test mode: Stripe Identity runs with Stripe’s test data here. Use only Stripe’s test documents and outcomes, never a real document or a real person’s face.';
+// Stripe's last_error codes in plain English, for the TENANT only (the landlord is never told the reason).
+const ID_ERRORS = {
+  consent_declined: 'you chose not to continue at Stripe', document_expired: 'the document has expired', document_unverified_other: 'the document could not be checked',
+  document_type_not_supported: 'that type of document is not accepted', selfie_face_mismatch: 'the selfie and the document photo could not be matched', selfie_unverified_other: 'the selfie could not be checked',
+  selfie_manipulated: 'the selfie could not be used', selfie_document_missing_photo: 'the document has no photo to compare', under_supported_age: 'Stripe could not complete the check for your age group', abandoned: 'the check was not finished',
+  device_not_supported: 'your device could not take a live photo', country_not_supported: 'that document is not supported',
+};
+export const identityError = code => ID_ERRORS[code] || 'the check was not finished';
+const DOC_TYPES = { passport: 'passport', driving_license: 'driving licence', id_card: 'identity card' };
+export const docTypeLabel = k => DOC_TYPES[k] || k || '';
+const dayLabel = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' });
+// The landlord's neutral line (7D). No error code, document type, issuing country, score or "failed".
+export function identityLandlordLine(rec, { declined = false } = {}) {
+  if (declined) return 'Identity: your tenant chose to upload a document for you to review';
+  if (rec?.status === 'verified') {
+    const name = rec.nameMatch === true ? ' · Name matches the invitation' : rec.nameMatch === false ? ' · Name differs from the invitation: ask your tenant (married names, spelling and translated names often differ)' : '';
+    return `Identity: confirmed with Stripe${rec.verifiedAt ? ` on ${dayLabel(rec.verifiedAt)}` : ''}${name}`;
+  }
+  return 'Identity: not yet completed';
+}
+// The landlord's view of a record (what the report holds): nothing beyond the neutral outcome and the name result.
+export const identityLandlordView = (rec, { declined = false } = {}) => ({ provider: IDENTITY_PROVIDER.name, confirmed: !declined && rec?.status === 'verified', verifiedOn: !declined && rec?.status === 'verified' && rec.verifiedAt ? new Date(rec.verifiedAt).toISOString().slice(0, 10) : null,
+  nameMatch: !declined && rec?.status === 'verified' ? rec.nameMatch ?? null : null, chosenRoute: declined ? 'upload' : 'stripe', line: identityLandlordLine(rec, { declined }) });
+// The tenant's view of their own record (the reason in plain words, the document type).
+export const identityTenantRecord = rec => (rec ? { status: rec.status, verifiedAt: rec.verifiedAt || null, documentType: docTypeLabel(rec.documentType), nameMatch: rec.nameMatch ?? null, dobMatch: rec.dobMatch ?? null,
+  notCompleted: ['requires_input', 'canceled'].includes(rec.status) && !rec.withdrawnAt ? identityNotCompleted(identityError(rec.lastError || (rec.status === 'canceled' ? 'abandoned' : ''))) : null,
+  consentAt: rec.consentAt || null, withdrawnAt: rec.withdrawnAt || null, redactionRequestedAt: rec.redactionRequestedAt || null } : null);
 
 /* ---------------- answers ---------------- */
 export const RTR_ROUTES = [['share_code', 'Home Office share code (my landlord checks it on GOV.UK)'], ['documents', 'Documents my landlord checks in person'], ['help', 'I can’t show documents (my landlord uses the Home Office Landlord Checking Service)']];
@@ -129,7 +210,8 @@ export function cleanAnswers(kind, a = {}) {
   switch (kind) {
     case 'personal': return { legalName: str(a.legalName, 120), otherNames: str(a.otherNames, 200), dob: isDate(a.dob) ? a.dob : '', phone: str(a.phone, 40), currentAddress: str(a.currentAddress, 300), currentSince: isDate(a.currentSince) ? a.currentSince : '', previousAddresses: str(a.previousAddresses, 1000) };
     case 'right_to_rent': return { route: oneOf(a.route, RTR_ROUTES), shareCode: str(a.shareCode, 20).toUpperCase().replace(/[^A-Z0-9]/g, ''), dob: isDate(a.dob) ? a.dob : '', otherAdults: str(a.otherAdults, 300), note: str(a.note, 500) };
-    case 'identity': return { note: str(a.note, 300) };
+    // The tenant can only choose the upload route here; method 'stripe' is set by the server from Stripe's result.
+    case 'identity': return { method: a.method === 'upload' ? 'upload' : '', declinedStripe: !!a.declinedStripe, note: str(a.note, 300) };
     case 'address': return { evidence: oneOf(a.evidence, [['document'], ['explain']]), explanation: str(a.explanation, 800) };
     case 'employment': return { status: oneOf(a.status, EMPLOYMENT), employer: str(a.employer, 120), jobTitle: str(a.jobTitle, 120), since: isDate(a.since) ? a.since : '', note: str(a.note, 500) };
     case 'income': return {
@@ -157,6 +239,7 @@ export function missingFor(kind, a = {}, docCount = 0) {
       need(a.route, 'How your right to rent can be checked');
       if (a.route === 'share_code') { need(/^[A-Z0-9]{9}$/.test(a.shareCode || '') || a.shareCodeDeleted, 'A 9-character share code from GOV.UK'); need(a.dob || a.shareCodeDeleted, 'Your date of birth (for the share code check)'); }
       break;
+    case 'identity': if (a.method === 'stripe') need(a.stripeVerified, 'Your identity check with Stripe'); break;
     case 'address': need(a.evidence, 'How you will show your address'); if (a.evidence === 'explain') need(a.explanation, 'An explanation'); break;
     case 'employment': need(a.status, 'Your work status'); if (['employed', 'self_employed'].includes(a.status)) need(a.employer, a.status === 'employed' ? 'Your employer' : 'Your business name'); break;
     case 'income':
@@ -242,10 +325,13 @@ export const AFFORDABILITY_NOTE = 'Illustrative reference, not a threshold: mont
 // Builds the report content from frozen inputs. Pure: the same inputs give the same content (and hash).
 // rows: { [kind]: { state, review, reviewNote, reviewBy, reviewAt, verifiedGross, answers, updatedAt } }
 // docs: [{ id, check, name, type, at }]; rtr: records; condition: t.verify.condition; reference: landlord's record
-export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0, condition, reference = null }) {
+// identity: the landlord's neutral view of the Stripe Identity record (identityLandlordView) or null; stripeIdentity: the
+// landlord asked for it and it runs here.
+export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0, condition, reference = null, identity = null, stripeIdentity = false }) {
   const answers = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.answers || {}]));
-  const checks = CHECKS.filter(([kind]) => isShown(kind, answers, condition) || rows[kind]?.state === 'submitted').map(([kind, label]) => {
-    const row = rows[kind], required = isRequired(kind, answers, condition);
+  const opts = { stripeIdentity };
+  const checks = CHECKS.filter(([kind]) => isShown(kind, answers, condition, opts) || rows[kind]?.state === 'submitted').map(([kind, label]) => {
+    const row = rows[kind], required = isRequired(kind, answers, condition, opts);
     let status = checkStatus(row, required);
     const sources = docs.filter(d => d.check === kind).map(d => ({ type: 'document', id: d.id, name: d.name, evidence: evidenceLabel(kind, d.type), at: d.at }));
     if (row?.state === 'submitted') sources.unshift({ type: 'declared', text: 'Answers from the tenant', at: row.updatedAt });
@@ -256,6 +342,12 @@ export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0,
       out.status = r.status; out.recorded = r.recorded; out.expected = r.expected;
       out.adults = r.adults.map(a => ({ name: a.name, status: a.status, method: a.record?.method || null, result: a.record?.result || null, checkedOn: a.record?.checkedOn || null, by: a.record?.by || null }));
       out.tenantRoute = row?.answers?.route || null;
+    }
+    if (kind === 'identity' && identity) {
+      sources.push({ type: 'provider', provider: identity.provider, text: identity.line, at: null });
+      out.identity = { ...identity };
+      if (identity.confirmed && row?.answers?.method === 'stripe' && row.state === 'submitted' && !row.review) out.status = 'provider_verified';
+      out.notRightToRent = IDENTITY_NOT_RTR;
     }
     if (kind === 'reference' && reference) sources.push({ type: 'reference', text: 'Reference answers recorded by the landlord', at: reference.at });
     return out;
@@ -269,6 +361,7 @@ export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0,
   if (rows.credit?.answers?.provide !== 'yes') notes.push('No credit report: it is optional, and a missing UK credit history is not a reason to refuse.');
   if (rows.rental_history?.answers?.firstTime) notes.push('First-time renter: offer alternative evidence rather than treating it as negative.');
   if (rows.reference?.answers?.available === 'no') notes.push('No previous landlord reference: treat it as a gap to explore.');
+  if (identity) notes.push(IDENTITY_NOT_RTR);
   const rtrCheck = checks.find(c => c.kind === 'right_to_rent');
   return {
     rent, policy: POLICY_VERSION, checks,

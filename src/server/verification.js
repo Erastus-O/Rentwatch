@@ -18,6 +18,15 @@
 //   - Right to Rent is never "verified" by RentWatch: the landlord records the route, the result and the date for every
 //     adult; the share code is deleted when the landlord records the tenant's check (C4, C6);
 //   - retention: retentionSweep follows TV_RETENTION, inert until the Founder approves it, paused by a legal hold (C12).
+//
+// Identity by Stripe Identity (Founder decision 28 Dec 2026, TEST MODE ONLY; src/server/identity-stripe.js; CLO DPIA
+// addendum 1): when the adapter runs here and the landlord asked for it, the tenant's Identity step offers Stripe's
+// hosted document and live-selfie check after the consent screen (7A: separate, unticked, versioned), with "Use another
+// way" (upload and landlord review, 7B) of equal standing at every point. tv_identity keeps the session id, status, last
+// error code (tenant only), document type (never shown to the landlord), verified-at, name and date-of-birth match
+// booleans and the consent record (given, declined, withdrawn). Never the issuing country or anything else Stripe
+// returns. redactionSweep asks Stripe to redact sessions (IDENTITY_SETTINGS.redaction). Never a Right to Rent check.
+// Without the adapter the Identity step is today's upload flow.
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { uid, sha256, bad, notFound, conflict, HttpError } from './repo.js';
 import { hashPassword } from './auth.js';
@@ -25,6 +34,7 @@ import { newTenancyDoc, setupStep } from './commands.js';
 import { simplePdf } from './pdf.js';
 import { now, T0, addDays, gbp, fD, contactRestricted, TERMS_VERSION } from '../shared/domain.js';
 import * as V from '../shared/verification.js';
+import { pickSession, nameMatches, dobMatches } from './identity-stripe.js';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tv_checks (
@@ -66,11 +76,19 @@ CREATE TABLE IF NOT EXISTS tv_stepups (
 CREATE TABLE IF NOT EXISTS tv_staff_grants (
   id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, action_id TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tv_identity (
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq INTEGER NOT NULL, provider TEXT NOT NULL, session_id TEXT UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('created','requires_input','processing','verified','canceled','declined')),
+  last_error TEXT, document_type TEXT, name_match INTEGER, dob_match INTEGER, verified_at INTEGER, final_at INTEGER,
+  consent_version TEXT, consent_at INTEGER, declined_at INTEGER, withdrawn_at INTEGER, redaction_requested_at INTEGER, redacted_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_identity_tenancy ON tv_identity(tenancy_id, seq);
 CREATE TABLE IF NOT EXISTS tv_deletions (
   id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, count INTEGER NOT NULL, rule TEXT NOT NULL, at INTEGER NOT NULL
 );
 `;
-const TABLES = ['tv_checks', 'tv_documents', 'tv_reports', 'tv_decisions', 'tv_rtr', 'tv_messages', 'tv_access', 'tv_stepups', 'tv_staff_grants', 'tv_deletions'];
+const TABLES = ['tv_checks', 'tv_documents', 'tv_reports', 'tv_decisions', 'tv_rtr', 'tv_messages', 'tv_access', 'tv_stepups', 'tv_staff_grants', 'tv_identity', 'tv_deletions'];
 
 // A fictional tenant part-way through verification, for the demo.
 export const DEMO_VERIFY = { email: 'riley.morgan@example.com', password: 'tenant-verify-2026', name: 'Riley Morgan' };
@@ -145,9 +163,11 @@ const cleanName = (name, mime) => {
   return base.toLowerCase().endsWith(EXT[mime]) || (mime === 'image/jpeg' && /\.jpe?g$/i.test(base)) ? base : base.replace(/\.[a-z0-9]{1,5}$/i, '') + EXT[mime];
 };
 
-/* ---------- provider adapters (C15): interfaces only, never registered, never reachable ---------- */
+/* ---------- provider adapters (C15): live adapters are interfaces only, never registered, never reachable ----------
+   The one exception is Stripe Identity in TEST MODE (src/server/identity-stripe.js, Founder decision 28 Dec 2026),
+   passed in as `identity`; the live identity adapter below still refuses. */
 export const PROVIDERS = Object.freeze({
-  identity: Object.freeze({ name: 'identity (for example Stripe Identity)', live: () => V.LIVE.identity_provider_live, start() { throw new Error('No identity provider is enabled. Contracts and approval are needed first.'); } }),
+  identity: Object.freeze({ name: 'identity, live (for example Stripe Identity in live mode)', live: () => V.LIVE.identity_provider_live, start() { throw new Error('No identity provider is enabled. Contracts and approval are needed first.'); } }),
   openBanking: Object.freeze({ name: 'Open Banking (for example TrueLayer or Plaid)', live: () => V.LIVE.open_banking_live, start() { throw new Error('No Open Banking provider is enabled. Contracts and approval are needed first.'); } }),
   credit: Object.freeze({ name: 'credit reference (for example Experian or Equifax)', live: () => V.LIVE.credit_provider_live, start() { throw new Error('No credit reference provider is enabled. Contracts and approval are needed first.'); } }),
 });
@@ -158,7 +178,7 @@ const FINAL = ['approved', 'signed', 'released'];
 const STEPUP_MS = 15 * 60e3;
 const GRANT_MAX_HOURS = 24;
 
-export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey, demo = false, clock = now, appLink = h => `/app#${h}`, ctxFor }) {
+export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey, demo = false, clock = now, appLink = h => `/app#${h}`, ctxFor, identity = null, identitySettings = V.IDENTITY_SETTINGS }) {
   const S = makeDocSealer(docKey);
   db.exec(SCHEMA);
   // A staff member opening verification documents needs a second person's approval, for a limited time (C11).
@@ -182,6 +202,16 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   const accessOf = tid => db.all('SELECT * FROM tv_access WHERE tenancy_id = ? ORDER BY at DESC LIMIT 200', tid).map(a => ({ action: a.action, document: a.document_id, who: a.actor_type === 'staff' ? 'RentWatch operations' : a.actor_type === 'landlord' ? 'Your landlord' : 'You', name: a.actor_name, type: a.actor_type, reason: a.reason, at: a.at }));
   const logAccess = (tid, action, actorType, actorId, actorName, { doc = null, reason = null } = {}) =>
     db.run('INSERT INTO tv_access (id, tenancy_id, document_id, action, actor_type, actor_id, actor_name, reason, at) VALUES (?,?,?,?,?,?,?,?,?)', uid(), tid, doc, action, actorType, actorId, actorName, reason, clock());
+  // Stripe Identity: on for a tenancy when the adapter runs here and the landlord asked for it.
+  const stripeOn = t => !!(identity && t?.verify?.stripeIdentity);
+  const optsFor = t => ({ stripeIdentity: stripeOn(t) });
+  const idRow = r => r && ({ id: r.id, tenancyId: r.tenancy_id, sessionId: r.session_id, status: r.status, lastError: r.last_error, documentType: r.document_type,
+    nameMatch: r.name_match == null ? null : !!r.name_match, dobMatch: r.dob_match == null ? null : !!r.dob_match, verifiedAt: r.verified_at, finalAt: r.final_at,
+    consentVersion: r.consent_version, consentAt: r.consent_at, declinedAt: r.declined_at, withdrawnAt: r.withdrawn_at, redactionRequestedAt: r.redaction_requested_at, redactedAt: r.redacted_at, createdAt: r.created_at, updatedAt: r.updated_at });
+  // The latest Stripe session for a tenancy (decline-only records have no session).
+  const latestSession = tid => idRow(db.get('SELECT * FROM tv_identity WHERE tenancy_id = ? AND session_id IS NOT NULL ORDER BY seq DESC LIMIT 1', tid));
+  const nextSeq = tid => (db.get('SELECT MAX(seq) AS n FROM tv_identity WHERE tenancy_id = ?', tid)?.n || 0) + 1;
+  const identityAnswers = tid => { const r = db.get(`SELECT answers FROM tv_checks WHERE tenancy_id = ? AND kind = 'identity'`, tid); return r ? S.open(r.answers) || {} : {}; };
   const message = (tid, side, text, kind = null) => db.run('INSERT INTO tv_messages (id, tenancy_id, side, text, kind, at) VALUES (?,?,?,?,?,?)', uid(), tid, side, S.seal(text), kind, clock());
 
   /* ---------- access ---------- */
@@ -205,7 +235,10 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   const tenantNameOf = t => t.tenant.name;
   function reportInputs(t) {
     const rows = rowsOf(t.id);
-    return { rent: t.rent, tenantName: tenantNameOf(t), rows, docs: docsOf(t.id).map(d => ({ id: d.id, check: d.check, type: d.type, name: d.name, at: d.at })), rtr: rtrOf(t.id), adultCount: t.verify.adultCount || 0, condition: t.verify.condition || null, reference: rows.reference?.landlordRecord || null };
+    // The landlord's neutral Stripe line only (addendum 7D): no error, document type, issuing country or score.
+    const idv = stripeOn(t) ? V.identityLandlordView(latestSession(t.id), { declined: rows.identity?.answers?.method === 'upload' && !!rows.identity?.answers?.declinedStripe }) : null;
+    return { rent: t.rent, tenantName: tenantNameOf(t), rows, docs: docsOf(t.id).map(d => ({ id: d.id, check: d.check, type: d.type, name: d.name, at: d.at })), rtr: rtrOf(t.id), adultCount: t.verify.adultCount || 0, condition: t.verify.condition || null, reference: rows.reference?.landlordRecord || null,
+      identity: idv, stripeIdentity: stripeOn(t) };
   }
   // A new version whenever the content changes; earlier decisions then refer to a stale version.
   function refreshReport(t) {
@@ -236,8 +269,9 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   /* ---------- views ---------- */
   function checksView(t, rows, docs, { tenant }) {
     const answers = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.answers]));
-    return V.CHECKS.filter(([k]) => V.isShown(k, answers, t.verify.condition) || rows[k]).map(([kind, label]) => {
-      const row = rows[kind], d = docs.filter(x => x.check === kind), required = V.isRequired(kind, answers, t.verify.condition);
+    const o = optsFor(t);
+    return V.CHECKS.filter(([k]) => V.isShown(k, answers, t.verify.condition, o) || rows[k]).map(([kind, label]) => {
+      const row = rows[kind], d = docs.filter(x => x.check === kind), required = V.isRequired(kind, answers, t.verify.condition, o);
       const status = kind === 'right_to_rent' ? (row?.state === 'submitted' ? 'submitted' : 'missing') : V.checkStatus(row, required);
       return { kind, label, required, state: row?.state || 'not_started', status, review: row?.review || null, reviewNote: row?.reviewNote || '', missing: V.missingFor(kind, row?.answers || {}, d.length),
         docCount: d.length, ...(tenant ? { answers: row?.answers || {}, documents: d } : {}), notice: V.STEP_NOTICES[kind] || null };
@@ -256,7 +290,16 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       messages: messagesOf(t.id), access: accessOf(t.id).filter(a => a.type !== 'tenant'), stepUp, reference: ref || null,
       canSubmit: V.TENANT_EDIT.includes(t.verify.stage) && t.verify.stage !== 'submitted',
       landlord: t.orgName, address: t.address, rent: t.rent, start: t.start,
+      identity: stripeOn(t) ? identityTenantView(t, rows) : null,
     };
+  }
+  // What the tenant's Identity step needs for the Stripe route (addendum 7A, 7B).
+  function identityTenantView(t, rows) {
+    const rec = latestSession(t.id), a = rows.identity?.answers || {};
+    return { provider: V.IDENTITY_PROVIDER.name, testMode: true, testNote: V.IDENTITY_TEST_MODE, route: a.method === 'upload' ? 'upload' : 'stripe',
+      record: V.identityTenantRecord(rec), canStart: V.TENANT_EDIT.includes(t.verify.stage) && (!rec || !['processing', 'verified'].includes(rec.status) || !!rec.withdrawnAt),
+      canRefresh: !!rec?.sessionId && !rec.withdrawnAt && ['created', 'requires_input', 'processing'].includes(rec.status),
+      screen: V.IDENTITY_CONSENT_SCREEN, alternative: V.IDENTITY_ALTERNATIVE, noticeVersion: V.IDENTITY_NOTICE_VERSION };
   }
   function ownerState(t) {
     const rows = rowsOf(t.id), docs = docsOf(t.id), report = currentReport(t.id);
@@ -269,6 +312,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       messages: messagesOf(t.id), access: accessOf(t.id), condition: t.verify.condition || null, deadline: t.verify.deadline || null,
       reviewOpen: t.verify.reviewOpen || null, agreement: t.verify.agreement || null, initialRent: t.verify.initialRent || null,
       tenantJoined: !!t.tenantUser, composerGuidance: V.COMPOSER_GUIDANCE,
+      identity: stripeOn(t) ? { ...V.identityLandlordView(latestSession(t.id), { declined: rows.identity?.answers?.method === 'upload' && !!rows.identity?.answers?.declinedStripe }), notRightToRent: V.IDENTITY_NOT_RTR, testNote: V.IDENTITY_TEST_MODE } : null,
     };
   }
 
@@ -282,6 +326,9 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       const old = prev ? S.open(prev.answers) || {} : {};
       const answers = V.cleanAnswers(kind, body.answers || {});
       if (kind === 'right_to_rent' && old.shareCodeDeleted && !answers.shareCode) { answers.shareCodeDeleted = true; answers.dob = ''; }
+      // Identity: the Stripe result is the server's to set; the tenant's own saves are the upload route.
+      if (kind === 'identity' && old.method === 'stripe' && !answers.method) Object.assign(answers, { method: 'stripe', stripeVerified: !!old.stripeVerified });
+      if (kind === 'identity' && old.declinedStripe) answers.declinedStripe = true;
       const docCount = db.get(`SELECT COUNT(*) AS n FROM tv_documents WHERE tenancy_id = ? AND check_kind = ? AND status = 'current'`, t.id, kind).n;
       const missing = V.missingFor(kind, answers, docCount);
       if (body.submit && missing.length) throw bad('Still needed: ' + missing.join('; ') + '.');
@@ -346,7 +393,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       if (!['in_progress', 'evidence_requested', 'conditional'].includes(t.verify.stage)) throw conflict(t.verify.stage === 'submitted' ? 'Already sent to your landlord. Any change you make updates the report.' : 'Your verification can’t be sent at this stage.');
       if (!body.confirm) throw bad('Tick to confirm your evidence is genuine and your own.');
       const rows = rowsOf(t.id), docs = docsOf(t.id), answers = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.answers]));
-      const gaps = V.CHECKS.filter(([k]) => V.isRequired(k, answers, t.verify.condition)).filter(([k]) => rows[k]?.state !== 'submitted' || rows[k]?.review === 'requested' || V.missingFor(k, rows[k].answers, docs.filter(d => d.check === k).length).length).map(([, l]) => l);
+      const gaps = V.CHECKS.filter(([k]) => V.isRequired(k, answers, t.verify.condition, optsFor(t))).filter(([k]) => rows[k]?.state !== 'submitted' || rows[k]?.review === 'requested' || V.missingFor(k, rows[k].answers, docs.filter(d => d.check === k).length).length).map(([, l]) => l);
       for (const [k, r] of Object.entries(rows)) if (r.review === 'requested' && !gaps.includes(V.checkLabel(k))) gaps.push(V.checkLabel(k));
       if (gaps.length) throw bad('Finish these steps first: ' + gaps.join(', ') + '.');
       const again = !!t.verify.reportStarted;
@@ -415,6 +462,140 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     if (!db.get('SELECT id FROM tv_stepups WHERE user_id = ? AND expires_at > ?', user.id, clock())) throw new HttpError(403, 'Enter the code we email you to open your documents.', { stepUp: true });
     logAccess(t.id, 'document.view', 'tenant', user.id, user.name, { doc: d.id });
     return fileOut(d);
+  }
+
+  /* ---------- identity by Stripe Identity (test mode only; CLO DPIA addendum 1) ---------- */
+  const idOn = t => { if (!stripeOn(t)) throw notFound(); return t; };
+  const setIdentityAnswers = (t, answers, state = 'draft') => {
+    const prev = db.get(`SELECT id FROM tv_checks WHERE tenancy_id = ? AND kind = 'identity'`, t.id);
+    if (prev) db.run('UPDATE tv_checks SET state = ?, answers = ?, review = NULL, review_note = NULL, review_by = NULL, review_at = NULL, notice_version = ?, privacy_version = ?, updated_at = ? WHERE id = ?', state, S.seal(answers), V.IDENTITY_NOTICE_VERSION, TERMS_VERSION, clock(), prev.id);
+    else db.run(`INSERT INTO tv_checks (id, tenancy_id, kind, state, answers, notice_version, privacy_version, updated_at, created_at) VALUES (?,?, 'identity', ?,?,?,?,?,?)`, uid(), t.id, state, S.seal(answers), V.IDENTITY_NOTICE_VERSION, TERMS_VERSION, clock(), clock());
+  };
+  // The date of birth the tenant gave us, if any (D15: compare only where given).
+  const givenDob = tid => { const r = rowsOf(tid); return r.personal?.answers?.dob || r.right_to_rent?.answers?.dob || ''; };
+  const STRIPE_URL = /^https:\/\/verify\.stripe\.com\//;
+
+  // The tenant ticks the separate consent box (7A), then goes to Stripe's hosted flow.
+  async function identityStart(user, body) {
+    const t = idOn(forTenant(user));
+    if (!V.TENANT_EDIT.includes(t.verify.stage)) throw conflict('Your verification can’t be changed at this stage.');
+    if (body.consent !== true) throw bad('Tick the box to agree, or choose "Use another way".');
+    const prev = latestSession(t.id);
+    if (prev && !prev.withdrawnAt && prev.status === 'verified') throw conflict('Your identity is already confirmed with Stripe.');
+    if (prev && !prev.withdrawnAt && prev.status === 'processing') throw conflict('Stripe is still checking. Press "Check again" in a moment.');
+    // An earlier unfinished session is cancelled (best effort; the redaction job catches anything left).
+    if (prev?.sessionId && ['created', 'requires_input'].includes(prev.status)) {
+      try { await identity.cancel(prev.sessionId); } catch { /* already finished or expired */ }
+      db.run(`UPDATE tv_identity SET status = 'canceled', final_at = COALESCE(final_at, ?), updated_at = ? WHERE id = ?`, clock(), clock(), prev.id);
+    }
+    const id = 'idv_' + uid();
+    db.run(`INSERT INTO tv_identity (id, tenancy_id, seq, provider, status, consent_version, consent_at, created_at, updated_at) VALUES (?,?,?, 'stripe', 'created', ?,?,?,?)`, id, t.id, nextSeq(t.id), V.IDENTITY_NOTICE_VERSION, clock(), clock(), clock());
+    let session;
+    try { session = await identity.createSession({ tenancyId: t.id, recordId: id }); }
+    catch (e) { db.run(`UPDATE tv_identity SET status = 'canceled', final_at = ?, updated_at = ? WHERE id = ?`, clock(), clock(), id); throw e; }
+    if (!session?.id || !STRIPE_URL.test(String(session.url || ''))) { db.run(`UPDATE tv_identity SET status = 'canceled', final_at = ?, updated_at = ? WHERE id = ?`, clock(), clock(), id); throw new HttpError(502, 'Stripe did not return a check to open. Try again, or use another way.'); }
+    const p = pickSession(session);
+    repo.mutate(t.id, tt => {
+      db.run('UPDATE tv_identity SET session_id = ?, status = ?, updated_at = ? WHERE id = ?', p.sessionId, p.status, clock(), id);
+      setIdentityAnswers(tt, { method: 'stripe', stripeVerified: false, declinedStripe: false, note: '' });
+      refreshReport(tt);
+      auditT(tt, tt.tenant.name, 'Tenant gave consent and started an identity check with Stripe (test mode).');
+      tt.rev++;
+    });
+    return { url: session.url };
+  }
+
+  // Applies Stripe's canonical session to our record: only the allowed fields; the outputs are compared and dropped.
+  function applySession(t, rec, session) {
+    const p = pickSession(session);
+    if (p.sessionId !== rec.sessionId || p.metadata.verification !== rec.id || p.metadata.tenancy !== t.id) return { quarantine: 'Identity session does not match its record' };
+    let nm = rec.nameMatch, dm = rec.dobMatch;
+    if (p.status === 'verified' && p.outputs) {
+      const rows = rowsOf(t.id);
+      if (identitySettings.storeNameMatch) nm = nameMatches(rows.personal?.answers?.legalName || t.tenant.name, p.outputs);
+      if (identitySettings.storeDobMatch) dm = dobMatches(givenDob(t.id), p.outputs);
+    }
+    p.outputs = null; // discarded: never stored, logged or returned
+    const final = ['verified', 'canceled'].includes(p.status);
+    db.run(`UPDATE tv_identity SET status = ?, last_error = ?, document_type = COALESCE(?, document_type), name_match = ?, dob_match = ?, verified_at = COALESCE(?, verified_at),
+      final_at = CASE WHEN ? = 1 THEN COALESCE(final_at, ?) ELSE final_at END, redacted_at = CASE WHEN ? = 1 THEN COALESCE(redacted_at, ?) ELSE redacted_at END, updated_at = ? WHERE id = ?`,
+      p.status, p.lastError, p.documentType, nm == null ? null : nm ? 1 : 0, dm == null ? null : dm ? 1 : 0, p.status === 'verified' ? (p.verifiedAt || clock()) : null,
+      final ? 1 : 0, clock(), p.redacted ? 1 : 0, clock(), clock(), rec.id);
+    // The Identity step follows the latest session, unless the tenant chose (or switched to) another way.
+    const latest = latestSession(t.id), a = identityAnswers(t.id);
+    if (latest?.id === rec.id && !rec.withdrawnAt && a.method !== 'upload' && V.TENANT_EDIT.includes(t.verify.stage)) {
+      setIdentityAnswers(t, { method: 'stripe', stripeVerified: p.status === 'verified', declinedStripe: false, note: '' }, p.status === 'verified' ? 'submitted' : 'draft');
+    }
+    if (p.status !== rec.status) auditT(t, 'RentWatch', `Identity check with Stripe: ${p.status === 'verified' ? 'confirmed' : 'not yet completed'}.`);
+    refreshReport(t);
+    t.rev++;
+    return { ok: true, status: p.status };
+  }
+
+  // Back from Stripe (/app#verify-return), or "Check again": works without any webhook.
+  async function identityRefresh(user) {
+    const t = idOn(forTenant(user));
+    const rec = latestSession(t.id);
+    if (rec?.sessionId && !rec.withdrawnAt && !rec.redactionRequestedAt) {
+      const session = await identity.retrieve(rec.sessionId, { withDob: !!givenDob(t.id) });
+      const r = repo.mutate(t.id, tt => applySession(tt, rec, session));
+      if (r?.quarantine) throw new HttpError(409, 'That identity check does not belong to this verification.');
+    }
+    const tt = repo.load(t.id);
+    return { ok: true, identity: identityTenantView(tt, rowsOf(t.id)) };
+  }
+
+  // A signed Stripe event from the inbox (src/server/collections.js). Never trusts the event body: re-fetches the session.
+  async function identityEvent(ev) {
+    const o = ev?.data?.object || {};
+    const rec = idRow(db.get('SELECT * FROM tv_identity WHERE session_id = ?', String(o.id || '')));
+    if (!rec) return { ignored: 'unknown identity session' };
+    if (ev.type === 'identity.verification_session.redacted') { db.run('UPDATE tv_identity SET redacted_at = COALESCE(redacted_at, ?), updated_at = ? WHERE id = ?', clock(), clock(), rec.id); return { ok: true, redacted: true }; }
+    if (rec.redactionRequestedAt) return { ignored: 'redaction requested' };
+    const session = await identity.retrieve(rec.sessionId, { withDob: !!givenDob(rec.tenancyId) });
+    return repo.mutate(rec.tenancyId, t => applySession(t, rec, session));
+  }
+
+  // "Use another way" (7B), at any point: records a decline, or withdraws consent (Art 7(3)): the Stripe check is
+  // cancelled and Stripe is asked to redact it at once. Never a negative for the landlord.
+  async function identityAnotherWay(user) {
+    const t = idOn(forTenant(user));
+    if (!V.TENANT_EDIT.includes(t.verify.stage)) throw conflict('Your verification can’t be changed at this stage.');
+    const rec = latestSession(t.id);
+    if (rec?.consentAt && !rec.withdrawnAt) {
+      db.run('UPDATE tv_identity SET withdrawn_at = ?, updated_at = ? WHERE id = ?', clock(), clock(), rec.id);
+      if (['created', 'requires_input'].includes(rec.status)) { try { await identity.cancel(rec.sessionId); db.run(`UPDATE tv_identity SET status = 'canceled', final_at = COALESCE(final_at, ?) WHERE id = ?`, clock(), rec.id); } catch { /* finished or expired */ } }
+      if (identitySettings.redaction.onWithdrawal) await requestRedaction(rec);
+    } else if (!rec) db.run(`INSERT INTO tv_identity (id, tenancy_id, seq, provider, status, declined_at, created_at, updated_at) VALUES (?,?,?, 'stripe', 'declined', ?,?,?)`, 'idv_' + uid(), t.id, nextSeq(t.id), clock(), clock(), clock());
+    return repo.mutate(t.id, tt => {
+      const old = identityAnswers(tt.id);
+      setIdentityAnswers(tt, { method: 'upload', declinedStripe: true, note: old.method === 'upload' ? old.note || '' : '' });
+      refreshReport(tt);
+      auditT(tt, tt.tenant.name, rec?.consentAt ? 'Tenant withdrew consent to the Stripe identity check and chose to upload a document instead.' : 'Tenant chose to upload an identity document instead of the Stripe check.');
+      tt.rev++;
+      return { ok: true };
+    });
+  }
+
+  async function requestRedaction(rec) {
+    try { await identity.redact(rec.sessionId); db.run('UPDATE tv_identity SET redaction_requested_at = ?, updated_at = ? WHERE id = ?', clock(), clock(), rec.id); return true; }
+    catch { return false; } // retried by the next sweep
+  }
+  // Redaction at Stripe (addendum 5, D18): 30 days after a final state, at once after a withdrawal, and unfinished sessions
+  // cancelled and redacted after 7 days. Paused while a review is open (legal hold). Test mode only: needs the adapter.
+  async function redactionSweep({ rules = identitySettings.redaction } = {}) {
+    if (!identity) return { ran: false, reason: 'Stripe Identity is not running here' };
+    const day = 864e5, out = [];
+    for (const r of db.all('SELECT * FROM tv_identity WHERE session_id IS NOT NULL AND redaction_requested_at IS NULL')) {
+      const rec = idRow(r), t = repo.load(rec.tenancyId);
+      if (t?.verify?.reviewOpen) continue; // legal hold
+      const final = ['verified', 'canceled'].includes(rec.status);
+      const due = (rec.withdrawnAt && rules.onWithdrawal) || (final && clock() - (rec.finalAt || rec.updatedAt) >= rules.finalDays * day) || (!final && clock() - rec.createdAt >= rules.unfinishedDays * day);
+      if (!due) continue;
+      if (!final && rec.status !== 'processing') { try { await identity.cancel(rec.sessionId); db.run(`UPDATE tv_identity SET status = 'canceled', final_at = COALESCE(final_at, ?) WHERE id = ?`, clock(), rec.id); } catch { /* finished meanwhile */ } }
+      if (await requestRedaction(rec)) out.push(rec.id);
+    }
+    return { ran: true, requested: out.length };
   }
 
   /* ---------- landlord actions ---------- */
@@ -748,6 +929,9 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
         shred(r.id, '', [], 'all documents', 'notLetMonthsAfterDecision');
         const n = db.run(`UPDATE tv_checks SET answers = ?, landlord_record = NULL WHERE tenancy_id = ?`, S.seal({ deleted: true }), r.id).changes;
         if (n) db.run('INSERT INTO tv_deletions (id, tenancy_id, item, count, rule, at) VALUES (?,?,?,?,?,?)', uid(), r.id, 'answers', n, 'notLetMonthsAfterDecision', clock());
+        // Stripe Identity records go with the report, once Stripe has been asked to redact the session (or there was none).
+        const k = db.run('DELETE FROM tv_identity WHERE tenancy_id = ? AND (session_id IS NULL OR redaction_requested_at IS NOT NULL)', r.id).changes;
+        if (k) db.run('INSERT INTO tv_deletions (id, tenancy_id, item, count, rule, at) VALUES (?,?,?,?,?,?)', uid(), r.id, 'identity check records', k, 'notLetMonthsAfterDecision', clock());
       }
       // Right to Rent copies stay for the tenancy and a year after it; other evidence goes after the period.
       if (v.stage === 'released' && v.releasedAt && clock() - v.releasedAt > p.evidenceDaysAfterInitialRent * day) shred(r.id, `AND check_kind <> 'right_to_rent'`, [], 'evidence after move-in', 'evidenceDaysAfterInitialRent');
@@ -792,7 +976,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     });
   }
 
-  return { on: true, forOwnerLoad: forOwner, tenantState, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
+  return { on: true, identityOn: !!identity, identityStart, identityRefresh, identityEvent, identityAnotherWay, redactionSweep, forOwnerLoad: forOwner, tenantState, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
     ownerAnswers, ownerDocument, review, recordRtr, adults, recordReference, decide, lapse, reopen, reviewOutcome, landlordMessage, agreement, initialRent,
     staffOpen, staffRequest, staffDocument, remindFollowUps, retentionSweep, wipe, seed, currentReport };
 }
@@ -811,6 +995,12 @@ export function mountVerification({ route, sroute, Vf, sendNow }) {
   route('POST', '/api/verification/review-request', withSend(({ user, body: b }) => Vf.askReview(user, b)), body);
   route('POST', '/api/verification/step-up', withSend(({ user }) => Vf.stepUpStart(user)), body);
   route('POST', '/api/verification/step-up/confirm', ({ user, body: b }) => Vf.stepUpConfirm(user, b), body);
+  // Stripe Identity (test mode only): registered only when the adapter runs on this server.
+  if (Vf.identityOn) {
+    route('POST', '/api/verification/identity/stripe/start', ({ user, body: b }) => Vf.identityStart(user, b), { ...body, async: true });
+    route('POST', '/api/verification/identity/stripe/refresh', ({ user }) => Vf.identityRefresh(user), { ...body, async: true });
+    route('POST', '/api/verification/identity/another-way', ({ user }) => Vf.identityAnotherWay(user), { ...body, async: true });
+  }
   // Landlord (organisation owner)
   route('GET', '/api/verification/tenancies/:id', ({ user, params }) => Vf.ownerState(Vf.forOwnerLoad(user, params.id)));
   route('GET', '/api/verification/tenancies/:id/checks/:kind', ({ user, params }) => Vf.ownerAnswers(user, params.id, params.kind));

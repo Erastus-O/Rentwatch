@@ -26,6 +26,8 @@ export default async function handler(req, res) {
   // landlord, and the deletion job, which does nothing until the periods are approved (TV_RETENTION).
   if (d.verification) await step('verification follow-ups', () => d.verification.remindFollowUps());
   if (d.verification) await step('verification retention', () => d.verification.retentionSweep());
+  // Stripe Identity (test mode only, where the adapter runs): ask Stripe to redact sessions per IDENTITY_SETTINGS.redaction.
+  if (d.verification?.identityOn) await step('identity redaction', () => d.verification.redactionSweep());
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify({ ok: true, done }));
 }

@@ -13,6 +13,7 @@ import { makeOnboarding } from './onboarding.js';
 import { makeLettings, mountLettings, lettingsMode } from './lettings.js';
 import { heldBack } from '../shared/release.js';
 import { makeVerification, mountVerification, DEMO_DOC_KEY } from './verification.js';
+import { identityConfig, makeStripeIdentity } from './identity-stripe.js';
 import { locked as verifyLocked, STAGES as VERIFY_STAGES } from '../shared/verification.js';
 import { renderPack } from './devpack.js';
 import { makeMailer, makeSealer } from './mailer.js';
@@ -76,7 +77,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt, verification: verificationOpt, verifyDocKey = process.env.VERIFY_DOC_KEY } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt, verification: verificationOpt, verifyDocKey = process.env.VERIFY_DOC_KEY, identity: identityOpt = {} } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -128,8 +129,18 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // held back and a document key of its own is set (VERIFY_DOC_KEY; demo mode has a local stand-in). Otherwise nothing
   // of it exists. The verification option (tests, the browser demo) can only turn it off.
   const verifyKey = verifyDocKey || (demo ? DEMO_DOC_KEY : null);
-  const verification = verificationOpt !== false && !heldBack(process.env.RW_HOLD_BACK).has('verification') && verifyKey
-    ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t) }) : null;
+  // Stripe Identity for the Identity step (src/server/identity-stripe.js): TEST MODE ONLY, where verification runs here,
+  // VERIFY_IDENTITY_PROVIDER=stripe and the Stripe key is a test key (a live key is refused); never on the website
+  // project. The identity option (tests) can set the provider, key, fetch and settings.
+  const verifyOn = verificationOpt !== false && !heldBack(process.env.RW_HOLD_BACK).has('verification') && !!verifyKey;
+  const idCfg = identityConfig({ provider: identityOpt.provider ?? process.env.VERIFY_IDENTITY_PROVIDER, secretKey: identityOpt.secretKey ?? stripeOpts?.secretKey ?? process.env.STRIPE_SECRET_KEY, surface: identityOpt.surface ?? process.env.RW_SURFACE });
+  if (verifyOn && idCfg.refusedLive) log('warn', 'Stripe Identity is off: ' + idCfg.reason);
+  const identity = verifyOn && idCfg.on ? makeStripeIdentity({ secretKey: identityOpt.secretKey ?? stripeOpts?.secretKey ?? process.env.STRIPE_SECRET_KEY, fetchImpl: identityOpt.fetchImpl, apiBase: identityOpt.apiBase, returnUrl: `${appUrl}/app#verify-return` }) : null;
+  const verification = verifyOn
+    ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}) }) : null;
+  // Stripe Identity events come through the signed platform webhook and the Stripe inbox; only a server running the
+  // adapter processes them (others leave them in the inbox).
+  if (verification?.identityOn) collections.setIdentityHandler(ev => verification.identityEvent(ev));
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification };
@@ -211,7 +222,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     return {
       db, repo, outbox, receipts, user, plan: t?.orgId ? billing.get(t.orgId) : null, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
-      appUrl, verificationOn: !!verification,
+      appUrl, verificationOn: !!verification, identityOn: !!verification?.identityOn,
       ...extra,
     };
   }
@@ -247,7 +258,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const org = db.get('SELECT * FROM orgs WHERE id = ?', user.org_id);
     const ids = db.all('SELECT id FROM tenancies WHERE org_id = ? ORDER BY created_at', user.org_id).map(r => r.id);
     return {
-      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}), ...(verification ? { verification: true } : {}),
+      serverNow: now(), demo, stripe: stripe.enabled, user: publicUser(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}), ...(verification ? { verification: true, ...(verification.identityOn ? { verifyIdentity: 'stripe' } : {}) } : {}),
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),

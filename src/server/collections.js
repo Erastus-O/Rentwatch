@@ -72,6 +72,7 @@ const DAY = 86400e3;
 // The real adapter on top of the existing Stripe client (src/server/stripe.js). Platform-account calls only: no
 // Stripe-Account header except for connected-account reads.
 // Each endpoint has its own signing secret (platform, connect). Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256>.
+const IDENTITY_EVENT = /^identity\.verification_session\./;
 export function verifyStripeSignature(raw, header, secret, tolerance = 300, clock = Date.now) {
   if (!secret) throw new HttpError(503, 'This Stripe webhook endpoint is not configured.');
   const parts = String(header || '').split(','), t = parts.find(p => p.startsWith('t='))?.slice(2), sigs = parts.filter(p => p.startsWith('v1=')).map(p => p.slice(3));
@@ -386,14 +387,20 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
     const ev = adapter.verify(raw, sig, scope);
     if (!ev?.id || !ev.type) throw bad('Invalid event.');
     if ((ev.livemode ? 'production' : 'test') !== env) throw bad('Event from the wrong environment.');
+    // Stripe Identity events are stored minimised (CLO DPIA addendum 1, G7): the handler re-fetches the session anyway.
+    const payload = IDENTITY_EVENT.test(ev.type) ? JSON.stringify({ id: ev.id, type: ev.type, livemode: !!ev.livemode, data: { object: { id: ev.data?.object?.id || null, object: 'identity.verification_session' } } }) : raw;
     try {
       db.run(`INSERT OR IGNORE INTO stripe_inbox (id, scope, env, event_id, account, type, object_id, payload, state, received_at) VALUES (?,?,?,?,?,?,?,?, 'received', ?)`,
-        'ev_' + uid(), scope, env, ev.id, ev.account || null, ev.type, ev.data?.object?.id || null, raw, clock());
+        'ev_' + uid(), scope, env, ev.id, ev.account || null, ev.type, ev.data?.object?.id || null, payload, clock());
     } catch { throw new HttpError(503, 'Could not store the event. Retry.'); }
     return { received: true };
   }
+  // Stripe Identity events go to the verification module, and only on a server that runs the adapter (the website
+  // project receives the webhook but leaves those events in the inbox for the app).
+  let identityHandler = null;
+  const setIdentityHandler = fn => { identityHandler = fn; };
   async function processInbox(limit = 50) {
-    const rows = db.all(`SELECT * FROM stripe_inbox WHERE state IN ('received','failed') AND attempts < 8 ORDER BY received_at LIMIT ?`, limit);
+    const rows = db.all(`SELECT * FROM stripe_inbox WHERE state IN ('received','failed') AND attempts < 8 AND (type NOT LIKE 'identity.%' OR ? = 1) ORDER BY received_at LIMIT ?`, identityHandler ? 1 : 0, limit);
     const out = [];
     for (const r of rows) {
       try {
@@ -410,6 +417,7 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
   }
   async function handle(scope, ev) {
     const o = ev.data?.object || {};
+    if (IDENTITY_EVENT.test(ev.type)) return scope === 'platform' && identityHandler ? identityHandler(ev) : { ignored: 'identity event' };
     switch (ev.type) {
       case 'account.updated': { const ra = db.get('SELECT * FROM receiving_accounts WHERE stripe_account = ? AND env = ?', o.id, env); if (!ra) return { quarantine: 'Unmapped account' }; await refreshAccount(ra.org_id); return { ok: true }; }
       case 'setup_intent.succeeded': case 'setup_intent.setup_failed': return confirmSetup(o.id);
@@ -554,5 +562,5 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
   const collectsHere = tid => !!db.get(`SELECT id FROM payer_bindings WHERE tenancy_id = ? AND state = 'active'`, tid);
 
   return { onboard, refreshAccount, changeReceiving, startMandate, confirmSetup, cancelMandate, ensureObligations, outstanding, reserve, dispatch, payNow, reportPayment, matchReport,
-    recoveryBlocks, receive, processInbox, reconcile, requestRefund, statement, current, collectsHere };
+    recoveryBlocks, receive, processInbox, setIdentityHandler, reconcile, requestRefund, statement, current, collectsHere };
 }

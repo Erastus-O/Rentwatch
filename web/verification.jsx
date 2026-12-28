@@ -115,6 +115,10 @@ export function TenantVerification() {
   const counted = shown.filter(c => c.required || c.state === 'submitted');
   const done = counted.filter(c => c.state === 'submitted' && !['requested', 'disputed'].includes(c.review)).length;
   const editable = V.TENANT_EDIT.includes(v.stage);
+  return <TenantVerificationBody v={v} t={t} shown={shown} sel={sel} counted={counted} done={done} editable={editable} setUI={setUI} />;
+}
+function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, setUI }) {
+  useStripeReturn();
   return (
     <>
       <div className="top"><div>
@@ -175,11 +179,65 @@ function TenantStatus({ v }) {
   );
 }
 
+/* Stripe Identity (test mode only; CLO DPIA addendum 1, wording 7A and 7B). The consent tick is separate and unticked;
+   "Use another way" is offered at every point with equal standing. */
+function StripeIdentityStep({ v, back }) {
+  const { act, toast } = useApp();
+  const idv = v.identity, rec = idv.record, sc = idv.screen, alt = idv.alternative;
+  const [ok, setOk] = useState(false), [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    try { const r = await api('POST', '/api/verification/identity/stripe/start', { consent: true }); location.assign(r.url); }
+    catch (e) { toast(e.message); setBusy(false); }
+  };
+  const confirmed = rec?.status === 'verified' && !rec.withdrawnAt;
+  const other = back || (() => act(() => api('POST', '/api/verification/identity/another-way'), 'You can upload a document instead'));
+  return (
+    <section className="panel tv-step" aria-labelledby="tv-step-h">
+      <h2 id="tv-step-h">{sc.title}</h2>
+      {idv.testMode && <Gate tone="info">{idv.testNote}</Gate>}
+      {confirmed && <Gate tone="ok" title="Identity confirmed with Stripe">Confirmed {fT(rec.verifiedAt)}{rec.documentType ? ` using your ${rec.documentType}` : ''}. {sc.changeMind}</Gate>}
+      {rec?.status === 'processing' && !rec.withdrawnAt && <Gate tone="info" title="Stripe is checking">This usually takes a few minutes. Press Check again to see the result.</Gate>}
+      {rec?.notCompleted && <Gate tone="wait">{rec.notCompleted}</Gate>}
+      {idv.canStart && !confirmed && <>
+        <p>{sc.intro}</p>
+        <h3>What happens if you use Stripe</h3>
+        <ul>{sc.whatHappens.map(x => <li key={x}>{x}</li>)}</ul>
+        <Note>{sc.notRightToRent}</Note>
+        <p>{sc.changeMind}</p>
+        <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
+        <Row>
+          <Btn kind="primary" disabled={!ok || busy} onClick={start}>{rec?.notCompleted ? 'Try again with Stripe' : sc.continueLabel}</Btn>
+          <Btn kind="secondary" onClick={other}>{sc.otherLabel}</Btn>
+        </Row>
+      </>}
+      {idv.canRefresh && <Row><Btn onClick={() => act(() => api('POST', '/api/verification/identity/stripe/refresh'), 'Updated')}>Check again</Btn></Row>}
+      <h3>{alt.title}</h3>
+      <p>{alt.text}</p>
+      {(!idv.canStart || confirmed) && <Row><Btn kind="secondary" onClick={other}>{sc.otherLabel}</Btn></Row>}
+      <small className="note">{sc.privacy} · Notice {idv.noticeVersion}</small>
+    </section>
+  );
+}
+// Back from Stripe's hosted page (/app#verify-return): fetch the result from Stripe (works without any webhook).
+function useStripeReturn() {
+  const { act, setUI } = useApp();
+  useEffect(() => {
+    if (location.hash !== '#verify-return') return;
+    history.replaceState(null, '', location.pathname);
+    setUI({ tvStep: 'identity' });
+    act(() => api('POST', '/api/verification/identity/stripe/refresh'), r => (r?.identity?.record?.status === 'verified' ? 'Identity confirmed with Stripe' : 'Back from Stripe'));
+  }, []);
+}
+
 function TenantStep({ c, v, next }) {
   const { run, toast, openDialog } = useApp();
   const fields = stepFields(c.kind, c.answers);
   const [vals, set] = useValues(fields);
   const [err, setErr] = useState('');
+  const [toStripe, setToStripe] = useState(false);
+  if (c.kind === 'identity' && (v.identity?.route === 'stripe' || toStripe)) return <StripeIdentityStep v={v} back={v.identity?.route === 'upload' ? () => setToStripe(false) : null} />;
+  const altIdv = c.kind === 'identity' && v.identity?.route === 'upload' ? v.identity : null;
   const save = async submit => {
     setErr('');
     try { await api('PUT', `/api/verification/checks/${c.kind}`, { answers: toAnswers(c.kind, trim(vals)), submit }); await run(async () => {}, submit ? 'Step complete' : 'Saved. You can continue later.'); if (submit) next(); }
@@ -190,6 +248,8 @@ function TenantStep({ c, v, next }) {
       <h2 id="tv-step-h">{c.label}</h2>
       {c.notice && <Note>{c.notice}</Note>}
       {c.kind === 'right_to_rent' && <Gate tone="info">This is not a check by RentWatch. Your landlord makes it and records the result.</Gate>}
+      {altIdv && <><p>{altIdv.alternative.text}</p><Note>{altIdv.alternative.cover}</Note>
+        {altIdv.canStart && <Row><Btn kind="tertiary" onClick={() => setToStripe(true)}>Use Stripe instead</Btn></Row>}</>}
       {c.reviewNote && ['requested', 'disputed'].includes(c.review) && <Gate tone="wait" title="From your landlord">{c.reviewNote}</Gate>}
       <form onSubmit={e => { e.preventDefault(); save(true); }} noValidate>
         <Fields fields={fields} values={vals} set={set} cols={2} />
@@ -383,6 +443,7 @@ export function LandlordVerification({ t }) {
           c.kind === 'right_to_rent' ? `${c.recorded} of ${c.expected} adults recorded${c.tenantRoute ? ` · tenant chose: ${(V.RTR_ROUTES.find(r => r[0] === c.tenantRoute) || [])[1]}` : ''}` : c.sources.filter(x => x.type !== 'declared').map(x => x.type === 'document' ? `${x.evidence} (${fD(new Date(x.at).toISOString().slice(0, 10))})` : x.type === 'landlord' ? `Your review${x.text ? ': ' + x.text : ''}` : x.text).join(' · ') || (c.status === 'not_requested' ? '' : 'Answers only'),
           <Row className="tight">{c.status !== 'not_requested' && <Btn size="xs" kind="tertiary" onClick={() => answers(c)}>Answers</Btn>}{c.kind !== 'right_to_rent' && c.status !== 'missing' && c.status !== 'not_requested' && !['approved', 'signed', 'released', 'declined', 'lapsed'].includes(s.stage) && <Btn size="xs" onClick={() => review(c)}>Review</Btn>}</Row>,
         ])} />
+        {s.identity && <Note>{s.identity.line}.{s.identity.testNote ? ` ${s.identity.testNote}` : ''}</Note>}
         {report.missing.length > 0 && <Note>Missing: {report.missing.join(', ')}.</Note>}
         {report.questioned.length > 0 && <Note>Questioned: {report.questioned.join(', ')}.</Note>}
         <h3>Affordability</h3>
@@ -401,6 +462,7 @@ export function LandlordVerification({ t }) {
 
       <Panel title="Right to Rent">
         <Note>{s.rtrNotice}</Note>
+        {s.identity && <Note>{s.identity.notRightToRent}</Note>}
         {s.rightToRent.length ? <Tbl label="Right to Rent records" cols={[{ h: 'Adult' }, { h: 'Route' }, { h: 'Result' }, { h: 'Checked' }, { h: 'Follow-up (only you see this)' }]} rows={s.rightToRent.map(r => [r.person, V.rtrMethodLabel(r.method), V.rtrResultLabel(r.result), `${fD(r.checkedOn)} by ${r.by}`, r.followUp ? fD(r.followUp) : '—'])} /> : <p>No check recorded yet.</p>}
         {!['released'].includes(s.stage) && <Row><Btn onClick={rtr}>Record a check</Btn></Row>}
       </Panel>

@@ -139,7 +139,9 @@ export function setupStep(t, body, ctx) {
     if (ctx.verificationOn) {
       if (d.verifyTenant) {
         if (!(t.start > T0())) throw bad('Verification is only for a tenancy that has not started yet. Change the start date on the Agreement step, or untick it.');
-        t.verify = { required: true, stage: 'setup' };
+        // "Ask the tenant to verify their identity with Stripe" (on by default; only where Stripe Identity runs, test
+        // mode). The landlord's request, not the tenant's consent: the tenant consents, or not, on their own screen.
+        t.verify = { required: true, stage: 'setup', ...(ctx.identityOn ? { stripeIdentity: d.stripeIdentity !== false && d.stripeIdentity !== 'false' } : {}) };
       } else t.verify = null;
     }
   }
@@ -151,7 +153,7 @@ export function setupStep(t, body, ctx) {
     if (!ctx.verificationOn) t.verify = null;
     if (t.verify?.required && !ctx.verificationActivation) {
       if (!(t.start > T0())) throw bad('Verification is only for a tenancy that has not started yet. Change the start date, or untick verification on the Invitation step.');
-      t.verify = { required: true, stage: 'awaiting_tenant', since: now() };
+      t.verify = { required: true, stage: 'awaiting_tenant', since: now(), ...(t.verify.stripeIdentity ? { stripeIdentity: true } : {}) };
       t.rev++;
       ctx.audit('Setup confirmed. The tenancy waits for tenant verification before it starts; no rent is charged until then.');
       let invite = null;

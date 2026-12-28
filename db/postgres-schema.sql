@@ -731,6 +731,15 @@ CREATE TABLE IF NOT EXISTS tv_staff_grants (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, action_id TEXT NOT NULL UNIQUE, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tv_identity (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq BIGINT NOT NULL, provider TEXT NOT NULL, session_id TEXT UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('created','requires_input','processing','verified','canceled','declined')),
+  last_error TEXT, document_type TEXT, name_match BIGINT, dob_match BIGINT, verified_at BIGINT, final_at BIGINT,
+  consent_version TEXT, consent_at BIGINT, declined_at BIGINT, withdrawn_at BIGINT, redaction_requested_at BIGINT, redacted_at BIGINT,
+  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_identity_tenancy ON tv_identity(tenancy_id, seq);
 CREATE TABLE IF NOT EXISTS tv_deletions (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, count BIGINT NOT NULL, rule TEXT NOT NULL, at BIGINT NOT NULL

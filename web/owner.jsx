@@ -10,7 +10,7 @@ import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
 import { DocumentBlock } from './documents.jsx';
-import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
+import { held as verifyHeld, STAGES as VERIFY_STAGES, IDENTITY_LANDLORD_SWITCH } from '../src/shared/verification.js';
 
 /* ---------- shared dialogs ---------- */
 export function inviteDialog({ openDialog, S }, code, expires) {
@@ -198,7 +198,7 @@ const CHANNELS = [['email', 'Email'], ['text', 'Text message'], ['post', 'Post (
 const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['easy read', 'Easy read'], ['translated', 'Translated']];
 const money = p => (p ? String(p / 100) : '');
 
-function stepFields(s, t, u, props = [], verification = false) {
+function stepFields(s, t, u, props = [], verification = false, stripeIdentity = false) {
   if (s === 0) return [
     { name: 'eng', type: 'checkbox', label: 'The property is in England.', value: !!t.scope.eng },
     { name: 'type', type: 'checkbox', label: 'It is a private assured periodic tenancy (not social housing, a lodger or a company let).', value: !!t.scope.type },
@@ -241,7 +241,9 @@ function stepFields(s, t, u, props = [], verification = false) {
     { name: 'sendInvite', type: 'checkbox', label: 'Send the invitation when I confirm.', value: !!u.verified, disabled: !u.verified },
     // Tenant verification (release area 'verification'): only for a tenancy that hasn't started.
     ...(verification && t.start > T0() ? [{ name: 'verifyTenant', type: 'checkbox', label: 'Verify this tenant before letting', value: !!t.verify?.required,
-      help: 'The tenant completes checks after creating their account; you review the evidence and decide. The tenancy starts once you approve, record the signed agreement and record the initial rent. Right to Rent applies to every adult who will live here, whether or not you verify.' }] : []),
+      help: 'The tenant completes checks after creating their account; you review the evidence and decide. The tenancy starts once you approve, record the signed agreement and record the initial rent. Right to Rent applies to every adult who will live here, whether or not you verify.' },
+    // Stripe Identity (test mode only, where it runs): on by default, per letting. The tenant still chooses.
+    ...(stripeIdentity ? [{ name: 'stripeIdentity', type: 'checkbox', label: 'Ask the tenant to verify their identity with Stripe', value: t.verify ? t.verify.stripeIdentity !== false : true, when: v => !!v.verifyTenant, help: IDENTITY_LANDLORD_SWITCH }] : [])] : []),
   ];
   return [{ name: 'confirm', type: 'checkbox', label: 'I confirm these details are correct. Rent charges start from the first due date.', value: false }];
 }
@@ -262,7 +264,7 @@ export function Setup() {
 function SetupStep({ t, s }) {
   const ctx = useApp();
   const { me, refresh, go, setUI, toast } = ctx;
-  const fields = stepFields(s, t, me, ctx.S.properties || [], !!ctx.S.verification);
+  const fields = stepFields(s, t, me, ctx.S.properties || [], !!ctx.S.verification, ctx.S.verifyIdentity === 'stripe');
   const extra = s === 3 ? [
     { name: 'openingAmount', label: 'Opening arrears (£)', type: 'number', value: money(t.opening?.amt), attrs: { min: 0, step: '0.01' } },
     { name: 'openingSource', label: 'Where this figure comes from', value: t.opening?.prov || '', attrs: { placeholder: 'For example, previous agent statement 30 Nov' } },
