@@ -294,7 +294,6 @@ export function Access() {
   // The other way in, under an "or" divider: what the social sign-in buttons are in other products.
   const ALT = {
     signup: ['I\'m a tenant with an invite', 'invite', 'Ticket'],
-    invite: ['Already joined? Sign in', 'tenant', 'LogIn'],
   }[group];
   const showAlt = ALT && ['signin', 'signup', 'invite'].includes(a);
 
@@ -304,7 +303,7 @@ export function Access() {
     <div className="auth-page">
       <div className="auth-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
       <div className="auth-col">
-    <div className={'auth auth-card' + (a === 'signin' || a === 'tenant' ? ' is-signin' : '')}>
+    <div className="auth auth-card is-signin">
       <Logo height={52} className="auth-logo" />
       {form}
       {google && (a === 'signin' || a === 'tenant') && <>
@@ -331,6 +330,10 @@ export function Access() {
     </div>
     {a === 'signin' && <button type="button" className="auth-tenancy" onClick={() => to('tenant')}>
       <span><b>Sign in to your tenancy account</b><small>Only tenants invited by the landlord can sign in</small></span>
+      <Icon name="ChevronRight" size="md" aria-hidden="true" />
+    </button>}
+    {group === 'invite' && <button type="button" className="auth-tenancy" onClick={() => to('tenant')}>
+      <span><b>Already joined?</b><small>Sign in to your tenancy account</small></span>
       <Icon name="ChevronRight" size="md" aria-hidden="true" />
     </button>}
     {a === 'tenant' && <button type="button" className="auth-tenancy" onClick={() => to('signin')}>
