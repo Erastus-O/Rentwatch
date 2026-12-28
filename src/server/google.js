@@ -240,7 +240,7 @@ export function makeGoogleSandbox({ accounts = [], clock = domainNow } = {}) {
       return `<li><a href="${esc(back({ code }))}"><b>${esc(a.name)}</b><br><span>${esc(a.email)}</span></a></li>`;
     }).join('');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in (sandbox)</title>
-<style>body{font:16px system-ui,sans-serif;color:#131313;background:#f6f6f8;margin:0;display:grid;place-items:center;min-height:100vh}main{background:#fff;border-radius:16px;padding:32px;max-width:420px;box-shadow:0 2px 12px #0001}h1{font-size:22px;margin:0 0 8px}p{color:#6e6e73;margin:0 0 20px}ul{list-style:none;padding:0;margin:0 0 20px}li a{display:block;padding:12px 16px;border:1px solid #ddd;border-radius:10px;margin-bottom:8px;color:inherit;text-decoration:none}li a:hover{border-color:#960061}span{color:#6e6e73;font-size:14px}</style></head>
+<style>body{font:16px system-ui,sans-serif;color:#131313;background:#f6f6f8;margin:0;display:grid;place-items:center;min-height:100vh}main{background:#fff;border-radius:16px;padding:32px;max-width:420px;box-shadow:0 2px 12px #0001}h1{font-size:22px;margin:0 0 8px}p{color:#6e6e73;margin:0 0 20px}ul{list-style:none;padding:0;margin:0 0 20px}li a{display:block;padding:12px 16px;border:1px solid #ddd;border-radius:10px;margin-bottom:8px;color:inherit;text-decoration:none}li a:hover{border-color:#540649}span{color:#6e6e73;font-size:14px}</style></head>
 <body><main><h1>Choose an account</h1><p>Sandbox: this stands in for Google in the RentWatch demo. The accounts are fictional and nothing leaves this server.</p><ul>${rows}</ul><a href="${esc(back({ error: 'access_denied' }))}">Cancel</a></main></body></html>`;
   }
 

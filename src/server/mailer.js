@@ -71,7 +71,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 // ignore stylesheets. Images load from the public website (EMAIL_ASSET_URL); with images off, the logo's alt text reads
 // "RentWatch" and the message still makes sense.
 const ASSETS = () => (process.env.EMAIL_ASSET_URL || 'https://rentwatch.org.uk/images/email').replace(/\/$/, '');
-const INK = '#131313', MUTED = '#6e6e73', PLUM = '#960061', PINK_BAND = '#fff6fb';
+const INK = '#131313', MUTED = '#6e6e73', PLUM = '#540649', PINK_BAND = '#fff6fb';
 export function renderEmail({ subject, body }) {
   const text = `${body}\n\n—\nRentWatch · rentwatch.org.uk\nThis is an automatic message about your RentWatch account.`;
   const paras = String(body).split(/\n{2,}/).map(p => `<p style="margin:0 0 16px;font-size:16px;line-height:1.55;color:${INK}">${esc(p).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, `<a href="$1" style="color:${PLUM};text-decoration:underline;word-break:break-all">$1</a>`)}</p>`).join('');

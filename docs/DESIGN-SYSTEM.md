@@ -16,8 +16,9 @@ An airy, light interface for small landlords and their tenants, who are often an
   and `rw-shadow-soft` (a selected filter segment).
 - **Generous rounding.** Buttons and inputs `nok-spacing-radius-md` (12px), cards `nok-spacing-radius-lg`
   (16px), feature boxes `nok-spacing-radius-2xl` (24px).
-- **One hot-pink accent.** `rw-pink` is for the single main action on a screen, the logo badge, the
-  current menu item and focus rings. Everything else stays black, grey and white.
+- **Two brand colours** (Founder, 28 December 2026). **Primary `#540649`** (`rw-primary`, deep plum) is for the
+  single main action on a screen, links, brand text and focus rings. **Secondary `#FC6DAB`** (`rw-secondary`, pink)
+  is for secondary actions, tags, highlights and decorative icons. Everything else stays black, grey and white.
 - **Status as pastel tints with clear ink.** Error, success, warning and info each have a tint
   (`nok-color-background-*`), a border and a darker text colour. Status is always said in words too,
   never by colour alone.
@@ -39,8 +40,11 @@ Plain English, short sentences, the reader's words. Say what happened and what t
 | Page background | `nok-color-background-canvas` (white) |
 | Card, panel, table, modal | `nok-color-background-surface` + `nok-color-border-default` |
 | Summary tile, hovered row | `nok-color-background-sunken` |
-| Main action | `nok-color-action-primary-default` (= `rw-pink`), text `nok-color-action-primary-text` |
-| Secondary action | `nok-color-action-secondary-default` (= `rw-pink-tint`), text `rw-pink-ink` |
+| Main action | `nok-color-action-primary-default` (= `rw-primary` `#540649`), white text (12:1) |
+| Secondary action | `nok-color-action-secondary-default` (= `rw-secondary` `#FC6DAB`), text `rw-primary` (5.3:1) |
+| Links, brand text, focus ring | `nok-color-text-link`, `nok-color-text-brand`, `nok-color-border-focus` (all `rw-primary`) |
+| Pink text on white | `rw-secondary-ink` (`#b3155e`); `#FC6DAB` itself is too light for text or white-on-pink |
+| Soft wells | `rw-secondary-tint` (pink), `rw-primary-tint` (plum) |
 | Back, Cancel, Edit | tertiary: `nok-color-action-tertiary-*` (white with a hairline) |
 | Current menu item | `nok-color-background-brand-subtle` + `nok-color-text-brand` |
 | Body text | `nok-color-text-primary`; supporting `nok-color-text-secondary`; hints `nok-color-text-tertiary` |
@@ -48,14 +52,15 @@ Plain English, short sentences, the reader's words. Say what happened and what t
 | Paid, done | `nok-color-text-success` / `nok-color-background-success` |
 | Needs attention, test mode | `nok-color-text-warning` / `nok-color-background-warning` |
 | Notices | `nok-color-text-info` / `nok-color-background-info` |
-| Charts | `nok-color-chart-1` (pink) first, then `nok-color-chart-2…8`; up and down `nok-color-chart-positive` / `-negative` |
+| Charts | `nok-color-chart-1` (primary) and `nok-color-chart-2` (secondary) first, then `nok-color-chart-2…8`; up and down `nok-color-chart-positive` / `-negative` |
 | Behind overlays | `rw-scrim`; overlays cover the whole screen, navigation included |
 
 Rules:
 
 - **No hex values in a stylesheet.** Every colour is a `var(--nok-…)` or `var(--rw-…)`. The only
   exceptions are photo treatments on the website hero (gradients over the photograph).
-- **One pink primary per view.** If a screen needs two actions, the second is secondary or tertiary.
+- **One primary (plum) action per view.** If a screen needs two actions, the second is secondary or tertiary.
+- **Never white text on `#FC6DAB`** (2.6:1): use plum text on pink, or a plum fill.
 - **Black is not a button colour.** Dark fills (`nok-color-background-inverse`) are not used for
   buttons, menu highlights or logos.
 

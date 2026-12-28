@@ -5,7 +5,7 @@
 .dv-banner { background: var(--nok-color-background-warning); border: 1px solid var(--nok-color-border-warning); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; font-size: 14px; }
 .dv-bad { background: var(--nok-color-background-error); border-color: var(--nok-color-border-error); }
 .dv-empty { background: var(--nok-color-background-surface); border: 1px dashed var(--nok-color-border-strong); border-radius: 14px; padding: 28px; text-align: center; }
-.dv-btn { display: inline-block; background: var(--rw-pink); color: var(--nok-color-text-white); padding: 8px 14px; border-radius: 999px; text-decoration: none; font-weight: 600; }
+.dv-btn { display: inline-block; background: var(--rw-primary); color: var(--nok-color-text-white); padding: 8px 14px; border-radius: 999px; text-decoration: none; font-weight: 600; }
 .dv-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .dv-head h1 { margin: 4px 0; }
 .dv-pill { background: var(--nok-color-background-brand-subtle); color: var(--nok-color-text-brand); border-radius: 999px; padding: 6px 12px; font-size: 13px; text-decoration: none; }

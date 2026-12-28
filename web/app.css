@@ -484,7 +484,7 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .pmgr-tile { display: flex; flex-direction: column; gap: 4px; }
 .pmgr-img { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden; background: var(--nok-color-background-sunken); }
 .pmgr-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pmgr-cover { position: absolute; left: 6px; top: 6px; background: var(--rw-pink); color: var(--nok-color-text-white); font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; }
+.pmgr-cover { position: absolute; left: 6px; top: 6px; background: var(--rw-pink); color: var(--rw-primary); font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; }
 .pmgr-acts { display: flex; gap: 2px; justify-content: center; }
 .pmgr-acts button { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); display: grid; place-items: center; cursor: pointer; color: var(--nok-color-text-secondary); }
 .pmgr-acts button:hover:not(:disabled) { color: var(--rw-pink-ink); border-color: var(--rw-pink); }
@@ -522,7 +522,7 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .jsteps li.done { color: var(--nok-color-text-secondary); border-top-color: var(--rw-pink-tint-2); }
 .jsteps li.done span { background: var(--rw-pink-tint); color: var(--rw-pink-ink); }
 .jsteps li.now { color: var(--nok-color-text-primary); font-weight: 500; border-top-color: var(--rw-pink); }
-.jsteps li.now span { background: var(--rw-pink); color: var(--nok-color-text-white); }
+.jsteps li.now span { background: var(--rw-primary); color: var(--nok-color-text-white); }
 .jbody { background: var(--nok-color-background-sunken); border-radius: 16px; padding: var(--nok-space-4); }
 .jbody > p:first-child { margin-top: 0; }
 .jbody .row { margin-top: var(--nok-space-3); }

@@ -1,22 +1,37 @@
 /* RentWatch theme for the NokGridCore components.
    An airy, light interface: white space, hairline borders, generous rounding, soft grey wells,
-   pastel tints for status and one hot-pink accent for the main action on each screen.
+   pastel tints for status, deep plum (#540649) for the main action and pink (#FC6DAB) as the secondary colour.
    Loaded after @nokgridcore/ui/styles.css, so these token values win. */
 :root:root {
-  --rw-pink: #f03c96;
-  --rw-pink-hover: #db2c84;
-  --rw-pink-pressed: #c22072;
-  --rw-pink-tint: #fef0f7;
-  --rw-pink-tint-2: #fce0ee;
-  --rw-pink-ink: #c81f72;
-  --rw-plum: #55064a;                        /* the logo's dark ink: the sign-in screen's main button and heading */
-  --rw-plum-hover: #6d0a5f;
+  /* Brand colours (Founder, 28 Dec 2026): primary #540649 (deep plum), secondary #FC6DAB (pink). */
+  --rw-primary: #540649;
+  --rw-primary-hover: #6a0a5c;
+  --rw-primary-pressed: #3f0437;
+  --rw-primary-disabled: #d8c4d4;
+  --rw-primary-tint: #f6eef4;               /* soft plum well */
+  --rw-secondary: #FC6DAB;
+  --rw-secondary-hover: #fb569d;
+  --rw-secondary-pressed: #f23f8c;
+  --rw-secondary-disabled: #fde0ec;
+  --rw-secondary-tint: #fff0f6;             /* soft pink well */
+  --rw-secondary-tint-2: #ffdceb;
+  --rw-secondary-ink: #b3155e;              /* pink text on white (4.5:1); #FC6DAB itself is too light for text */
+  /* Older names, kept so every screen follows the new colours. */
+  --rw-pink: var(--rw-secondary);
+  --rw-pink-hover: var(--rw-secondary-hover);
+  --rw-pink-pressed: var(--rw-secondary-pressed);
+  --rw-pink-tint: var(--rw-secondary-tint);
+  --rw-pink-tint-2: var(--rw-secondary-tint-2);
+  --rw-pink-ink: var(--rw-secondary-ink);
+  --rw-plum: var(--rw-primary);
+  --rw-plum-hover: var(--rw-primary-hover);
   --rw-blush: #fff8fc;                       /* the sign-in page background */
   --rw-blush-shape: #fef4f9;                 /* the soft shapes on it */
   --rw-blush-strip: #fdeff6;                 /* the tenancy-account strip under the sign-in card */
-  --nok-color-chart-1: #f03c96;   /* first chart series follows the brand pink */
+  --nok-color-chart-1: var(--rw-primary);   /* first chart series: primary */
+  --nok-color-chart-2: var(--rw-secondary);
   --rw-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --rw-hero-ink: #3a1630;                    /* deep plum behind the website's hero photo while it loads */
+  --rw-hero-ink: #3a0433;                    /* deep plum behind the website's hero photo while it loads */
   --rw-scrim: rgba(8, 7, 8, .5);             /* behind every overlay (modals, drawers, menus) */
   --rw-scrim-photo: rgba(0, 0, 0, .6);       /* small labels laid over photos */
   --rw-shadow-raised: 0 16px 40px -24px rgba(0, 0, 0, .25);  /* a card lifted on hover */
@@ -27,25 +42,26 @@
   --nok-typography-font-family-brand: var(--rw-font);
 
   /* brand and actions */
-  --nok-color-background-brand: var(--rw-pink);
-  --nok-color-background-brand-subtle: var(--rw-pink-tint);
-  --nok-color-text-brand: var(--rw-pink-ink);
-  --nok-color-icon-brand: var(--rw-pink);
-  --nok-color-border-focus: var(--rw-pink);
+  --nok-color-background-brand: var(--rw-primary);
+  --nok-color-background-brand-subtle: var(--rw-secondary-tint);
+  --nok-color-text-brand: var(--rw-primary);
+  --nok-color-icon-brand: var(--rw-primary);
+  --nok-color-border-focus: var(--rw-primary);   /* #FC6DAB is under 3:1 on white, so focus rings use the primary */
 
-  --nok-color-action-primary-default: var(--rw-pink);
-  --nok-color-action-primary-hover: var(--rw-pink-hover);
-  --nok-color-action-primary-pressed: var(--rw-pink-pressed);
-  --nok-color-action-primary-disabled: #f9cfe4;
+  /* primary: deep plum with white text (12:1) */
+  --nok-color-action-primary-default: var(--rw-primary);
+  --nok-color-action-primary-hover: var(--rw-primary-hover);
+  --nok-color-action-primary-pressed: var(--rw-primary-pressed);
+  --nok-color-action-primary-disabled: var(--rw-primary-disabled);
   --nok-color-action-primary-text: #ffffff;
 
-  /* secondary: the soft pink pill beside a primary action */
-  --nok-color-action-secondary-default: var(--rw-pink-tint);
-  --nok-color-action-secondary-hover: var(--rw-pink-tint-2);
-  --nok-color-action-secondary-pressed: #f9cfe4;
+  /* secondary: the pink pill with plum text (5.3:1) */
+  --nok-color-action-secondary-default: var(--rw-secondary);
+  --nok-color-action-secondary-hover: var(--rw-secondary-hover);
+  --nok-color-action-secondary-pressed: var(--rw-secondary-pressed);
   --nok-color-action-secondary-disabled: #f7f7f8;
   --nok-color-action-secondary-disabled-text: #b4b4b4;
-  --nok-color-action-secondary-text: var(--rw-pink-ink);
+  --nok-color-action-secondary-text: var(--rw-primary);
 
   /* tertiary: white with a hairline */
   --nok-color-action-tertiary-background: #ffffff;
@@ -69,7 +85,7 @@
   --nok-color-text-primary: #131313;
   --nok-color-text-secondary: #7d7d7d;
   --nok-color-text-tertiary: #a6a6a6;
-  --nok-color-text-link: var(--rw-pink-ink);
+  --nok-color-text-link: var(--rw-primary);
   --nok-color-icon-default: #131313;
   --nok-color-icon-secondary: #9b9b9b;
 
