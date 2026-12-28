@@ -140,7 +140,7 @@ Our database and server functions are in Ireland. UK law treats the EU as giving
 
 Some providers are US companies, and some information may be handled in the US or elsewhere, for example when Vercel delivers pages, when Stripe processes a payment, or when your browser fetches a font from Google. Where that happens, we rely on UK adequacy regulations (including the UK extension to the EU-US Data Privacy Framework for certified US companies) or on the ICO's International Data Transfer Agreement or Addendum. Contact us for a copy of the safeguards.
 
-If you sign in using Google, you deal directly with Google LLC, a US company, on its own pages, and Google's privacy policy explains how it protects your information. What Google sends back to us is stored in Ireland with the rest of your account. The only thing we send to Google is the one-time code that Google gave us to finish your sign-in. **[To confirm: Google LLC is certified under the EU-US Data Privacy Framework and its UK Extension, so the UK adequacy regulations above cover it.]**
+If you sign in using Google, you deal directly with Google LLC, a US company, on its own pages, and Google's privacy policy explains how it protects your information. What Google sends back to us is stored in Ireland with the rest of your account. The only thing we send to Google is the one-time code that Google gave us to finish your sign-in. Google LLC is certified under the EU-US Data Privacy Framework and its UK Extension, so the UK adequacy regulations above cover it.
 
 ## 8. How long we keep it
 
