@@ -1,6 +1,9 @@
 // Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
+import { Icon } from '@nokgridcore/ui/icon';
+import SIGNIN_PHOTO from './brand/signin-photo.jpg';
+import { Logo } from './brand/logo.jsx';
 import { siteOrigin } from './hosts.js';
 import { gbp, PRICE, PREMIUM_PRICE, TRIAL_DAYS, TRIAL_LIMIT } from '../src/shared/domain.js';
 import { api, BROWSER_DEMO } from './core.js';
@@ -56,7 +59,7 @@ function Meter({ value }) {
   );
 }
 
-function Form({ title, intro, fields, submitLabel, onSubmit, children, after, terms }) {
+function Form({ title, intro, fields, submitLabel, onSubmit, children, after, terms, beforeSubmit }) {
   const [v, set] = useValues(fields);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -81,6 +84,7 @@ function Form({ title, intro, fields, submitLabel, onSubmit, children, after, te
       <h1>{title}</h1>
       {intro}
       <Fields fields={shown} values={v} set={name => x => { setErr(''); set(name)(x); }} />
+      {beforeSubmit}
       <p className="err" role="alert">{err}</p>
       {terms && <p className="auth-terms">{terms}</p>}
       <Btn kind="primary" size="md" type="submit" disabled={busy} className="auth-submit">{busy ? 'Please wait…' : submitLabel}</Btn>
@@ -104,7 +108,7 @@ export function EnrolAuthenticator({ enrol }) {
 }
 
 export function Access() {
-  const { ui, setUI, refresh, toast, demo, openDialog, lettings, lettingsMode } = useApp();
+  const { ui, setUI, refresh, toast, demo, openDialog, lettings, lettingsMode, google } = useApp();
   // Lettings: a renter account to apply for homes. In the demo ('full') the same account later holds the rent account;
   // where released ('applications') it is for viewings and applications only.
   const tm = lettingsMode !== 'applications';
@@ -127,14 +131,14 @@ export function Access() {
   let form;
 
   if (a === 'signin') form = (
-    <Form key="signin" title="Sign in to RentWatch" submitLabel="Sign in"
+    <Form key="signin" title="Welcome back" submitLabel="Sign in" intro={<p className="auth-sub">Sign in to your RentWatch account</p>}
+      beforeSubmit={<Btn kind="link" size="xs" className="auth-forgot" onClick={() => to('recover')}>Forgot password?</Btn>}
       fields={[{ name: 'email', label: 'Email', type: 'email', required: true, attrs: { autoComplete: 'username', placeholder: 'you@example.com' } }, { name: 'password', label: 'Password', type: 'password', required: true, attrs: { autoComplete: 'current-password' } }]}
       onSubmit={async (v, raw) => {
         const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
         if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; A_.method = r.method || 'email'; A_.enrol = r.enrol || null; to('mfa'); return; }
         setUI({ view: 'portfolio', preview: false }); await refresh();
       }}>
-      <Btn kind="link" onClick={() => to('recover')}>Forgotten password?</Btn>
     </Form>
   );
   if (a === 'mfa') form = (
@@ -251,15 +255,24 @@ export function Access() {
 
   // The other way in, under an "or" divider: what the social sign-in buttons are in other products.
   const ALT = {
-    signin: ['I have a tenant invite', 'invite', 'Ticket'],
     signup: ['I\'m a tenant with an invite', 'invite', 'Ticket'],
     invite: ['I\'m a landlord: sign in', 'signin', 'LogIn'],
   }[group];
   const showAlt = ALT && ['signin', 'signup', 'invite'].includes(a);
 
+  // Sign-in design (Founder, 28 Dec 2026): a photo beside a card with the logo, the form, an optional Google
+  // sign-in (shown only when the server has it configured) and, on the sign-in screen, the tenancy-account strip.
   return (
-    <div className="auth">
+    <div className="auth-page">
+      <div className="auth-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
+      <div className="auth-col">
+    <div className={'auth auth-card' + (a === 'signin' ? ' is-signin' : '')}>
+      <Logo height={52} className="auth-logo" />
       {form}
+      {google && a === 'signin' && <>
+        <div className="auth-or" role="separator"><span>or</span></div>
+        <a className="auth-google" href="/api/auth/google/start"><Icon name="Plus" size="sm" aria-hidden="true" /><span>Sign in using Google</span></a>
+      </>}
       {showAlt && <>
         <div className="auth-or" role="separator"><span>or</span></div>
         <Btn kind="secondary" size="md" icon={ALT[2]} iconPosition="left" className="auth-alt" onClick={() => to(ALT[1])}>{ALT[0]}</Btn>
@@ -270,6 +283,13 @@ export function Access() {
         <Note>{BROWSER_DEMO ? 'This demo runs entirely in your browser with fictional data. Reloading the page starts it again.' : 'Demo server: fictional data only. Do not enter real records.'}</Note>
         <Btn kind="link" icon="RotateCcw" iconPosition="left" onClick={resetDemo}>Reset demo</Btn>
       </div>}
+      <div className="auth-card-switch"><AccessSwitch /></div>
+    </div>
+    {a === 'signin' && <button type="button" className="auth-tenancy" onClick={() => to('invite')}>
+      <span><b>Sign in to your tenancy account</b><small>Only tenants invited by the landlord can sign in</small></span>
+      <Icon name="ChevronRight" size="md" aria-hidden="true" />
+    </button>}
+      </div>
     </div>
   );
 }

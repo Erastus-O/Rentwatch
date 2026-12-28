@@ -618,3 +618,34 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 .lt-choices { display: flex; flex-wrap: wrap; gap: var(--nok-space-2) var(--nok-space-5); margin: var(--nok-space-2) 0 var(--nok-space-3); }
 .lt-choice { display: inline-flex; align-items: center; gap: var(--nok-space-2); font-size: 14px; min-height: 32px; }
 .lt-advice { margin-top: var(--nok-space-4); }
+
+/* ---------- Sign-in (Founder design, 28 Dec 2026): a photo beside the card, on a blush page with soft shapes ---------- */
+main.signed-out { padding: 0 !important; max-width: none !important; }
+.layout:not(.with-nav) .content { background: var(--rw-blush) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='720' height='520' viewBox='0 0 720 520'><g fill='%23fef3f9'><path d='M40 60c40-50 120-40 150 10s-10 120-70 120S0 110 40 60z'/><path d='M300 -30c60-10 120 30 110 90s-80 90-140 70-40-150 30-160z'/><rect x='520' y='40' width='120' height='170' rx='60' transform='rotate(18 580 125)'/><path d='M120 330c50-30 130 0 140 60s-50 110-110 100-80-130-30-160z'/><rect x='380' y='300' width='200' height='110' rx='55' transform='rotate(-14 480 355)'/><path d='M640 330c40 10 70 60 50 100s-80 50-100 10 10-120 50-110z'/></g></svg>") repeat; background-size: 720px 520px; }
+.auth-page { min-height: calc(100vh - 120px); display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 500px); gap: 120px; align-items: center; justify-content: center; padding: 64px 48px; box-sizing: border-box; }
+.auth-photo img { display: block; width: 100%; height: auto; max-height: 720px; object-fit: cover; border-radius: 20px; }
+.auth-col { display: flex; flex-direction: column; }
+.auth-card { position: relative; z-index: 1; background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-xl); padding: 40px 40px 28px; box-shadow: 0 1px 2px rgba(85, 6, 74, .04); }
+.auth-card .auth-logo { margin: 0 auto 18px; }
+.auth-card h1 { color: var(--rw-plum); font-size: 26px; font-weight: 500; margin: 0 0 4px; }
+.auth-card .auth-sub { color: var(--nok-color-text-tertiary); font-size: 14px; margin: 0 0 22px; }
+.auth-card .auth-forgot { align-self: flex-start; margin-top: -6px; font-size: 12px !important; padding: 0 !important; height: auto !important; }
+.auth-card.is-signin .auth-submit { background: var(--rw-plum) !important; border-color: var(--rw-plum) !important; color: var(--nok-color-text-white) !important; }
+.auth-card.is-signin .auth-submit:hover { background: var(--rw-plum-hover) !important; }
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; height: 40px; border: 1px solid var(--nok-color-border-strong); border-radius: var(--nok-spacing-radius-sm); color: var(--nok-color-text-primary); text-decoration: none; font-size: 14px; font-weight: 500; background: var(--nok-color-background-surface); }
+.auth-google:hover { background: var(--nok-color-background-sunken); }
+.auth-google:focus-visible, .auth-tenancy:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
+.auth-card-switch { display: flex; justify-content: center; margin-top: 18px; }
+.auth-tenancy { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; text-align: left; margin-top: -16px; padding: 34px 40px 24px; background: var(--rw-blush-strip); border: 0; border-radius: 0 0 var(--nok-spacing-radius-xl) var(--nok-spacing-radius-xl); cursor: pointer; font: inherit; color: var(--nok-color-text-primary); }
+.auth-tenancy span { display: flex; flex-direction: column; gap: 2px; }
+.auth-tenancy b { color: var(--rw-plum); font-weight: 500; font-size: 16px; }
+.auth-tenancy small { font-size: 14px; color: var(--nok-color-text-primary); }
+.auth-tenancy:hover b { text-decoration: underline; }
+@media (max-width: 1100px) { .auth-page { gap: 48px; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); } }
+@media (max-width: 860px) {
+  .auth-page { grid-template-columns: 1fr; padding: 24px 16px 40px; gap: 0; min-height: 0; }
+  .auth-photo { display: none; }
+  .auth-card { padding: 28px 20px 22px; }
+  .auth-tenancy { padding: 30px 20px 20px; }
+}
+.auth-card .auth-submit + .auth-links, .auth-card > .auth-alt { margin-top: 12px; }

@@ -35,7 +35,7 @@ export function App() {
   const [dialog, setDialog] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [demo, setDemo] = useState(false);
-  const [lettingsOn, setLettingsOn] = useState(false), [lettingsMode, setLettingsMode] = useState(null);
+  const [lettingsOn, setLettingsOn] = useState(false), [lettingsMode, setLettingsMode] = useState(null), [google, setGoogle] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const toastTimer = useRef(null);
@@ -87,7 +87,7 @@ export function App() {
   useEffect(() => {
     setUnauthorisedHandler(() => setS(null));
     (async () => {
-      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); setLettingsMode(s.lettingsMode || null); } catch { /* offline */ }
+      try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); setLettingsMode(s.lettingsMode || null); setGoogle(!!s.google); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
       // A Lettings invitation (#lettings-invite=…) waits through sign-in and is claimed on the Applications page.
@@ -132,7 +132,7 @@ export function App() {
     let p = null; try { p = sessionStorage.getItem('rw_plan'); } catch { /* private mode */ }
     if (p) setUI({ view: 'settings', stab: 'subscription' });
   }, [S?.user?.id]);
-  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, lettingsMode: S?.lettingsMode || lettingsMode, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
+  const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, lettingsMode: S?.lettingsMode || lettingsMode, google, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
 
   let body;
@@ -152,8 +152,9 @@ export function App() {
         {signedIn && <SideNav />}
         <div className="content">
           {/* Signed out: a plain brand bar. Signed in: shown only on narrow screens, with the menu button. */}
-          <TopBar className={'topbar' + (signedIn ? ' mobile-only' : '')} showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
-            showSearch={false} showLogo={false} showProductName={false} showLeading leading={<a href="/app" aria-label="RentWatch home"><Logo height={30} /></a>} showActions={!signedIn && S !== undefined} actions={!signedIn ? <AccessSwitch /> : null} />
+          {/* Signed out, the sign-in card carries the logo, so there is no top bar. */}
+          {signedIn && <TopBar className="topbar mobile-only" showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
+            showSearch={false} showLogo={false} showProductName={false} showLeading leading={<a href="/app" aria-label="RentWatch home"><Logo height={30} /></a>} showActions={!signedIn && S !== undefined} actions={!signedIn ? <AccessSwitch /> : null} />}
           <main id="main" ref={mainRef} tabIndex={-1} className={signedIn ? '' : 'signed-out'}>{body}</main>
           <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no DWP integration or court submission. Rent paid in RentWatch is recorded automatically; other payments, dates and references are self-reported.</footer>
         </div>

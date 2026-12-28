@@ -9,6 +9,11 @@
   --rw-pink-tint: #fef0f7;
   --rw-pink-tint-2: #fce0ee;
   --rw-pink-ink: #c81f72;
+  --rw-plum: #55064a;                        /* the logo's dark ink: the sign-in screen's main button and heading */
+  --rw-plum-hover: #6d0a5f;
+  --rw-blush: #fff8fc;                       /* the sign-in page background */
+  --rw-blush-shape: #fef4f9;                 /* the soft shapes on it */
+  --rw-blush-strip: #fdeff6;                 /* the tenancy-account strip under the sign-in card */
   --nok-color-chart-1: #f03c96;   /* first chart series follows the brand pink */
   --rw-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --rw-hero-ink: #3a1630;                    /* deep plum behind the website's hero photo while it loads */
