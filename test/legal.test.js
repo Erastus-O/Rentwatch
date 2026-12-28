@@ -27,7 +27,7 @@ test('the published documents are version 0.3, say they are a pilot, and carry o
   for (const d of DOCS) {
     const t = text(d);
     assert.match(t, /^# /, `${d} starts with its title`);
-    assert.match(t, /Version 0\.3 · Last updated /, d);
+    assert.match(t, /Version 0\.3 · Last updated 30 December 2026/, d);
     assert.match(t, /\*\*Pilot notice:\*\*[^\n]*still being finalised/, d);
     assert.doesNotMatch(t, /Internal notes|Public text|Prepared by an AI|Do not copy|not legal advice/i, `${d} has no internal notes`);
     for (const email of t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []) assert.match(email, /@rentwatch\.org\.uk$/, `${d}: ${email}`);

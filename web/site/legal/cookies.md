@@ -1,6 +1,6 @@
 # Cookies and browser storage
 
-Version 0.3 · Last updated **[DATE PUBLISHED, to confirm: target 30 or 31 December 2026]**
+Version 0.3 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items on this page are still being finalised.
 

@@ -1,6 +1,6 @@
 # Privacy notice
 
-Version 0.3 · Last updated **[DATE PUBLISHED, to confirm: target 30 or 31 December 2026]**
+Version 0.3 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details, our registration with the Information Commissioner's Office and some items in this notice are still being finalised, and we will update this page when they are.
 
@@ -162,7 +162,7 @@ These periods are what we propose during the pilot. Some deletion is not yet aut
 | Sign-in sessions | 12 hours (8 hours for staff) |
 | Your Google account ID, if you sign in using Google | While your account is open, or until you ask us to unlink your Google account |
 | Records that check a Google sign-in started and finished in the same browser | They expire after 10 minutes and we delete them shortly afterwards |
-| Our security record of Google sign-ins and refused attempts (it never includes Google's sign-in tokens) | **[To confirm: 12 months recommended]** |
+| Our security record of Google sign-ins and refused attempts (it never includes Google's sign-in tokens) | 12 months |
 | Password reset and invitation links | 1 hour for reset links (30 minutes for staff), 48 hours for developer invitations |
 | Complaints and privacy requests | 3 years after they are closed |
 
@@ -184,7 +184,7 @@ To use any of these rights, email support@rentwatch.org.uk with "Privacy" in the
 
 Some things you can do yourself: landlords can download rent statements and exports in the app, and anyone can unsubscribe from alerts and updates using the link in each email.
 
-**Google sign-in.** You can stop using Google to sign in at any time and use your email and password instead. To unlink your Google account from RentWatch, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account, and we will remove your Google account ID **[To confirm: within 5 working days]**. You can also remove RentWatch from your Google account's settings (Security, then your connections to third-party apps and services). That stops Google sharing your details with us in future, but it does not delete the Google account ID we hold, so ask us to unlink it too.
+**Google sign-in.** You can stop using Google to sign in at any time and use your email and password instead. To unlink your Google account from RentWatch, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account, and we will remove your Google account ID within 5 working days. You can also remove RentWatch from your Google account's settings (Security, then your connections to third-party apps and services). That stops Google sharing your details with us in future, but it does not delete the Google account ID we hold, so ask us to unlink it too.
 
 If you are a tenant and ask us to delete your information, we will close your account. Your landlord's records of your tenancy may still be kept for the time in section 8, because your landlord needs them.
 
