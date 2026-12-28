@@ -650,3 +650,4 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 }
 .auth-card .auth-submit + .auth-links, .auth-card > .auth-alt { margin-top: 12px; }
 .auth-google-g { flex: none; }
+.auth-google-note { margin: 8px 0 0; font-size: 12px; color: var(--nok-color-text-tertiary); text-align: center; } .auth-google-note a { color: inherit; text-decoration: underline; }

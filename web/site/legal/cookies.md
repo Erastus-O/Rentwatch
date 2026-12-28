@@ -1,6 +1,6 @@
 # Cookies and browser storage
 
-Version 0.2 · Last updated 25 December 2026
+Version 0.3 · Last updated **[DATE PUBLISHED, to confirm: target 30 or 31 December 2026]**
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items on this page are still being finalised.
 
@@ -12,11 +12,12 @@ Because everything we use is strictly necessary for the service you asked for, t
 
 ## Cookies
 
-A cookie is a small file a website saves in your browser. Ours keep you signed in. Each is sent only to the RentWatch site that set it. Scripts on the page cannot read it (HttpOnly), and it is not sent with requests that start on other websites (SameSite=Strict). They are sent only over secure connections.
+A cookie is a small file a website saves in your browser. Ours keep you signed in. Each is sent only to the RentWatch site that set it. Scripts on the page cannot read it (HttpOnly), and it is not sent with requests that start on other websites (SameSite=Strict). The one exception is rw_g, which has to come back with you from Google's sign-in page, so it uses SameSite=Lax instead. They are sent only over secure connections.
 
 | Name | Where | What it does | How long it lasts |
 |---|---|---|---|
 | rw_session | app.rentwatch.org.uk | Keeps a landlord or tenant signed in | 12 hours, or until you sign out |
+| rw_g | app.rentwatch.org.uk (Google sign-in only) | Set only if you choose "Sign in using Google". It makes sure a sign-in that started in your browser finishes in the same browser, which protects you against forged sign-ins | 10 minutes, or until the sign-in finishes |
 | rw_dev | rentwatch.org.uk/develop (and app.rentwatch.org.uk/develop) | Keeps a developer member signed in | 12 hours, or until you sign out |
 | rw_inv | rentwatch.org.uk/invest | Keeps an investor signed in | 12 hours, or until you sign out |
 | rw_staff | admin.rentwatch.org.uk | Keeps a RentWatch staff member signed in (staff only) | 8 hours, or until they sign out |

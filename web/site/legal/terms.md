@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.2 · Last updated 25 December 2026
+Version 0.3 · Last updated **[DATE PUBLISHED, to confirm: target 30 or 31 December 2026]**
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -43,12 +43,13 @@ You must be 18 or over. RentWatch is for homes and tenancies in England only.
 
 ### 5. Your account and keeping it secure
 
-You sign in with your email address and a password. Landlords, developers and investors also confirm each sign-in with a code from an authenticator app on their phone.
+You sign in with your email address and a password. Landlords and tenants can instead sign in using a Google account that has the same email address as their RentWatch account. Landlords, developers and investors also confirm each sign-in with a code from an authenticator app on their phone, including when a landlord signs in using Google.
 
 You must:
 
 - give accurate details and keep them up to date;
 - keep your password and your authenticator app private;
+- if you sign in using Google, keep your Google account secure, because anyone who can get into it may be able to get into your RentWatch account;
 - not share your account or let anyone else sign in as you;
 - tell us straight away at support@rentwatch.org.uk if you think someone else has used your account.
 

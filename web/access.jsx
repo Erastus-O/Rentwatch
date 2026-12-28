@@ -18,7 +18,7 @@ const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', rese
 // Working data for the access flow lives in memory only, never in storage.
 const A_ = {};
 
-// The published terms and privacy notice on the website (version 0.2, 25 December 2026). They open in a new tab so the
+// The published terms and privacy notice on the website (version 0.3). They open in a new tab so the
 // form keeps what has been typed.
 const LEGAL = () => `${siteOrigin()}/`;
 const LegalLink = ({ to, children }) => <a href={LEGAL() + '#' + to} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -210,7 +210,7 @@ export function Access() {
         { name: 'password', label: 'Password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
         { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
       ]}
-      terms={<>By creating an account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.2, 25 December 2026) and how RentWatch uses personal information, as set out in the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
+      terms={<>By creating an account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.3) and how RentWatch uses personal information, as set out in the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
       onSubmit={async (v, raw) => {
         // Pressing the button is the acceptance described under it.
         const r = await api('POST', '/api/auth/signup', { name: v.name, email: v.email, password: raw.password, confirm: raw.confirm, terms: true, privacy: true });
@@ -270,7 +270,7 @@ export function Access() {
           { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
         ]}
-        terms={<>By creating your account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.2, 25 December 2026, including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
+        terms={<>By creating your account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.3, including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
         onSubmit={async (v, raw) => {
           try {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
@@ -310,6 +310,7 @@ export function Access() {
       {google && (a === 'signin' || a === 'tenant') && <>
         <div className="auth-or" role="separator"><span>or</span></div>
         <a className="auth-google" href="/api/auth/google/start"><GoogleG /><span>Sign in using Google</span></a>
+        <p className="auth-google-note">Google tells us your email address and Google account ID. Your account must already exist. <LegalLink to="privacy">Privacy notice</LegalLink></p>
       </>}
       {showAlt && <>
         <div className="auth-or" role="separator"><span>or</span></div>

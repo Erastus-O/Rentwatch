@@ -1,6 +1,6 @@
 # Privacy notice
 
-Version 0.2 · Last updated 25 December 2026
+Version 0.3 · Last updated **[DATE PUBLISHED, to confirm: target 30 or 31 December 2026]**
 
 **Pilot notice:** RentWatch is in a pilot. Our company details, our registration with the Information Commissioner's Office and some items in this notice are still being finalised, and we will update this page when they are.
 
@@ -58,6 +58,7 @@ When you join, we also collect:
 
 - **Technical information.** When you visit, our hosting provider receives your IP address, browser type and the pages you ask for, to deliver the pages and keep the service secure.
 - **Sign-in security.** We record failed sign-in attempts to protect accounts.
+- **Signing in with Google.** Landlords and tenants can choose to sign in using their Google account instead of their email and password. If you do, Google tells us your Google account ID (a code that identifies your Google account), your email address, whether Google has checked that the email address is yours, and your name and profile picture if you have them on your Google account. We use the email address to find your RentWatch account; we never create an account from it. We keep only your Google account ID, on your RentWatch account, so that we recognise the same Google account next time. We do not keep the name or picture Google sends, and we never see your Google password.
 - **Emails.** We keep a record of the emails we send you (for example sign-in, reset and notice emails) and whether they were delivered.
 - **Contact with us.** If you email us, we keep your message and our reply.
 
@@ -86,6 +87,7 @@ Data protection law says we must have a lawful basis for each use. Ours are:
 | Hold tenants' details that their landlord adds, and show the shared rent account to both sides | Legitimate interests: landlords and tenants having one accurate rent record, and the tenant being able to see and respond to it |
 | Keep an audit trail of changes | Legitimate interests: fairness and accuracy for both sides, and resolving disputes |
 | Sign-in security, preventing misuse and fraud, and keeping the service working | Legitimate interests: keeping accounts and information safe |
+| Let you sign in using Google if you choose to, and keep your Google account ID so that only that Google account can sign in to your RentWatch account | Legitimate interests: giving you a quick, secure way to sign in that you choose, and keeping your account safe. You can stop at any time and use your email and password instead |
 | Pause contact when a tenant tells us they are in debt protection or contact is unsafe | Legitimate interests: protecting tenants, and helping landlords meet their duties |
 | Send service emails (sign-in, password reset, invitations, notices, receipts, booking messages) | Contract, or legitimate interests where you are not our customer (for example a tenant invited by their landlord) |
 | Billing and keeping financial records | Contract, and legal obligation (tax and accounting law) |
@@ -101,7 +103,7 @@ If a tenant writes about their health in a message, that is a special category o
 
 ## 5. Where your information comes from
 
-Mostly from you. A tenant's first details come from their landlord. A developer member's name, email and role come from their organisation's administrator when they are invited. Stripe tells us whether a payment succeeded.
+Mostly from you. A tenant's first details come from their landlord. A developer member's name, email and role come from their organisation's administrator when they are invited. Stripe tells us whether a payment succeeded. If you sign in using Google, your Google account ID, email address and whether Google has verified it come from Google.
 
 ## 6. Who we share it with
 
@@ -126,6 +128,8 @@ We do not sell personal information. We share it only as follows.
 
 They may use our information only to provide their service to us.
 
+**Google, if you sign in with it.** When you choose "Sign in using Google", you sign in on Google's own pages. Google LLC is responsible for its own sign-in service and decides how it uses your Google account information, under its own privacy policy (policies.google.com/privacy). It is not our service provider for this. Google will know that you used your Google account to sign in to RentWatch, and when. We do not send Google any of your RentWatch information.
+
 **Others, only when needed:** professional advisers (such as solicitors or accountants), the police, a court or a regulator where the law requires it, or a buyer if our business is sold (they would have to protect your information in the same way).
 
 We do not send anything to the DWP, a court, a credit reference agency or a debt collector.
@@ -135,6 +139,8 @@ We do not send anything to the DWP, a court, a credit reference agency or a debt
 Our database and server functions are in Ireland. UK law treats the EU as giving adequate protection.
 
 Some providers are US companies, and some information may be handled in the US or elsewhere, for example when Vercel delivers pages, when Stripe processes a payment, or when your browser fetches a font from Google. Where that happens, we rely on UK adequacy regulations (including the UK extension to the EU-US Data Privacy Framework for certified US companies) or on the ICO's International Data Transfer Agreement or Addendum. Contact us for a copy of the safeguards.
+
+If you sign in using Google, you deal directly with Google LLC, a US company, on its own pages, and Google's privacy policy explains how it protects your information. What Google sends back to us is stored in Ireland with the rest of your account. The only thing we send to Google is the one-time code that Google gave us to finish your sign-in. **[To confirm: Google LLC is certified under the EU-US Data Privacy Framework and its UK Extension, so the UK adequacy regulations above cover it.]**
 
 ## 8. How long we keep it
 
@@ -154,6 +160,9 @@ These periods are what we propose during the pilot. Some deletion is not yet aut
 | Investor updates | Until you unsubscribe. After that, we keep a note that you unsubscribed so we do not email you again |
 | Records of emails we sent | 12 months |
 | Sign-in sessions | 12 hours (8 hours for staff) |
+| Your Google account ID, if you sign in using Google | While your account is open, or until you ask us to unlink your Google account |
+| Records that check a Google sign-in started and finished in the same browser | They expire after 10 minutes and we delete them shortly afterwards |
+| Our security record of Google sign-ins and refused attempts (it never includes Google's sign-in tokens) | **[To confirm: 12 months recommended]** |
 | Password reset and invitation links | 1 hour for reset links (30 minutes for staff), 48 hours for developer invitations |
 | Complaints and privacy requests | 3 years after they are closed |
 
@@ -175,6 +184,8 @@ To use any of these rights, email support@rentwatch.org.uk with "Privacy" in the
 
 Some things you can do yourself: landlords can download rent statements and exports in the app, and anyone can unsubscribe from alerts and updates using the link in each email.
 
+**Google sign-in.** You can stop using Google to sign in at any time and use your email and password instead. To unlink your Google account from RentWatch, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account, and we will remove your Google account ID **[To confirm: within 5 working days]**. You can also remove RentWatch from your Google account's settings (Security, then your connections to third-party apps and services). That stops Google sharing your details with us in future, but it does not delete the Google account ID we hold, so ask us to unlink it too.
+
 If you are a tenant and ask us to delete your information, we will close your account. Your landlord's records of your tenancy may still be kept for the time in section 8, because your landlord needs them.
 
 ## 10. Automated decisions
@@ -186,9 +197,10 @@ The app sorts a landlord's tenancies by arrears risk using simple rules: how muc
 ## 11. How we protect your information
 
 - Passwords are stored scrambled (hashed), never as plain text.
-- Landlords, developers, investors and staff confirm sign-in with an authenticator app.
+- Landlords, developers, investors and staff confirm sign-in with an authenticator app. Landlords do this when they sign in using Google too.
 - Sign-in cookies cannot be read by web page scripts and are sent only to our own site.
 - Authenticator secrets, and codes and links in waiting emails, are sealed (encrypted) in our database.
+- If you sign in using Google, our server checks Google's signed confirmation of who you are. We accept only an email address Google has verified, and only the Google account first linked to your RentWatch account can sign in to it. We do not keep Google's sign-in tokens.
 - Our database tables are in a private area that is not exposed to the internet through our database provider's public interface.
 - Staff use a separate admin platform. Sensitive staff actions need a second person's approval, and staff actions are recorded.
 
