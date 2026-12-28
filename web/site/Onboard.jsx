@@ -11,7 +11,9 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
 import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS } from '../../src/shared/domain.js';
-import { gbp, appLink, PREVIEW, Mark } from './bits.jsx';
+import { gbp, appLink, PREVIEW } from './bits.jsx';
+import { Logo } from '../brand/logo.jsx';
+import SIGNIN_PHOTO from '../brand/signin-photo.jpg';
 import { readSheet, excelDate } from './sheet.js';
 
 // Query values come from the page address (/start?plan=…, back from Stripe ?d=…&paid=1) or an old #start?… link.
@@ -87,18 +89,29 @@ export function OnboardPage({ hash = '' }) {
   useEffect(() => { document.title = 'Set up your rent accounts · RentWatch'; }, []);
   const home = PREVIEW ? 'index.html' : '/';
   return (
+    // Same template as the app's sign-in (Founder, 28 Dec 2026): a photo beside a card with the logo, on a blush page,
+    // with a strip under the card leading to sign-in.
     <div className="obp">
       <a className="skip" href="#ob-main">Skip to content</a>
-      <header className="obp-top">
-        <div className="obp-top-in">
-          <a className="brand" href={home}><Mark /></a>
-          <div className="obp-top-act">
-            <a href="mailto:support@rentwatch.org.uk" className="obp-help"><Icon name="HelpCircle" size="sm" aria-hidden="true" /> Help</a>
-            <a href={home} className="obp-exit">Exit set-up</a>
-          </div>
+      <div className="obp-page">
+        <div className="obp-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
+        <div className="obp-col">
+          <main id="ob-main" tabIndex={-1} className="obp-card">
+            <div className="obp-card-top">
+              <a className="obp-logo" href={home} aria-label="RentWatch home"><Logo height={44} /></a>
+              <div className="obp-top-act">
+                <a href="mailto:support@rentwatch.org.uk" className="obp-help"><Icon name="HelpCircle" size="sm" aria-hidden="true" /> Help</a>
+                <a href={home} className="obp-exit">Exit set-up</a>
+              </div>
+            </div>
+            <Onboard hash={hash} />
+          </main>
+          <a className="obp-strip" href={appLink('signin')}>
+            <span><b>Already have an account?</b><small>Sign in to your landlord account</small></span>
+            <Icon name="ChevronRight" size="md" aria-hidden="true" />
+          </a>
         </div>
-      </header>
-      <main id="ob-main" tabIndex={-1}><Onboard hash={hash} /></main>
+      </div>
       <footer className="obp-foot">
         <span>RentWatch · Pilot, England only</span>
         <nav aria-label="Legal"><a href={home + '#terms'}>Terms</a><a href={home + '#privacy'}>Privacy</a><a href={home + '#cookies'}>Cookies</a></nav>
@@ -173,7 +186,7 @@ export default function Onboard({ hash }) {
   const Nav = ({ onNext, nextLabel = 'Continue', back = true }) => (
     <div className="ob-nav">
       {back && d.step > 0 ? <Button variant="tertiary" onClick={() => go(d.step - 1)}>Back</Button> : <span />}
-      {onNext && <Button onClick={onNext}>{nextLabel}</Button>}
+      {onNext && <Button className="ob-primary" onClick={onNext}>{nextLabel}</Button>}
     </div>
   );
   const Msg = () => <>{err && <p className="rs-err" role="alert">{err}</p>}{note && <p className="ob-note" role="status">{note}</p>}</>;
@@ -368,7 +381,7 @@ export default function Onboard({ hash }) {
             <Input label="Password again" type="password" autoComplete="new-password" value={d.account.confirm || ''} onChange={e => setD(x => ({ ...x, account: { ...x.account, confirm: e.target.value } }))} />
             <label className="ob-check"><input type="checkbox" checked={!!d.account.terms} onChange={e => setD(x => ({ ...x, account: { ...x.account, terms: e.target.checked } }))} /> I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</label>
             {Msg()}
-            <Button type="submit" disabled={busy}>{busy ? 'Creating your account…' : 'Create account'}</Button>
+            <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Creating your account…' : 'Create account'}</Button>
           </form>
         </>}
 
@@ -386,7 +399,7 @@ export default function Onboard({ hash }) {
           <form className="pt-form ob-code" onSubmit={verify} noValidate>
             <Input label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={d.code || ''} onChange={e => setD(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
             {Msg()}
-            <Button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Verify email'}</Button>
+            <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Verify email'}</Button>
           </form>
           <p className="rs-muted">Didn't get it? Check your spam folder, or <button type="button" className="ob-link" onClick={resend} disabled={busy}>send a new code</button>.</p>
         </>)}
