@@ -147,7 +147,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const verification = verifyOn
     ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
       payments, settings, journeyAdapters: verificationJourney || {} }) : null;
-  // Deleting a tenancy that never started (src/server/tenancy-delete.js).
+  // Deleting a tenancy that isn't active and has no payment record (src/server/tenancy-delete.js).
   const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification });
   // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
   if (verification) payments.setHooks({ firstRentAllowed: t => verification.journey.firstRentAllowed(t), firstRentPaid: t => verification.journey.onRentPaid(t) });
@@ -558,16 +558,19 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const t = repo.load(params.id);
     return user.role === 'owner' ? ownerView(t) : tenantView(t);
   });
-  // Delete a tenancy that never started (owner only; the expected revision guards against a race). Checked again here,
-  // whatever the browser shows. Stripe is asked to redact any identity session once the deletion is committed.
+  // Delete a tenancy that isn't active and has no payment record (owner only; the expected revision guards against a
+  // race; the landlord's reason is required). Checked again here, whatever the browser shows. Stripe is asked to redact
+  // any identity session once the deletion is committed.
   route('DELETE', '/api/tenancies/:id', async ({ user, params, body }) => {
     ownerOnly(user);
     access(user, params.id);
-    const out = db.tx(() => tenancyDelete.remove(user, params.id, body?.rev));
+    const out = db.tx(() => tenancyDelete.remove(user, params.id, body || {}));
     if (out.pendingRedaction.length && verification) await verification.redactDeleted(out.pendingRedaction).catch(e => log('error', e));
     await sendNow();
     return { ok: true, ...out.result };
-  }, { idempotent: true, async: true, bodyLimit: 1024 });
+  }, { idempotent: true, async: true, bodyLimit: 4096 });
+  // The landlord's Activity log (Settings): their organisation's activity entries, newest first.
+  route('GET', '/api/activity', ({ user, url }) => { ownerOnly(user); return tenancyDelete.activity(user, { offset: url.searchParams.get('offset'), limit: url.searchParams.get('limit') }); });
   route('GET', '/api/tenancies/:id/statement.csv', ({ user, params, res }) => {
     access(user, params.id, ['owner', 'tenant']);
     const t = repo.load(params.id);

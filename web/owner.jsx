@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
 import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
+import { Tooltip } from '@nokgridcore/ui/tooltip';
 import {
   EVID, PLANS, PLAN_FEATURES, planOf, planCost, TRIAL_DAYS, TRIAL_LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
   PROPERTY_KINDS, kindLabel, multiUnit, portfolioAnalytics,
@@ -101,17 +102,42 @@ export function startAddTenant(ctx, preselect) {
   });
 }
 
-// Delete a tenancy that never started (the server decides: t.deletable, and checks again on the request).
-// after(): where to go once it is gone (the set-up and verification pages leave the deleted tenancy).
+// Delete a tenancy (the server decides: t.deletable, and checks again on the request). Only a tenancy that isn't active
+// and has no payment record; the landlord says why (kept in the Activity log in Settings). A refusal shows the reason.
+// after(): where to go once it is gone (pages of the deleted tenancy leave it).
+const DELETE_REASONS = [['mistake', 'Set up by mistake'], ['not_ahead', 'Tenant didn\u2019t go ahead'], ['duplicate', 'Duplicate'], ['other', 'Other']];
 export function deleteTenancyDialog(ctx, t, after) {
   const d = t.deletable;
-  if (!d) return;
-  if (!d.ok) return ctx.openDialog({ title: 'This tenancy can\u2019t be deleted', ok: 'Close', cancel: false, k: 'nodel' + t.id, intro: <p>{d.reason}</p>, submit: async () => {} });
+  if (!d || d.locked) return;
+  if (!d.ok) return ctx.openDialog({ title: 'This tenancy can\u2019t be deleted yet', ok: 'Close', cancel: false, k: 'nodel' + t.id, intro: <p>{d.reason}</p>, submit: async () => {} });
+  const started = t.status !== 'draft' && t.status !== 'referred';
   ctx.openDialog({
     title: 'Delete this tenancy?', ok: 'Delete tenancy', danger: true, k: 'del' + t.id,
-    intro: <p>{t.address || 'This new tenancy'} and its set-up will be removed.{d.joined ? ` ${t.tenant.name || 'Your tenant'} has joined RentWatch: their account will be closed and they\u2019ll be told.` : ''} This can{'\u2019'}t be undone.</p>,
-    submit: () => ctx.run(async () => { await api('DELETE', tPath(t), { rev: t.rev }, { 'Idempotency-Key': newKey() }); after?.(); }, 'Tenancy deleted'),
+    intro: <p>{t.address || 'This new tenancy'} {started ? 'and its records (rent charges, documents and activity) will be removed' : 'and its set-up will be removed'}.{d.joined ? ` ${t.tenant?.name || 'Your tenant'} has joined RentWatch: their account will be closed and they\u2019ll be told.` : ''} This can{'\u2019'}t be undone.</p>,
+    fields: [
+      { name: 'reason', type: 'select', label: 'Why are you deleting this tenancy?', required: true, options: DELETE_REASONS },
+      { name: 'detail', type: 'textarea', label: 'Explain why', required: true, height: 72, when: v => v.reason === 'other', help: 'Up to 500 characters. This goes in your Activity log in Settings.', attrs: { maxLength: 500 } },
+    ],
+    okDisabled: v => !v.reason || (v.reason === 'other' && !String(v.detail || '').trim()),
+    submit: v => ctx.run(async () => { await api('DELETE', tPath(t), { rev: t.rev, reason: v.reason, detail: v.reason === 'other' ? v.detail : '' }, { 'Idempotency-Key': newKey() }); after?.(); }, 'Tenancy deleted'),
   });
+}
+
+// The Delete button for a tenancy. Disabled (greyed out) for an active tenancy or one with payment records, with the
+// reason only as a tooltip: on hover, keyboard focus, or a tap on phones (the wrapper takes the events a disabled
+// button can't). Otherwise enabled: it opens the confirmation, or the reason it can't be deleted yet.
+export function DeleteTenancyButton({ t, after, size = 'xs', label = 'Delete', tip = 'left' }) {
+  const ctx = useApp(), d = t.deletable, tipId = 'deltip-' + t.id;
+  const [shown, setShown] = useState(false);
+  if (!d) return null;
+  if (d.locked) return (
+    <span className={'del-off tip-' + tip + (shown ? ' show' : '')} tabIndex={0} aria-describedby={tipId}
+      onClick={() => setShown(x => !x)} onBlur={() => setShown(false)} onKeyDown={e => { if (e.key === 'Escape') setShown(false); }}>
+      <Btn kind="tertiary" size={size} className="btn-danger" icon="Trash2" iconPosition="left" disabled tabIndex={-1} aria-label={`Delete the tenancy at ${t.address} (not available)`} aria-describedby={tipId}>{label}</Btn>
+      <Tooltip className="del-tip" placement={tip} title={d.reason} role="tooltip" id={tipId} />
+    </span>
+  );
+  return <Btn kind="tertiary" size={size} className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, after)} aria-label={`Delete the tenancy at ${t.address || 'a new home'}`}>{label}</Btn>;
 }
 
 const MONTH = { paid: ['Paid', 't-ok'], part: ['Part paid', 't-warn'], unpaid: ['Not paid', 't-red'] };

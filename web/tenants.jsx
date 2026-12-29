@@ -8,7 +8,7 @@ import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfo
 import { useApp } from './App.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
-import { startAddTenant, deleteTenancyDialog } from './owner.jsx';
+import { startAddTenant, DeleteTenancyButton } from './owner.jsx';
 
 const STATUS = [['active', 'Active'], ['setup', 'Being set up'], ['ended', 'Ended or referred']];
 const MONTH = [['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Not paid']];
@@ -156,7 +156,7 @@ export function Tenants() {
                 draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
                 <span className="tf-acts">
                   <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => openTenant(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.tenant.name || t.address}`}>{draft ? 'Resume' : 'View'}</Btn>
-                  {draft && t.deletable && <Btn kind="tertiary" size="xs" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t)} aria-label={`Delete the tenancy at ${t.address || 'a new home'}`}>Delete</Btn>}
+                  <DeleteTenancyButton t={t} />
                 </span>,
               ],
             };

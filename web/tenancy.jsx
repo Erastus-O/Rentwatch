@@ -10,7 +10,7 @@ import {
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, Details, Draft, KeyVals } from './ui.jsx';
-import { inviteDialog, evidenceDialog } from './owner.jsx';
+import { inviteDialog, evidenceDialog, DeleteTenancyButton } from './owner.jsx';
 import { Possession } from './possession.jsx';
 import { DocumentBlock, DocSlot, downloadReceipt } from './documents.jsx';
 import { InsuranceTab, InsuranceBanner } from './insurance.jsx';
@@ -50,6 +50,7 @@ export function Tenancy() {
           {iv.state !== 'joined' && t.status === 'active' && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
           {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="Repeat" iconPosition="left" onClick={() => { setUI({ transfer: t.id }); scrollTo(0, 0); }} disabled={blocked}>Transfer tenancy</Btn>}
           {t.status === 'active' && !endingNow(t) && <Btn kind="tertiary" icon="LogOut" iconPosition="left" onClick={() => endTenancyDialog(ctx, t)}>End tenancy</Btn>}
+          <DeleteTenancyButton t={t} size="sm" label="Delete tenancy" tip="bottom" after={() => go(ui.back || 'tenants', { tid: null })} />
         </Row>
       </div>
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}

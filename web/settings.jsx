@@ -1,16 +1,16 @@
 // Landlord settings: profile, business details, rent payments, notifications, security and subscription.
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { fT, gbp, PAY_FEES } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues, trim, KeyVals } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues, trim, KeyVals, DataTable } from './ui.jsx';
 import { Billing, Guide, CompleteDetails } from './owner.jsx';
 import { REG_NOTICE } from './site/registration.js';
 import { RegNotice } from './site/RegNotice.jsx';
 
-const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription'], ['guide', 'Landlord guide']];
+const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription'], ['activity', 'Activity log'], ['guide', 'Landlord guide']];
 
 // A settings form: fields, a save button, an error line. Saving refreshes the app's state.
 function SettingsForm({ fields, save, label = 'Save changes', done = 'Saved', cols = 1, after, resetOnSave = false }) {
@@ -194,14 +194,37 @@ function Security() {
   );
 }
 
+// Activity log (read-only): everything recorded across the landlord's tenancies, newest first, including deleted
+// tenancies with the reason given. The last 100, then "Show more".
+function ActivityLog() {
+  const { toast } = useApp();
+  const [st, setSt] = useState({ entries: [], more: false, loading: true });
+  const load = async (offset = 0) => {
+    setSt(x => ({ ...x, loading: true }));
+    try {
+      const r = await api('GET', `/api/activity?offset=${offset}&limit=100`);
+      setSt(x => ({ entries: offset ? [...x.entries, ...r.entries] : r.entries, more: r.more, loading: false }));
+    } catch (e) { setSt(x => ({ ...x, loading: false })); toast(e.message); }
+  };
+  useEffect(() => { load(0); }, []);
+  return (
+    <Panel title="Activity log" intro="What has happened across your tenancies, newest first: tenancies set up, ended and deleted (with the reason given), invitations, payments, documents and more. It can't be changed.">
+      <DataTable label="Activity log" empty={st.loading ? 'Loading\u2026' : 'Nothing recorded yet.'}
+        cols={[{ label: 'When', grow: 0.9, min: 150 }, { label: 'Who', grow: 0.8, min: 120 }, { label: 'Tenancy', grow: 1.2, min: 160 }, { label: 'What happened', grow: 3, min: 260 }]}
+        rows={st.entries.map(e => ({ key: e.id, cells: [fT(e.at), e.actor, e.address || (e.deleted ? <Tag c="t-mute">Deleted</Tag> : '\u2014'), e.text] }))} />
+      {st.more && <Row><Btn kind="secondary" onClick={() => load(st.entries.length)} disabled={st.loading}>Show more</Btn></Row>}
+    </Panel>
+  );
+}
+
 export function Settings() {
   const { ui, setUI } = useApp();
   const tab = ui.view === 'billing' ? 'subscription' : ui.view === 'guide' ? 'guide' : (ui.stab || 'profile');
   const i = Math.max(0, TABS.findIndex(([k]) => k === tab));
-  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, security: Security, subscription: () => <Billing embedded />, guide: Guide }[TABS[i][0]];
+  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, security: Security, subscription: () => <Billing embedded />, activity: ActivityLog, guide: Guide }[TABS[i][0]];
   return (
     <>
-      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, your account, and the landlord guide.</Note></div></div>
+      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, your account, the activity log and the landlord guide.</Note></div></div>
       <CompleteDetails />
       <div className="tabs">
         <TabGroup activeIndex={i} onActiveIndexChange={n => setUI({ view: 'settings', stab: TABS[n][0] })} role="tablist" aria-label="Settings sections">
