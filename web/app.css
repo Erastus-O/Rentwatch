@@ -683,7 +683,7 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .auth-google-note { margin: 8px 0 0; font-size: 12px; color: var(--nok-color-text-tertiary); text-align: center; } .auth-google-note a { color: inherit; text-decoration: underline; }
 
 /* Tenant verification (web/verification.jsx): step list beside the current step; one column on narrow screens. */
-.tv-layout { display: grid; grid-template-columns: 240px 1fr; gap: var(--nok-space-6); align-items: start; margin-top: var(--nok-space-4); }
+.tv-layout { display: grid; grid-template-columns: 280px 1fr; gap: var(--nok-space-6); align-items: start; margin-top: var(--nok-space-4); }
 .tv-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--nok-space-1); }
 .tv-steps li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-2); padding: var(--nok-space-1) var(--nok-space-2); border-radius: var(--nok-radius-md, 8px); }
 .tv-steps li.now { background: var(--nok-color-background-subtle, rgba(0,0,0,.04)); }
@@ -730,3 +730,4 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 /* "Complete your details" for Google sign-ups (Settings and Portfolio, web/owner.jsx). */
 .complete-details { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 12px; background: var(--nok-color-background-sunken); }
 .complete-details p { margin: 4px 0 0; font-size: 14px; color: var(--nok-color-text-secondary); }
+.tv-steps li button, .tv-steps li button * { white-space: nowrap; } /* step names on one line (Founder, 29 Dec 2026) */

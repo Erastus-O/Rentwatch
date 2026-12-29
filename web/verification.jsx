@@ -179,7 +179,6 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
         <KeyVals items={[['Tenancy', `${fD(v.reference.from)} to ${fD(v.reference.to)}`], ['Rent', money(v.reference.rent)], ['Rent paid on time', v.reference.paidOnTime], ['Arrears at the end', v.reference.arrearsAtEnd === 'yes' ? `Yes, ${money(v.reference.arrearsAmount)}` : 'No'], ['Deposit returned', v.reference.depositReturned], ...(v.reference.note ? [['Note', v.reference.note]] : [])]} />
         <Note>Tell your landlord if anything here is wrong.</Note>
       </Panel>}
-      <Messages items={v.messages} send={text => api('POST', '/api/verification/messages', { text })} />
       <Panel title="Who has opened your documents" collapsible>
         {v.access.length ? <Tbl label="Document access" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={v.access.map(a => [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')])} /> : <p>Nobody else has opened them yet.</p>}
       </Panel>
@@ -366,17 +365,6 @@ function SubmitPanel({ v }) {
   );
 }
 
-function Messages({ items, send }) {
-  const { run } = useApp();
-  const [text, setText] = useState('');
-  return (
-    <Panel title="Messages" collapsible>
-      {items.length ? <ul className="tv-msgs">{items.map(m => <li key={m.id}><small>{fT(m.at)} · {m.side === 'tenant' ? 'Tenant' : m.side === 'landlord' ? 'Landlord' : 'RentWatch'}</small><p>{m.text}</p></li>)}</ul> : <p>No messages yet.</p>}
-      <Fields fields={[{ name: 'text', label: 'Message', type: 'textarea' }]} values={{ text }} set={() => setText} />
-      <Row><Btn onClick={async () => { await run(() => send(text.trim()), 'Sent'); setText(''); }} disabled={!text.trim()}>Send</Btn></Row>
-    </Panel>
-  );
-}
 
 /* ---------------- the full tenant journey (landlord set-up tenancies) ---------------- */
 // Where the tenant is: details (done when they joined), checks, signing, the landlord's signature, deposit and rent.
@@ -680,7 +668,7 @@ export function LandlordVerification({ t }) {
         : <Gate tone="info" title="Verification before letting">The tenancy starts once you approve, record the signed agreement and record the initial rent. Until then the tenant sees only their checks and no rent is charged. Right to Rent applies to every adult who will live here, whether or not you verify.</Gate>}
       {j?.ready && <Banner tone="ok" title={j.readySubject}>{j.tenantName} has completed their checks and signed the tenancy agreement ({fT(j.readyAt)}). Review the evidence and the {j.summaryName} below, record Right to Rent if you haven’t, then decide.</Banner>}
       {j?.agreed && <Banner tone="ok" title="Signed by you and your tenant">Next, your tenant pays {j.deposit.amount ? `the deposit (${j.deposit.status === 'protected' ? 'protected' : 'not paid yet'}) and ` : ''}the first month’s rent ({j.rent.paid ? 'paid' : 'not paid yet'}). The rent account opens once both are paid.{!j.rent.enabled && !j.rent.paid ? ' Switch on rent payments in Settings, Payments, so your tenant can pay you.' : ''}</Banner>}
-      {s.reviewOpen && <Banner tone="wait" title="The tenant asked you to review your decision">Consider what they say (see Messages) and record the outcome. <Btn kind="link" onClick={() => simple('Review outcome', '/review-outcome', [{ name: 'outcome', label: 'Outcome', type: 'select', options: [['reopen', 'Reopen for a new decision'], ['upheld', 'The decision stands']], value: 'reopen' }, { name: 'text', label: 'What you considered and why', type: 'textarea', required: true }], 'Record')}>Record outcome</Btn></Banner>}
+      {s.reviewOpen && <Banner tone="wait" title="The tenant asked you to review your decision">{(() => { const rq = s.messages.filter(m => m.kind === 'review').slice(-1)[0]; return rq ? <><q>{rq.text}</q> </> : null; })()}Consider what they say and record the outcome. <Btn kind="link" onClick={() => simple('Review outcome', '/review-outcome', [{ name: 'outcome', label: 'Outcome', type: 'select', options: [['reopen', 'Reopen for a new decision'], ['upheld', 'The decision stands']], value: 'reopen' }, { name: 'text', label: 'What you considered and why', type: 'textarea', required: true }], 'Record')}>Record outcome</Btn></Banner>}
       {!s.tenantJoined && <Note>Waiting for {t.tenant.name} to accept the invitation and create their account.</Note>}
 
       {report ? <Panel title={`Verification report, version ${s.report.version}`} intro={`Prepared ${fT(s.report.createdAt)}. Decisions are recorded against this version; any change makes a new version.`}>
@@ -742,7 +730,11 @@ export function LandlordVerification({ t }) {
       {s.decisions.length > 0 && <Panel title="Decisions" collapsible>
         <Tbl label="Decisions" cols={[{ h: 'When' }, { h: 'Decision' }, { h: 'Report' }, { h: 'Reasons', grow: 2 }]} rows={s.decisions.slice().reverse().map(d => [fT(d.at), (V.OUTCOMES.find(o => o[0] === d.outcome) || [0, 'Lapsed'])[1], d.reportVersion ? `v${d.reportVersion}${d.stale ? ' (earlier version)' : ''}` : '—', `${d.reasons.map(V.reasonLabel).join('; ')}${d.reasons.length ? '. ' : ''}${d.explanation}`])} />
       </Panel>}
-      <Messages items={s.messages} send={text => api('POST', L('/messages'), { text }).then(reload)} />
+      {/* No Messages panel (Founder, 29 Dec 2026). What the landlord must still see from it: the tenant's comments on the
+          check-in inventory. The review request's text is in the review notice above. */}
+      {s.messages.some(m => m.kind === 'inventory') && <Panel title="Your tenant's comments on the check-in inventory">
+        <ul className="tv-msgs">{s.messages.filter(m => m.kind === 'inventory').map(m => <li key={m.id}><small>{fT(m.at)}</small><p>{m.text.replace(/^Comment on the check-in inventory: /, '')}</p></li>)}</ul>
+      </Panel>}
       <Panel title="Access log" collapsible>
         <Tbl label="Access log" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={s.access.map(x => [fT(x.at), x.type === 'staff' ? `RentWatch operations (${x.reason})` : x.name, x.action])} empty="Nothing yet." />
       </Panel>
