@@ -67,7 +67,7 @@ export function cleanAvailability(body, today) {
     const from = String(x?.from || '').trim(), to = String(x?.to || from).trim(), note = String(x?.note || '').trim().slice(0, 80);
     if (!isISODate(from) || !isISODate(to)) throw new Error('Enter each date you are away as a full date.');
     if (to < from) throw new Error(`The end of the time away from ${fD(from)} is before its start.`);
-    if (today && to > addDays(today, 366)) throw new Error('Dates away can be up to a year ahead.');
+    if (today && to > addDays(today, 366)) throw new Error('Unavailable days can be up to a year ahead.');
     if (today && to < today) continue; // past dates are dropped, not refused
     away.push({ from, to, ...(note ? { note } : {}) });
   }

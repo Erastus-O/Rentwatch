@@ -185,11 +185,11 @@ function Viewings() {
   const save = (away = a.away) => run(() => api('PUT', '/api/settings/viewings', { days: v.days, length: Number(v.length), notice: Number(v.notice), away }), 'Viewing availability saved');
   const submit = async e => { e.preventDefault(); setBusy(true); setErr(''); const r = await save(); setBusy(false); if (r) setErr(r); };
   const addAway = () => openDialog({
-    title: 'Add dates you are away', ok: 'Add dates',
+    title: 'Add unavailable days', ok: 'Add days',
     intro: <Note>Renters can't book a viewing on these dates. Viewings already booked stay booked: cancel them from the advert's Bookings if you need to.</Note>,
     fields: [
       { name: 'from', label: 'From', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
-      { name: 'to', label: 'To (the last day away)', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
+      { name: 'to', label: 'To (the last unavailable day)', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
       { name: 'note', label: 'Note (optional, only you see it)', value: '', attrs: { maxLength: 80 } },
     ],
     submit: x => save([...a.away, { from: x.from, to: x.to || x.from, note: x.note }]),
@@ -222,12 +222,12 @@ function Viewings() {
           <Row><Btn kind="primary" type="submit" disabled={busy}>Save availability</Btn></Row>
         </form>
       </Panel>
-      <Panel title="Dates you're away" intro="No viewings are offered on these dates, whatever the day.">
-        <DataTable label="Dates you're away" empty="No dates added."
+      <Panel title="Unavailable days" intro="No viewings are offered on these dates, whatever the day.">
+        <DataTable label="Unavailable days" empty="No unavailable days added."
           cols={[{ label: 'From', grow: 1 }, { label: 'To', grow: 1 }, { label: 'Note', grow: 1.6 }, { label: '', grow: 0.8 }]}
           rows={a.away.map((x, i) => ({ key: x.from + i, cells: [fD(x.from), fD(x.to || x.from), x.note || <span className="note-i">—</span>,
-            <Btn kind="tertiary" size="xs" onClick={() => removeAway(i)} aria-label={`Remove dates away from ${fD(x.from)}`}>Remove</Btn>] }))} />
-        <Row><Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" onClick={addAway}>Add dates away</Btn></Row>
+            <Btn kind="tertiary" size="xs" onClick={() => removeAway(i)} aria-label={`Remove unavailable days from ${fD(x.from)}`}>Remove</Btn>] }))} />
+        <Row><Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" onClick={addAway}>Add unavailable days</Btn></Row>
       </Panel>
     </>
   );
