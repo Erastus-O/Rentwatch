@@ -95,6 +95,8 @@ export function App() {
       const inv = (v.match(/^lettings-invite=([\w-]{16,})$/) || [])[1];
       if (inv) { try { sessionStorage.setItem('rw_lettings_invite', inv); } catch { /* private mode */ } setUI({ view: 'applications' }); history.replaceState(null, '', location.pathname); }
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
+      // "Pay now" links in rent emails (#pay): open the payment form once the tenant is signed in.
+      if (v === 'pay') { try { sessionStorage.setItem('rw_pay', '1'); } catch { /* private mode */ } setUI({ access: 'tenant' }); history.replaceState(null, '', location.pathname); }
       // The tenant invitation link (#invite=CODE) opens "Join your rent account" with the code filled in.
       const invCode = (v.match(/^invite=([A-Za-z0-9-]{4,24})$/) || [])[1];
       if (invCode) { try { sessionStorage.setItem('rw_invite_code', invCode.toUpperCase()); } catch { /* private mode */ } setUI({ access: 'invite' }); history.replaceState(null, '', location.pathname); }

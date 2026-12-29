@@ -22,6 +22,13 @@ export function TenantHome({ t, preview = false }) {
   // Notifications from the recovery flow. Opening the account marks them as read.
   const notices = (t.notices || []).slice().reverse(), unread = notices.filter(n => !n.read).length;
   useEffect(() => { if (unread && !preview) api('POST', tPath(t, '/tenant/notices/read')).catch(() => {}); }, [unread, preview]);
+  // Arrived from a "Pay now" link in an email (#pay): open the payment form, or show the notice if paying in the app is off.
+  useEffect(() => {
+    let go = false; try { go = sessionStorage.getItem('rw_pay') === '1'; if (go) sessionStorage.removeItem('rw_pay'); } catch { /* private mode */ }
+    if (!go || preview || ended) return;
+    if ((t.pay || {}).enabled) setTimeout(payRent, 0);
+    else setTimeout(() => document.getElementById('notices-h')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  }, []);
   const latest = notices[0];
   const actionable = latest && b > 0 && !t.contactPaused && ['shortfall', 'notReceived', 'reminder'].includes(latest.kind);
 

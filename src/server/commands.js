@@ -810,11 +810,12 @@ export function tenantDispute(t, body, ctx) {
    Messages to the tenant from the recovery flow. Each one is kept in the tenant's Notifications and sent by
    their chosen channel. Restricted contact (paused for Breathing Space or unsafe contact, or "no contact") stops
    them; a notice the tenant asked for (such as "your landlord is checking") still appears in the app. */
-export function noticeTenant(t, ctx, kind, { title, body }, key, { force = false } = {}) {
+// emailBody, if given, is what the email or text says (the in-app notice keeps body), e.g. with a link to pay.
+export function noticeTenant(t, ctx, kind, { title, body }, key, { force = false, emailBody = null } = {}) {
   if (!force && contactRestricted(t)) { ctx.audit(`Not sent to the tenant (contact is restricted): ${title}.`); return false; }
   (t.notices = t.notices || []).push({ id: uid(), kind, title, body, t: now(), read: false });
   const to = t.tenant.channel === 'text' ? t.tenant.phone : t.tenant.email;
-  if (to && !force) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: t.tenant.channel === 'text' ? 'text' : 'email', recipient: to, subject: title, body, dedupe: 'notice:' + key });
+  if (to && !force) ctx.outbox?.enqueue({ orgId: t.orgId, tid: t.id, kind: 'notice', channel: t.tenant.channel === 'text' ? 'text' : 'email', recipient: to, subject: title, body: emailBody || body, dedupe: 'notice:' + key });
   ctx.audit(`Tenant notified: ${title}.`, 'shared');
   return true;
 }

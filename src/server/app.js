@@ -171,7 +171,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     notifyOwner(db, outbox, t.orgId, 'shortfall', { tid: t.id, subject: 'Rent has fallen short', body: `${gbp(amount)} is outstanding at ${t.address}. The tenant has been sent a neutral notice with ways to pay, say they've paid or dispute it. Open RentWatch to follow it up.`, dedupe: `shortfall:${t.id}:${T0()}` });
     // The tenant is told at once, in neutral words, unless contact is restricted.
     const ctx = { outbox, audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev }) };
-    C.noticeTenant(t, ctx, 'shortfall', NOTICE.shortfall(t), `shortfall:${t.id}:${T0()}`);
+    // The email adds a link that opens the payment form in the app (after sign-in if needed).
+    const n = NOTICE.shortfall(t);
+    C.noticeTenant(t, ctx, 'shortfall', n, `shortfall:${t.id}:${T0()}`, appUrl ? { emailBody: `${n.body}\n\nPay now in RentWatch: ${appUrl}/app#pay` } : {});
     insurance.onShortfall(t);
   };
 
