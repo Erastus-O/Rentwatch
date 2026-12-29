@@ -5,7 +5,7 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { Chip } from '@nokgridcore/ui/chip';
 import { SearchInput } from '@nokgridcore/ui/search-input';
-import { isPremium, gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS, DISPUTE_FEE } from '../src/shared/domain.js';
+import { gbp, fD, payLabel } from '../src/shared/domain.js';
 import { api, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
@@ -110,8 +110,6 @@ export function Payments() {
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
-        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. {isPremium(ctx.org.billing) ? 'On Premium, RentWatch covers the processing fee, so you receive the full amount. ' : 'The provider fee is only what the payment provider charges to process each payment, and RentWatch adds nothing; on Premium, RentWatch covers it. '}The fee is never charged to the tenant. The rates: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
-        <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account until then. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>
           <DataTable label="Withdrawals" empty="No withdrawals yet."
@@ -120,7 +118,8 @@ export function Payments() {
               <span className="an-stack"><Tag c={WD[x.status][1]}>{WD[x.status][0]}</Tag><span className="note-i">{x.status === 'paid' ? `Arrived ${fD(x.arrives)}` : `Arrives by ${fD(x.arrives)}`}</span></span>, x.by || '—'] }))} />
         </Panel>
       )}
-      <Note className="note foot-note">The money is held by the regulated payment provider on your behalf, not by RentWatch.{ctx.demo ? ' Demo: payments and withdrawals are simulated; no money moves.' : ''}</Note>
+      {/* Fee, clearing, dispute and "held by the provider" notes removed (Founder, 29 Dec 2026). */}
+      {ctx.demo && <Note className="note foot-note">Demo: payments and withdrawals are simulated; no money moves.</Note>}
     </>
   );
 }
