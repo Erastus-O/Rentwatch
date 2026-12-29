@@ -318,8 +318,9 @@ export function LandlordLettings() {
   const A = L.applications;
   if (L.mode === 'applications') return (
     <>
-      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>
+      {/* The mode notice sits above the title (Founder, 29 Dec 2026). */}
       <TestMode who="landlord" L={L} />
+      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>
       <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
