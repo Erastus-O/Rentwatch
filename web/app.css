@@ -745,3 +745,5 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .row-menu-item.off [role=menuitem], .row-menu-item.off [role=menuitem] * { color: var(--nok-color-text-tertiary) !important; cursor: not-allowed; }
 .row-menu-item [role=menuitem] { border-radius: 8px; cursor: pointer; }
 .row-menu-item [role=menuitem]:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: -2px; }
+.mk-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin: var(--nok-space-2) 0 var(--nok-space-4); }
+.mk-bar > .chips { margin: 0; }

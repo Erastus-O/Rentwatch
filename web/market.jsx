@@ -67,7 +67,6 @@ export function Marketplace() {
       {!premium && <PremiumGate what="Listing homes" go={go} />}
       <div className="top">
         <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where renters can ask a question or book a viewing in the times you open.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
       <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
@@ -75,8 +74,12 @@ export function Marketplace() {
         [all.filter(x => x.e.status === 'new').length, 'New enquiries', all.some(x => x.e.status === 'new')],
         [L.reduce((n, l) => n + upcoming(l).length, 0), 'Viewings booked'],
       ]} />
-      <div className="chips" role="group" aria-label="Filter listings">
-        {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${k === 'all' ? L.length : L.filter(x => x.status === k).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ mf: k })} />)}
+      {/* New listing sits on the filter row (Founder, 29 Dec 2026). */}
+      <div className="mk-bar">
+        <div className="chips" role="group" aria-label="Filter listings">
+          {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${k === 'all' ? L.length : L.filter(x => x.status === k).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ mf: k })} />)}
+        </div>
+        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
       {shown.length ? (
         <div className="lgrid">
