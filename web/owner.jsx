@@ -335,6 +335,16 @@ function SetupStep({ t, s }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const exitSetup = () => go(ctx.ui.back || 'portfolio', { step: null });
+  // Save and exit (Founder, 29 Dec 2026: beside Save and continue): saves this step, then leaves. If the step isn't
+  // complete yet it leaves anyway and says this step's changes weren't kept. On the last step there's nothing to save:
+  // saving it would confirm the tenancy.
+  const saveAndExit = async () => {
+    if (s === 6) return exitSetup();
+    setBusy(true); setErr('');
+    try { await api('PUT', tPath(t, '/setup'), { step: s, data: stepData(s, trim(v)) }); await refresh(); exitSetup(); toast('Saved. You can carry on where you left off.'); }
+    catch (x) { await refresh(); exitSetup(); toast(`This step wasn't saved: ${x.message} Earlier steps are kept.`); }
+  };
   const submit = async e => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
@@ -400,16 +410,17 @@ function SetupStep({ t, s }) {
         <div><h1>{t.address || 'New tenancy'}</h1><Note>Your progress is saved after each step.</Note></div>
         <Row className="tight">
           {t.deletable?.ok && <Btn kind="tertiary" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, () => go(ctx.ui.back || 'portfolio', { step: null, tid: null }))}>Delete tenancy</Btn>}
-          <Btn kind="tertiary" onClick={() => go('portfolio', { step: null })}>Save and exit</Btn>
         </Row>
       </div>
       <StepProgress steps={STEPS} at={s} label="Setup progress" />
+      {/* Back sits above the step, Save and exit beside Save and continue (Founder, 29 Dec 2026). */}
+      {s > 0 && <Btn kind="link" icon="ArrowLeft" iconPosition="left" className="setup-back" onClick={() => { setUI({ step: s - 1 }); scrollTo(0, 0); }}>Back</Btn>}
       <form className="panel" onSubmit={submit} noValidate>
         {body}
         <p className="err" role="alert">{err}</p>
         <Row>
-          {s > 0 && <Btn kind="tertiary" onClick={() => setUI({ step: s - 1 })}>Back</Btn>}
           <Btn kind="primary" size="md" type="submit" disabled={busy}>{s === 6 ? 'Confirm tenancy' : 'Save and continue'}</Btn>
+          <Btn kind="tertiary" size="md" onClick={saveAndExit} disabled={busy}>{s === 6 ? 'Exit' : 'Save and exit'}</Btn>
         </Row>
       </form>
     </>
