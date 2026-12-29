@@ -282,7 +282,6 @@ export default function Onboard({ hash }) {
               <input type="radio" name="plan" checked={d.plan === k} onChange={() => setD(x => ({ ...x, plan: k }))} />
               <b>{p.name}</b><span className="ob-price">{k === 'trial' ? <>£0<small> for {TRIAL_DAYS} days</small></> : <>{gbp(p.price)}<small> per tenancy a month</small></>}</span><span className="rs-muted">{p.note}</span>
             </label>))}</div>
-          {Upload()}
           {Msg()}{Nav({ onNext: next(), nextLabel: "Add your first property", back: false })}
         </>}
 
