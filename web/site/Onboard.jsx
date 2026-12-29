@@ -370,11 +370,7 @@ export default function Onboard({ hash }) {
           {gErr && <div className="rs-err" role="alert">{gErr === 'exists' ? <>{EXISTS_MSG} <a href={appLink('signin')}>Sign in</a></> : GOOGLE_SIGNUP_ERRORS[gErr] || GOOGLE_SIGNUP_ERRORS.failed}</div>}
           {d.google ? (
             <p className="ob-note ob-gnote" role="status"><GoogleG /> Signing up with Google as <b>{d.google.email}</b>{d.google.preview ? ' (preview, fictional)' : ''}. Check your name and fill in the rest. <button type="button" className="ob-link" onClick={leaveGoogle}>Use another email</button></p>
-          ) : <>
-            <a className="ob-google" href={`${APP_ORIGIN}/api/auth/google/start?intent=signup`} onClick={googleStart} aria-disabled={busy || undefined}><GoogleG /><span>Sign up with Google</span></a>
-            <p className="ob-google-note">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account fills the form; nothing is sent to Google.' : ''}</p>
-            <p className="ob-or" aria-hidden="true">or</p>
-          </>}
+          ) : null}
           <form className="pt-form ob-details" onSubmit={submitDetails} noValidate>
             <div className="ob-pair">
               <Input label="First name" autoComplete="given-name" required maxLength={NAME_MAX} value={d.me.firstName || ''} onChange={e => setMe('firstName', e.target.value)} />
@@ -398,6 +394,12 @@ export default function Onboard({ hash }) {
             {Msg()}
             <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : d.google && !d.google.verify ? 'Create account' : 'Continue'}</Button>
           </form>
+          {/* Sign up with Google sits below Continue (Founder, 29 Dec 2026). */}
+          {!d.google && <>
+            <p className="ob-or" aria-hidden="true">or</p>
+            <a className="ob-google" href={`${APP_ORIGIN}/api/auth/google/start?intent=signup`} onClick={googleStart} aria-disabled={busy || undefined}><GoogleG /><span>Sign up with Google</span></a>
+            <p className="ob-google-note">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account fills the form; nothing is sent to Google.' : ''}</p>
+          </>}
         </>}
 
         {d.step === 1 && <>
