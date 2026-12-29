@@ -37,7 +37,7 @@ export const Row = ({ children, className = '', ...p }) => <div className={'row 
 const TAG = { 't-red': 'error', 't-warn': 'warning', 't-ok': 'success', 't-mute': 'neutral', 't-info': 'info' };
 // The design system's badge has a fixed one-line height, so a long label that wraps in a narrow table
 // cell spills out of it. Let the badge grow with its text instead.
-const TAG_STYLE = { height: 'auto', minHeight: 'var(--nok-size-icon-md)', paddingBlock: '2px', maxWidth: '100%' };
+const TAG_STYLE = { height: 'auto', minHeight: 'var(--nok-size-icon-md)', paddingBlock: '2px', maxWidth: 'none', whiteSpace: 'nowrap', flexShrink: 0 };
 export const Tag = ({ c, children }) => <Badge className="tag" style={TAG_STYLE} variant={TAG[c] || 'neutral'} appearance="tinted" size="small" label={String(children)} />;
 
 // Gate: a check result. tone: block (default), wait, ok, info.
@@ -93,17 +93,21 @@ export function Details({ summary, children, open }) {
 
 /* ---------- tables ---------- */
 // cols: [{ label, num, grow }]. rows: [{ key, cls, cells: [node], onOpen, label }]. onOpen makes the whole row open something.
-const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: 0 });
+// c.min: a column's narrowest width (status labels and amounts never wrap; the table scrolls sideways instead).
+const colMin = c => c.min ?? (c.num ? 76 : c.label ? 96 : 72);
+const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: colMin(c) });
 export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
+  // Rows never get narrower than the columns' minimums; below that the table scrolls sideways.
+  const rowMin = { minWidth: cols.reduce((n, c) => n + colMin(c), 0) };
   return (
     <div className="tbl" role="table" aria-label={label}>
       <Table density="compact" header={
-        <div className="tbl-hrow" role="row">
+        <div className="tbl-hrow" role="row" style={rowMin}>
           {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
         </div>
       }>
         {rows.length ? rows.map((r, i) => (
-          <TableRow key={r.key ?? i} role="row" tabIndex={r.onOpen ? 0 : -1} className={(r.cls || '') + (r.onOpen ? ' row-link' : '')} aria-label={r.onOpen ? r.label : undefined}
+          <TableRow key={r.key ?? i} role="row" style={rowMin} tabIndex={r.onOpen ? 0 : -1} className={(r.cls || '') + (r.onOpen ? ' row-link' : '')} aria-label={r.onOpen ? r.label : undefined}
             onClick={r.onOpen ? e => { if (!e.target.closest('button,a,input,label')) r.onOpen(); } : undefined}
             onKeyDown={r.onOpen ? e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); r.onOpen(); } } : undefined}>
             {r.cells.map((cell, j) => (

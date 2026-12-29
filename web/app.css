@@ -181,7 +181,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
   .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* tables become stacked cards with each cell labelled */
   .tbl .tbl-hrow { display: none; }
-  .tbl [role=row] { flex-wrap: wrap; padding: var(--nok-space-2) 0; }
+  .tbl [role=row] { flex-wrap: wrap; padding: var(--nok-space-2) 0; min-width: 0 !important; }
+  .tbl [role=cell] { min-width: 0 !important; }
   .tbl [role=cell] { flex: 1 1 50% !important; padding-top: 8px !important; padding-bottom: 8px !important; justify-content: flex-start !important; }
   .tbl [role=cell] > div { align-items: flex-start !important; }
   .tbl [role=cell][data-l]::before { content: attr(data-l); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--nok-color-text-tertiary); margin-right: 6px; min-width: 64px; }
@@ -346,7 +347,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tinv-doc + .tinv { border-top: 1px solid var(--nok-color-border-default); padding-top: var(--nok-space-4); margin-top: var(--nok-space-2); }
 
 /* Badges: long labels wrap inside the badge rather than spilling out of it. */
-.tag > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tag, .tag > span { white-space: nowrap; overflow-wrap: normal; } /* status labels never wrap (Founder, 29 Dec 2026) */
 /* Buttons in table rows keep their label on one line. */
 .tbl button:not(.an-link) { white-space: nowrap; flex-shrink: 0; }
 .tbl-count { margin: var(--nok-space-2) 0 0; }

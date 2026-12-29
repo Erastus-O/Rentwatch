@@ -137,8 +137,8 @@ export function Tenants() {
 
       <Panel>
         <DataTable label="Tenants" empty={all.length ? 'No tenants match. Clear a filter or change the search.' : 'No tenants yet. Add a property, then add your first tenant.'}
-          cols={[{ label: 'Tenant', grow: 1.2 }, { label: 'Home', grow: 1.5 }, { label: 'Rent', num: true, grow: 0.7 }, { label: 'Balance', num: true, grow: 0.8 },
-            { label: 'This month', grow: 0.9 }, { label: 'Status', grow: 1.6 }, { label: 'Account', grow: 1 }, { label: 'Next step', grow: 1.8 }, { label: '', grow: 0.9 }]}
+          cols={[{ label: 'Tenant', grow: 1.2, min: 110 }, { label: 'Home', grow: 1.5, min: 150 }, { label: 'Rent', num: true, grow: 0.7 }, { label: 'Balance', num: true, grow: 0.8 },
+            { label: 'This month', grow: 0.9, min: 96 }, { label: 'Status', grow: 1.6, min: 190 }, { label: 'Account', grow: 1, min: 104 }, { label: 'Next step', grow: 1.8, min: 170 }, { label: '', grow: 0.9, min: 92 }]}
           rows={shown.map(t => {
             const draft = t.status === 'draft', ended = statusOf(t) === 'ended', b = t.status === 'active' ? bal(t) : 0, p = propOf(t), m = month[t.id];
             const st = verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
