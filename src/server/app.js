@@ -980,6 +980,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/listings/:id/availability', ({ user, params, body }) => ({ ok: true, ...market.addAvailability(user, params.id, body) }));
   route('POST', '/api/listings/:id/availability/:bid/remove', ({ user, params }) => market.removeAvailability(user, params.id, params.bid));
   route('PUT', '/api/viewings/:id', ({ user, params, body }) => market.updateBooking(user, params.id, body));
+  // Bookings page (Founder, 29 Dec 2026): every viewing across the landlord's adverts. Owner only (tenants 404). Built on the
+  // marketplace viewings, not the Lettings module, so it runs wherever the app runs.
+  route('GET', '/api/bookings', ({ user }) => market.listBookings(user));
+  route('GET', '/api/bookings/:id/slots', ({ user, params }) => market.rescheduleSlots(user, params.id));
+  route('POST', '/api/bookings/:id/reschedule', ({ user, params, body }) => ({ ok: true, booking: market.reschedule(user, params.id, body) }), { bodyLimit: 2048 });
+  route('POST', '/api/bookings/:id/cancel', ({ user, params, body }) => market.cancelBooking(user, params.id, body), { bodyLimit: 4096 });
 
   // Billing
   route('POST', '/api/billing/checkout', async ({ user, body }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email, body?.plan || 'basic')) }; });

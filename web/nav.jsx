@@ -13,13 +13,13 @@ import { bal } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['portfolio', 'Portfolio', 'Building2'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
+  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['portfolio', 'Portfolio', 'Building2'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['bookings', 'Bookings', 'CalendarDays'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
 export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
-// Shown only when the server has Lettings on (demo mode, test data).
-const LETTINGS_OWNER = ['lettings', 'Lettings', 'ClipboardList'];
+// Shown only when the server has Lettings on (demo mode, test data). The landlord's Lettings applications are a tab of
+// Bookings (Founder, 29 Dec 2026), so landlords have no separate Lettings item.
 const LETTINGS_TENANT = ['applications', 'Applications', 'ClipboardList'];
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
@@ -46,9 +46,9 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {(S.lettings ? [...PAGES.slice(0, 6), LETTINGS_OWNER, ...PAGES.slice(6)] : PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={page === k || (k === 'dashboard' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
-              badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null })} />)}
+            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={page === k || (k === 'bookings' && page === 'lettings') || (k === 'dashboard' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
+              badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null, ...(k === 'bookings' ? { btab: 'viewings', lapp: null } : {}) })} />)}
           </SidebarGroup>
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>

@@ -19,15 +19,18 @@ import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
 import { Dashboard } from './dashboard.jsx';
 import { Tenants } from './tenants.jsx';
-import { TenantLettings, LandlordLettings } from './lettings.jsx';
+import { TenantLettings } from './lettings.jsx';
+import { Bookings } from './bookings.jsx';
 import { TenantVerification } from './verification.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
-// Lettings pages exist only when the server has Lettings on ('full' in demo mode, or 'applications' where released);
-// otherwise their hashes fall back.
-const NAV = [...PAGES, ...TENANT_PAGES, ['lettings'], ['applications']];
+// The tenant's Applications page exists only when the server has Lettings on ('full' in demo mode, or 'applications'
+// where released); otherwise its hash falls back. The landlord's old #lettings links open Bookings (Founder, 29 Dec 2026),
+// on its Applications tab where Lettings runs.
+const NAV = [...PAGES, ...TENANT_PAGES, ['applications']];
+const OLD_LETTINGS = { view: 'bookings', btab: 'applications', lapp: null };
 const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
 const DEFAULT_UI = { view: 'dashboard', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
@@ -92,6 +95,7 @@ export function App() {
       try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); setLettingsMode(s.lettingsMode || null); setGoogle(!!s.google); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      if (v === 'lettings') { setUI(OLD_LETTINGS); history.replaceState(null, '', '#bookings'); }
       // A Lettings invitation (#lettings-invite=…) waits through sign-in and is claimed on the Applications page.
       const inv = (v.match(/^lettings-invite=([\w-]{16,})$/) || [])[1];
       if (inv) { try { sessionStorage.setItem('rw_lettings_invite', inv); } catch { /* private mode */ } setUI({ view: 'applications' }); history.replaceState(null, '', location.pathname); }
@@ -113,6 +117,7 @@ export function App() {
     const onHash = () => {
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v, preview: false });
+      if (v === 'lettings') { setUI({ ...OLD_LETTINGS, preview: false }); history.replaceState(null, '', '#bookings'); }
       if (ACCESS.includes(v)) { setUI({ access: v }); history.replaceState(null, '', location.pathname); }
     };
     addEventListener('hashchange', onHash);
@@ -148,7 +153,7 @@ export function App() {
   else if (S.user.role === 'tenant' && S.tenancy?.locked) body = <TenantVerification />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.lettings && (ui.view === 'applications' || !S.tenancy) ? <TenantLettings /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { dashboard: Dashboard, portfolio: Portfolio, ...(S.lettings ? { lettings: LandlordLettings } : {}), tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Dashboard;
+    const View = { dashboard: Dashboard, portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, bookings: Bookings, lettings: Bookings, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Dashboard;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;

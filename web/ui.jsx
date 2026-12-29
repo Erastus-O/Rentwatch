@@ -250,7 +250,8 @@ export function PremiumGate({ what, go }) {
 /* ---------- a row's "more" menu (Founder, 29 Dec 2026): a ⋯ button that opens its actions ---------- */
 // items: [{ label, icon, onSelect, disabled, hint (shown on hover), danger }]. The menu is placed on the page (not inside the table,
 // which may scroll or clip), closes on Escape, a click outside or a choice, and returns focus to the button.
-export function RowMenu({ label = 'Actions', items }) {
+// children/className: a different trigger (the Bookings calendar opens the same menu from each booking on a day).
+export function RowMenu({ label = 'Actions', items, children, className = 'row-more' }) {
   const [at, setAt] = useState(null);
   const btn = useRef(null), menu = useRef(null);
   const close = (refocus = true) => { setAt(null); if (refocus) btn.current?.focus(); };
@@ -271,8 +272,8 @@ export function RowMenu({ label = 'Actions', items }) {
   }, [at]);
   return (
     <>
-      <button type="button" ref={btn} className="row-more" aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={toggle}>
-        <Icon name="MoreHorizontal" size="sm" aria-hidden="true" />
+      <button type="button" ref={btn} className={className} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={toggle}>
+        {children || <Icon name="MoreHorizontal" size="sm" aria-hidden="true" />}
       </button>
       {at && createPortal(
         <div ref={menu} className="row-menu" role="menu" aria-label={label} style={{ position: 'fixed', left: at.left, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', width: at.width }}

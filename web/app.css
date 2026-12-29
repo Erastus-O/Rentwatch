@@ -792,3 +792,50 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .figs > * > div + div { flex: 0 0 auto !important; margin-top: 4px; }
 .figs > * > div + div > :last-child { font-size: 13px !important; font-weight: 400 !important; letter-spacing: 0; line-height: 1.4 !important; color: var(--nok-color-text-secondary) !important; max-width: 100%; }
 .tf-break { flex-basis: 100%; height: 0; }
+
+/* Bookings (Founder, 29 Dec 2026): search, Filter and the Table | Calendar switch on one row; month or week calendar. */
+.bk-bar .bk-switch { margin-left: auto; }
+.bk-nowrap { white-space: nowrap; }
+@media (max-width: 640px) {
+  .bk-bar .tf-search { flex-basis: 100%; max-width: none; }
+  .bk-bar .tf-wrap { flex: 1 1 0; }
+  .bk-bar .tf-trigger { display: block; }
+  .bk-bar .tf-trigger > button { width: 100%; justify-content: center; }
+}
+.bk-cal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin-bottom: var(--nok-space-3); }
+.bk-cal-head h2 { margin: 0; flex: 1 1 auto; text-align: center; }
+.bk-grid { border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-md); overflow: hidden; }
+.bk-dow, .bk-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.bk-dow > div { padding: 8px 10px; font-size: 12px; color: var(--nok-color-text-secondary); background: var(--nok-color-background-sunken); }
+.bk-row + .bk-row, .bk-dow + .bk-row { border-top: 1px solid var(--nok-color-border-default); }
+.bk-day { min-height: 104px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-day + .bk-day { border-left: 1px solid var(--nok-color-border-default); }
+.bk-week .bk-day { min-height: 220px; }
+.bk-out { background: var(--nok-color-background-sunken); }
+.bk-out .bk-date { color: var(--nok-color-text-tertiary); }
+.bk-date { font-size: 12px; font-weight: 500; color: var(--nok-color-text-secondary); align-self: flex-start; min-width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 12px; }
+.bk-today .bk-date { background: var(--nok-color-action-primary-default); color: var(--nok-color-text-white); }
+.bk-items { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-item { display: flex; gap: 6px; align-items: baseline; width: 100%; min-width: 0; text-align: left; font: inherit; font-size: 12px; line-height: 1.3; padding: 4px 6px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--nok-color-border-info); background: var(--nok-color-background-info); color: var(--nok-color-text-info); }
+.bk-item.bk-t-warn { background: var(--nok-color-background-warning); color: var(--nok-color-text-warning); border-color: var(--nok-color-border-warning); }
+.bk-item.bk-t-ok { background: var(--nok-color-background-success); color: var(--nok-color-text-success); border-color: var(--nok-color-border-success); }
+.bk-item.bk-t-mute { background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); border-color: var(--nok-color-border-default); text-decoration: line-through; }
+.bk-item:hover { filter: brightness(0.97); }
+.bk-item:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 1px; }
+.bk-time { font-weight: 600; flex: none; }
+.bk-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bk-agenda { display: none; }
+.bk-aday { padding: var(--nok-space-3) 0; border-top: 1px solid var(--nok-color-border-default); }
+.bk-aday:first-child { border-top: 0; }
+.bk-aday h3 { margin: 0 0 8px; }
+.bk-aday.bk-today h3 { color: var(--nok-color-text-brand); }
+.bk-arow { display: flex; align-items: center; gap: var(--nok-space-3); padding: 6px 0; }
+.bk-arow > .cell2 { flex: 1 1 auto; min-width: 0; }
+/* Phones: the calendar becomes an agenda list. */
+@media (max-width: 760px) {
+  .bk-grid { display: none; }
+  .bk-agenda { display: block; }
+  .bk-cal-head h2 { order: -1; flex-basis: 100%; text-align: left; }
+}
+@media (max-width: 760px) { .tbl .bk-nowrap { white-space: normal; overflow-wrap: anywhere; } } /* stacked rows on phones: long emails wrap */

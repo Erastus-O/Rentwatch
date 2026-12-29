@@ -73,12 +73,12 @@ export function Dashboard() {
               {d.viewings.slice(0, 5).map(v => (
                 <li key={v.id}>
                   <div><b className="dash-when">{slotText(v.start, v.mins)}</b><span>{v.title} · {v.name} · {SOURCE[v.source] || v.source}</span></div>
-                  <Row className="tight"><Tag c="t-info">Booked</Tag><Btn kind="tertiary" size="xs" onClick={() => open({ view: 'marketplace', lid: v.listingId, ltab: 'bookings' })} aria-label={`Open the booking for ${v.title} on ${slotText(v.start, v.mins)}`}>Open</Btn></Row>
+                  <Row className="tight"><Tag c="t-info">Booked</Tag><Btn kind="tertiary" size="xs" onClick={() => open({ view: 'bookings', btab: 'viewings', bkv: 'table', bkq: v.name })} aria-label={`Open the booking for ${v.title} on ${slotText(v.start, v.mins)} in Bookings`}>Open</Btn></Row>
                 </li>
               ))}
             </ul>
           ) : <p className="dash-empty">No viewings booked. <Btn kind="link" onClick={() => go('marketplace', { lid: null })}>Go to Marketplace</Btn></p>}
-          {d.viewingsBooked > 5 && <Note>{d.viewingsBooked - 5} more booked. See each advert's Bookings in Marketplace.</Note>}
+          <Note>{d.viewingsBooked > 5 ? `${d.viewingsBooked - 5} more booked. ` : ''}<Btn kind="link" onClick={() => go('bookings', { btab: 'viewings', bkq: '' })}>See all bookings</Btn></Note>
           <Note>Viewing availability: {d.availability.set ? d.availability.text : 'not set, so renters book only the times you open on each advert'}. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>{d.availability.set ? 'Change' : 'Set availability'}</Btn></Note>
         </Panel>
       </div>

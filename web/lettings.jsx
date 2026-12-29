@@ -308,7 +308,8 @@ function nextForTenant(a) {
 }
 
 /* =================================== landlord =================================== */
-export function LandlordLettings() {
+// embedded: shown as the Applications tab of Bookings, which gives the page its title and the mode notice.
+export function LandlordLettings({ embedded = false } = {}) {
   const { ui, setUI } = useApp();
   const { L, err, act, dialog } = useLettings();
   if (err) return <Banner>{err}</Banner>;
@@ -319,8 +320,8 @@ export function LandlordLettings() {
   if (L.mode === 'applications') return (
     <>
       {/* The mode notice sits above the title (Founder, 29 Dec 2026). */}
-      <TestMode who="landlord" L={L} />
-      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>
+      {!embedded && <TestMode who="landlord" L={L} />}
+      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>}
       <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
@@ -330,8 +331,8 @@ export function LandlordLettings() {
   );
   return (
     <>
-      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts: reservation, checks, the assessment report, your decision, the agreement and move-in. You decide; nothing is decided automatically.</Note></div></div>
-      <TestMode who="landlord" L={L} />
+      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts: reservation, checks, the assessment report, your decision, the agreement and move-in. You decide; nothing is decided automatically.</Note></div></div>}
+      {!embedded && <TestMode who="landlord" L={L} />}
       <Figs items={[[A.filter(a => ['initiated', 'reservation_pending'].includes(a.status)).length, 'New interest'], [A.filter(a => ['submitted', 'reviewing', 'info_required', 'conditional'].includes(a.status)).length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.tenancy && !['commenced', 'cancelled'].includes(a.tenancy.stage)).length, 'Agreements in progress'], [A.filter(a => a.tenancy?.stage === 'commenced').length, 'Started']]} />
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Applicants apply from your live adverts."
