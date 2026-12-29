@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS = {
   // Rent payments go through the landlord's own Stripe account (see stripe.js). The landlord chooses the payment
   // methods tenants are offered, how often Stripe pays out to their bank, and the text on the tenant's statement.
   payments: { payout: null, stripe: null, methods: { bank: true, card: true, bacs: false }, payoutSchedule: { interval: 'daily', weekday: 'monday', monthDay: 1 }, descriptor: '', reminders: { enabled: true, days: 3 }, receipts: true },
-  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, inventory: true },
+  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, inventory: true, invitations: true },
 };
 
 export const PAYOUT_LABEL = { daily: 'Every working day', weekly: 'Once a week', monthly: 'Once a month', manual: 'Only when I withdraw' };

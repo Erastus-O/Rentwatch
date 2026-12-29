@@ -180,7 +180,6 @@ export function Portfolio() {
   const all = S.tenancies.filter(t => t.status !== 'archived');
   const active = all.filter(t => t.status === 'active');
   const owed = active.reduce((a, t) => a + Math.max(0, bal(t)), 0);
-  const invited = all.filter(t => t.inviteStatus?.state === 'invited');
   const monthStatus = Object.fromEntries(portfolioAnalytics(S.tenancies).rows.map(r => [r.id, r.status]));
   const homesOf = pid => all.filter(t => t.propertyId === pid).sort((a, b) => urgency(a) - urgency(b) || String(a.unit).localeCompare(String(b.unit), 'en', { numeric: true }));
   const unlinked = all.filter(t => !t.propertyId || !props.some(p => p.id === t.propertyId));
@@ -194,7 +193,7 @@ export function Portfolio() {
 
   return (
     <>
-      {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
+      {/* No "Invitation pending" banners (Founder, 29 Dec 2026): the landlord is emailed when a tenant accepts. */}
       <CompleteDetails />
       <div className="top">
         <div><h1>Portfolio</h1><Note>Your properties, those needing attention first. Select View to see the tenants in a property.</Note></div>

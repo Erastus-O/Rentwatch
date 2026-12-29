@@ -518,6 +518,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       db.run('UPDATE invites SET used_at = ? WHERE hash = ?', now(), r.hash);
       repo.mutate(t.id, tt => {
         tt.tenantUser = id; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant accepted the invitation and created an account.', vis: 'shared' });
+        // The landlord hears by email, not by a banner in the app (Founder, 29 Dec 2026).
+        notifyOwner(db, outbox, tt.orgId, 'invitations', { tid: tt.id, subject: `${name} has accepted your invitation`, body: `${name} accepted your invitation for ${tt.unit ? tt.unit + ', ' : ''}${tt.address} and created their RentWatch account.${tt.verify?.required ? ' They can now complete their checks; we\u2019ll email you when their report is ready.' : ''}`, dedupe: 'invite-accepted:' + tt.id + ':' + id });
         // The landlord asked for verification: the tenant goes straight on to it, starting at Personal information.
         if (verification && tt.verify?.required && tt.verify.stage === 'awaiting_tenant') {
           tt.verify.stage = 'in_progress'; tt.verify.joinedAt = now();

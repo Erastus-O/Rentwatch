@@ -164,6 +164,7 @@ function Notifications() {
           { name: 'shortfall', label: 'Rent falls short after the due date', type: 'checkbox', value: n.shortfall },
           { name: 'enquiry', label: 'Someone enquires about a home you advertise', type: 'checkbox', value: n.enquiry },
           { name: 'inventory', label: 'A tenant responds to an inventory booking or report', type: 'checkbox', value: n.inventory },
+          { name: 'invitations', label: 'A tenant accepts your invitation', type: 'checkbox', value: n.invitations },
         ]}
         save={v => api('PUT', '/api/settings/notifications', v)} done="Notification choices saved" />
     </Panel>
