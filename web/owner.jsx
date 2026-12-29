@@ -9,7 +9,7 @@ import {
 import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim, StepProgress } from './ui.jsx';
-import { DocumentBlock } from './documents.jsx';
+import { DocumentBlock, DocSlot } from './documents.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES, IDENTITY_LANDLORD_SWITCH } from '../src/shared/verification.js';
 
 // "Complete your details" (Founder, 29 Dec 2026): a landlord who signed up with Google gave only their name and email,
@@ -368,6 +368,9 @@ function SetupStep({ t, s }) {
       <Details key={k} open={k === 'deposit'} summary={<><b>{l}</b> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag></>}>
         <Note>{why}</Note>
         <Fields fields={fields.filter(f => f.name.startsWith(k + '.'))} values={v} set={set} cols={2} />
+        {/* The document for this item (Founder, 29 Dec 2026): the same one shown on the Evidence tab. It uploads straight away. */}
+        <h4 className="doc-h4">Document</h4>
+        <DocSlot t={t} kind={k} canEdit />
       </Details>
     ))}
     <section className="setup-doc" aria-labelledby="ci-h">
