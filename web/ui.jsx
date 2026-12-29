@@ -103,7 +103,7 @@ export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
     <div className="tbl" role="table" aria-label={label}>
       <Table density="compact" header={
         <div className="tbl-hrow" role="row" style={rowMin}>
-          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
+          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" className={c.sticky ? 'col-sticky' : undefined} label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
         </div>
       }>
         {rows.length ? rows.map((r, i) => (
@@ -111,7 +111,7 @@ export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
             onClick={r.onOpen ? e => { if (!e.target.closest('button,a,input,label')) r.onOpen(); } : undefined}
             onKeyDown={r.onOpen ? e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); r.onOpen(); } } : undefined}>
             {r.cells.map((cell, j) => (
-              <TableCell key={j} role="cell" data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
+              <TableCell key={j} role="cell" className={cols[j].sticky ? 'col-sticky' : undefined} data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
             ))}
           </TableRow>
         )) : (

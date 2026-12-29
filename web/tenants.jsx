@@ -7,6 +7,19 @@ import { Chip } from '@nokgridcore/ui/chip';
 import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfolioAnalytics } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
+// Next step for a tenancy waiting on verification (Founder, 29 Dec 2026: not "Resume setup").
+const VERIFY_NEXT = {
+  awaiting_tenant: 'Waiting for the tenant to accept the invitation.',
+  in_progress: 'Your tenant is completing their checks.',
+  submitted: 'Review the report and decide.',
+  evidence_requested: 'Waiting for the evidence you asked for.',
+  conditional: 'Waiting for the tenant to meet the condition.',
+  declined: 'No further steps.',
+  lapsed: 'No further steps.',
+  approved: 'Waiting for the deposit and first rent.',
+  agreed: 'Waiting for the deposit and first rent.',
+  signed: 'Record the initial rent.',
+};
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
 import { startAddTenant, DeleteTenancyButton } from './owner.jsx';
 
@@ -138,7 +151,7 @@ export function Tenants() {
       <Panel>
         <DataTable label="Tenants" empty={all.length ? 'No tenants match. Clear a filter or change the search.' : 'No tenants yet. Add a property, then add your first tenant.'}
           cols={[{ label: 'Tenant', grow: 1.2, min: 110 }, { label: 'Home', grow: 1.5, min: 150 }, { label: 'Rent', num: true, grow: 0.7 }, { label: 'Balance', num: true, grow: 0.8 },
-            { label: 'This month', grow: 0.9, min: 96 }, { label: 'Status', grow: 1.6, min: 190 }, { label: 'Account', grow: 1, min: 104 }, { label: 'Next step', grow: 1.8, min: 170 }, { label: '', grow: 0.9, min: 92 }]}
+            { label: 'This month', grow: 0.9, min: 96 }, { label: 'Status', grow: 1.6, min: 190 }, { label: 'Account', grow: 1, min: 104 }, { label: 'Next step', grow: 1.8, min: 170 }, { label: '', grow: 0.9, min: 92, sticky: true }]}
           rows={shown.map(t => {
             const draft = t.status === 'draft', ended = statusOf(t) === 'ended', b = t.status === 'active' ? bal(t) : 0, p = propOf(t), m = month[t.id];
             const st = verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
@@ -153,9 +166,9 @@ export function Tenants() {
                 draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH_TAG[m][1]}>{MONTH_TAG[m][0]}</Tag> : '—',
                 st.length ? <span className="an-stack"><Tag c={st[0][1]}>{st[0][0]}</Tag>{st.length > 1 && <span className="note-i">+{st.length - 1} more</span>}</span> : <span className="note-i">Nothing to flag</span>,
                 draft ? '—' : <Tag c={acc[1]}>{acc[0]}</Tag>,
-                draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
+                verifyHeld(t) && t.verify.stage !== 'setup' ? (VERIFY_NEXT[t.verify.stage] || '—') : draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
                 <span className="tf-acts">
-                  <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => openTenant(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.tenant.name || t.address}`}>{draft ? 'Resume' : 'View'}</Btn>
+                  {(() => { const resume = draft && !(verifyHeld(t) && t.verify.stage !== 'setup'); return <Btn kind={resume ? 'secondary' : 'tertiary'} size="xs" onClick={() => openTenant(t)} aria-label={`${resume ? 'Resume setup for' : 'View'} ${t.tenant.name || t.address}`}>{resume ? 'Resume' : 'View'}</Btn>; })()}
                   <DeleteTenancyButton t={t} />
                 </span>,
               ],
