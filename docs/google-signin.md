@@ -7,7 +7,8 @@ Founder request, 28 December 2026. Code: `src/server/google.js` and the routes b
 
 **Sign-up (29 Dec 2026):** the landlord set-up page (`/start`, phase 1) can also start a login with
 `?intent=signup&bind=…`. That login never signs anyone in; it hands the set-up page the verified name and email, and
-the account is only created there once the landlord has completed the form and accepted the terms. See
+the set-up page creates the account at once from them (the terms box is ticked before the Google button works; no
+emailed code for any Google address, Founder 29 Dec 2026). See
 `docs/landlord-setup.md`. Everything below is about sign-in, which stays sign-in only.
 
 - **Sign-in only.** Google sign-in never creates an account. The email Google has verified (`email_verified` must be true)

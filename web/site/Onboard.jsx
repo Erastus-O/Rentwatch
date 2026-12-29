@@ -1,14 +1,16 @@
 // First-time landlord set-up (rentwatch.org.uk/start), in two phases (Founder, 29 Dec 2026).
 // Phase 1, the landlord: first and last name, business name, email, phone, password, landlord registration number
 // (optional, with Legal's notice when it is empty) and the terms; then the emailed 6-digit code, which creates the
-// account. Or "Sign up with Google", which prefills the name and email (Google's email can't be changed here).
+// account. Or "Sign up with Google" (Founder, 29 Dec 2026): with the terms box ticked first, the account is created
+// straight from Google (name, email, no password, no emailed code) and the landlord goes on to the plan; business name,
+// phone and registration number are added later in Settings.
 // Phase 2 (Founder, 29 Dec 2026): plan, properties, tenancies (the tenant's name and email, required, the monthly rent,
 // the start date and the rent due day; where tenant verification runs, "Verify this tenant before letting" on by
 // default, the deposit and whether a guarantor is needed), review, then payment (a real Stripe Checkout in test mode
 // during the pilot, confirmed by the server from Stripe) or the free trial. When the set-up completes, each tenant is
 // emailed their invitation. The server is src/server/onboarding.js.
 // In the self-contained website preview nothing leaves the page: the code is shown on screen, and the Google button
-// fills the form with a fictional account.
+// simulates a fictional Google account creating the account and jumping to the plan.
 import { useEffect, useRef, useState } from 'react';
 import { Option } from '@nokgridcore/ui/option';
 import { Select } from '@nokgridcore/ui/select';
@@ -19,6 +21,7 @@ import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAY
 import { cleanLandlord, NAME_MAX, BUSINESS_MAX, PHONE_MAX, REG_MAX } from '../../src/shared/signup.js';
 import { gbp, appLink, PREVIEW, APP } from './bits.jsx';
 import { REG_NOTICE, showRegNotice } from './registration.js';
+import { RegNotice } from './RegNotice.jsx';
 import { pwStrength, PW_TIPS } from '../password.js';
 import { appOrigin } from '../hosts.js';
 import { Logo } from '../brand/logo.jsx';
@@ -46,15 +49,17 @@ const APP_ORIGIN = (() => {
 const randomBind = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); };
 const PRIVACY_URL = 'https://rentwatch.org.uk/#privacy';
 // Legal's wording (29 Dec 2026).
-const GOOGLE_SIGNUP_NOTE = 'Google tells us your name, email address and Google account ID. You\u2019ll check your details and accept our terms before your account is created.';
+const GOOGLE_SIGNUP_NOTE = 'Google tells us your name, email address and Google account ID. We create your account straight away; you can add the rest of your details in Settings.';
+const TICK_FIRST = 'Tick the box above first.';
 const EXISTS_MSG = 'You already have a RentWatch account with this email. Sign in instead.';
 const GOOGLE_SIGNUP_ERRORS = {
-  unverified: 'Google hasn\u2019t verified that email address. Fill in the form below instead.',
+  unverified: 'Google hasn\u2019t verified that email address. Fill in the form instead.',
   expired: 'That Google sign-up expired or was already used. Try again.',
-  cancelled: 'Google sign-up was cancelled. You can fill in the form below instead.',
+  cancelled: 'Google sign-up was cancelled. You can fill in the form instead.',
   limited: 'Too many attempts. Try again in a minute.',
-  off: 'Sign up with Google isn\u2019t available right now. Fill in the form below instead.',
-  failed: 'Sign up with Google didn\u2019t work. Try again, or fill in the form below.',
+  off: 'Sign up with Google isn\u2019t available right now. Fill in the form instead.',
+  failed: 'Sign up with Google didn\u2019t work. Try again, or fill in the form.',
+  terms: 'Tick \u201cI\u2019m 18 or over, I accept the terms and I have read the privacy notice\u201d, then choose Sign up with Google again.',
 };
 const PREVIEW_GOOGLE = { firstName: 'Sam', lastName: 'Newcomer', email: 'sam.newcomer@example.com' }; // FICTIONAL
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -238,7 +243,7 @@ export default function Onboard({ hash }) {
   /* ---------- phase 1 ---------- */
 
   // Back from Google (#google=HANDLE or #google-error=CODE): the handle is exchanged, with the bind value this page
-  // kept, for the name and email Google verified.
+  // kept and the terms box ticked before leaving, for the account, created from Google's verified profile. Then the plan.
   useEffect(() => {
     const h = typeof location !== 'undefined' ? location.hash : '';
     const handle = (h.match(/^#google=([A-Za-z0-9_-]{16,})$/) || [])[1], code = (h.match(/^#google-error=([a-z]+)$/) || [])[1];
@@ -249,38 +254,39 @@ export default function Onboard({ hash }) {
     (async () => {
       setBusy(true);
       try {
-        const g = await api('/google', { handle, bind, plan: d.plan });
-        setD(x => ({ ...x, step: 0, server: { id: g.id, token: g.token }, google: { email: g.email, verify: g.verify }, me: { ...x.me, firstName: g.firstName || x.me.firstName, lastName: g.lastName || x.me.lastName, email: g.email } }));
+        if (!d.me.terms) { setGErr('terms'); setBusy(false); return; }
+        const g = await api('/google', { handle, bind, plan: d.plan, terms: true });
+        setD(x => ({ ...x, step: FIRST_PHASE2, server: { id: g.id, token: g.token }, google: { email: g.email }, email: g.email, name: g.firstName, verified: true, options: g.options || {}, me: { terms: true } }));
+        setNote(`Your account is ready. You signed up with Google as ${g.email}. Add your business name, phone and registration number later in Settings.`);
       } catch (x) { setGErr(x.status === 409 ? 'exists' : 'expired'); }
       setBusy(false);
     })();
   }, []);
+  // The terms box (above both buttons) must be ticked first: the account is created as soon as Google sends them back.
   const googleStart = e => {
-    setGErr('');
-    if (PREVIEW) { // the preview has no server: a fictional Google account fills the form
-      e.preventDefault();
-      setD(x => ({ ...x, google: { email: PREVIEW_GOOGLE.email, verify: false, preview: true }, me: { ...x.me, firstName: PREVIEW_GOOGLE.firstName, lastName: PREVIEW_GOOGLE.lastName, email: PREVIEW_GOOGLE.email } }));
+    e.preventDefault();
+    setGErr(''); setErr('');
+    if (!d.me.terms) return setErr(TICK_FIRST);
+    if (PREVIEW) { // the preview has no server: a fictional Google account "creates" the account and goes to the plan
+      setD(x => ({ ...x, step: FIRST_PHASE2, google: { email: PREVIEW_GOOGLE.email, preview: true }, email: PREVIEW_GOOGLE.email, name: PREVIEW_GOOGLE.firstName, verified: true, options: { verification: true } }));
+      setNote(`Preview: a fictional Google account (${PREVIEW_GOOGLE.firstName} ${PREVIEW_GOOGLE.lastName}, ${PREVIEW_GOOGLE.email}) signed up, so there was no email code. Nothing was sent to Google and no account was created.`);
       return;
     }
-    e.preventDefault();
     const bind = randomBind();
     try { sessionStorage.setItem(BIND_KEY, bind); } catch { /* */ }
     location.href = `${APP_ORIGIN}/api/auth/google/start?intent=signup&bind=${bind}`;
   };
-  const leaveGoogle = () => { setD(x => ({ ...x, google: null, server: null, me: { ...x.me, email: '' } })); setGErr(''); };
-
   const submitDetails = async e => {
     e.preventDefault(); setErr('');
-    const g = d.google;
     let l;
-    try { l = cleanLandlord({ ...d.me, ...pw, email: g ? g.email : d.me.email }, { google: !!g }); } catch (x) { return setErr(x.message); }
-    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: g && !g.verify ? 2 : 1, verified: !!(g && !g.verify), options: { verification: true } })); setPw({ password: '', confirm: '' }); if (g && !g.verify) setNote('Preview: Google verified this email, so there is no code. No account was created.'); return; }
+    try { l = cleanLandlord({ ...d.me, ...pw }); } catch (x) { return setErr(x.message); }
+    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: 1, options: { verification: true } })); setPw({ password: '', confirm: '' }); return; }
     setBusy(true);
     try {
-      const r = await api('/signup', { ...d.me, ...pw, email: l.email, plan: d.plan, ...(g && d.server ? { id: d.server.id, token: d.server.token } : {}) });
+      const r = await api('/signup', { ...d.me, ...pw, email: l.email, plan: d.plan });
       setPw({ password: '', confirm: '' });
-      if (r.verified) { setD(x => ({ ...x, server: { id: r.id, token: d.server.token }, email: r.email, name: l.firstName, verified: true, options: r.options || {}, step: FIRST_PHASE2 })); setNote('Your account is ready. Google verified your email, so there was no code.'); }
-      else { setD(x => ({ ...x, server: { id: r.id, token: r.token }, email: r.email, name: l.firstName, code: '', step: 1 })); if (r.demo?.code) setNote(`Demo server: no email is sent. Your code is ${r.demo.code}.`); }
+      setD(x => ({ ...x, server: { id: r.id, token: r.token }, email: r.email, name: l.firstName, code: '', step: 1 }));
+      if (r.demo?.code) setNote(`Demo server: no email is sent. Your code is ${r.demo.code}.`);
     } catch (x) { if (x.status === 409) setErr(EXISTS_MSG); else setErr(x.message); }
     setBusy(false);
   };
@@ -368,38 +374,35 @@ export default function Onboard({ hash }) {
         {d.step === 0 && <>
           <h2 id="ob-title">Your details</h2>
           {gErr && <div className="rs-err" role="alert">{gErr === 'exists' ? <>{EXISTS_MSG} <a href={appLink('signin')}>Sign in</a></> : GOOGLE_SIGNUP_ERRORS[gErr] || GOOGLE_SIGNUP_ERRORS.failed}</div>}
-          {d.google ? (
-            <p className="ob-note ob-gnote" role="status"><GoogleG /> Signing up with Google as <b>{d.google.email}</b>{d.google.preview ? ' (preview, fictional)' : ''}. Check your name and fill in the rest. <button type="button" className="ob-link" onClick={leaveGoogle}>Use another email</button></p>
-          ) : null}
           <form className="pt-form ob-details" onSubmit={submitDetails} noValidate>
             <div className="ob-pair">
               <Input label="First name" autoComplete="given-name" required maxLength={NAME_MAX} value={d.me.firstName || ''} onChange={e => setMe('firstName', e.target.value)} />
               <Input label="Last name" autoComplete="family-name" required maxLength={NAME_MAX} value={d.me.lastName || ''} onChange={e => setMe('lastName', e.target.value)} />
             </div>
             <Input label="Business name (optional)" autoComplete="organization" maxLength={BUSINESS_MAX} value={d.me.business || ''} onChange={e => setMe('business', e.target.value)} />
-            <Input label="Email address" type="email" autoComplete="email" required readOnly={!!d.google} value={d.google ? d.google.email : d.me.email || ''} onChange={e => setMe('email', e.target.value)} />
+            <Input label="Email address" type="email" autoComplete="email" required value={d.me.email || ''} onChange={e => setMe('email', e.target.value)} />
             <Input label="Phone number (optional)" type="tel" autoComplete="tel" inputMode="tel" maxLength={PHONE_MAX} value={d.me.phone || ''} onChange={e => setMe('phone', e.target.value)} />
             <p className="ob-hint">For contacting you about your account. Never for marketing.</p>
-            <Input label={d.google ? 'Create a password (optional)' : 'Create a password'} required={!d.google} type="password" autoComplete="new-password" placeholder="At least 10 characters" value={pw.password} onChange={e => setPw(p => ({ ...p, password: e.target.value }))} />
+            <Input label="Create a password" required type="password" autoComplete="new-password" placeholder="At least 10 characters" value={pw.password} onChange={e => setPw(p => ({ ...p, password: e.target.value }))} />
             {Meter(pw.password)}
-            <Input label="Password again" required={!d.google} type="password" autoComplete="new-password" value={pw.confirm} onChange={e => setPw(p => ({ ...p, confirm: e.target.value }))} />
-            {d.google && <p className="ob-hint">You can sign in with Google without one, and set a password later with Forgot password.</p>}
+            <Input label="Password again" required type="password" autoComplete="new-password" value={pw.confirm} onChange={e => setPw(p => ({ ...p, confirm: e.target.value }))} />
             <div className="ob-reg">
               <Input label={REG_NOTICE.label} maxLength={REG_MAX} disabled={!!d.me.noRegistration} value={d.me.noRegistration ? '' : d.me.registration || ''} onChange={e => setMe('registration', e.target.value)} />
               <p className="ob-hint">{REG_NOTICE.hint}</p>
               <label className="ob-check"><input type="checkbox" checked={!!d.me.noRegistration} onChange={e => setMe('noRegistration', e.target.checked)} /> {REG_NOTICE.notYet}</label>
               {showRegNotice(d.me) && RegNotice()}
             </div>
-            <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.me.terms} onChange={e => setD(x => ({ ...x, me: { ...x.me, terms: e.target.checked, adult: e.target.checked, privacy: e.target.checked } }))} /> <span>I'm 18 or over, I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and I have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</span></label>
+            {/* One terms box for both ways to sign up: above Continue and Sign up with Google (Founder, 29 Dec 2026). */}
+            <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.me.terms} onChange={e => { setErr(''); setD(x => ({ ...x, me: { ...x.me, terms: e.target.checked, adult: e.target.checked, privacy: e.target.checked } })); }} /> <span>I'm 18 or over, I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and I have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</span></label>
             {Msg()}
-            <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : d.google && !d.google.verify ? 'Create account' : 'Continue'}</Button>
+            <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Continue'}</Button>
           </form>
-          {/* Sign up with Google sits below Continue (Founder, 29 Dec 2026). */}
-          {!d.google && <>
-            <p className="ob-or" aria-hidden="true">or</p>
-            <a className="ob-google" href={`${APP_ORIGIN}/api/auth/google/start?intent=signup`} onClick={googleStart} aria-disabled={busy || undefined}><GoogleG /><span>Sign up with Google</span></a>
-            <p className="ob-google-note">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account fills the form; nothing is sent to Google.' : ''}</p>
-          </>}
+          {/* Sign up with Google sits below Continue and needs the terms box above (Founder, 29 Dec 2026). No form
+              field is needed: the account is created from Google and the rest is added in Settings. */}
+          <p className="ob-or" aria-hidden="true">or</p>
+          <button type="button" className="ob-google" onClick={googleStart} disabled={busy || !d.me.terms} aria-describedby={d.me.terms ? 'ob-gnote' : 'ob-gtick ob-gnote'}><GoogleG /><span>Sign up with Google</span></button>
+          {!d.me.terms && <p className="ob-hint ob-gtick" id="ob-gtick">{TICK_FIRST}</p>}
+          <p className="ob-google-note" id="ob-gnote">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account (FICTIONAL) creates the account; nothing is sent to Google.' : ''}</p>
         </>}
 
         {d.step === 1 && <>
@@ -524,22 +527,6 @@ export default function Onboard({ hash }) {
   );
 }
 
-// The no-registration notice (web/site/registration.js): inline, informative, and the landlord can carry on.
-function RegNotice() {
-  return (
-    // Appears open when "I don't have a registration number yet" is ticked; the heading folds it (Founder, 29 Dec 2026).
-    <details className="ob-regnote ob-regfold" role="note" open>
-      <summary className="ob-regsum"><b>{REG_NOTICE.title}</b><Icon name="ChevronDown" size="sm" aria-hidden="true" /></summary>
-      <p className="ob-regshort">{REG_NOTICE.short}</p>
-      <p><a href={REG_NOTICE.check.href} target="_blank" rel="noopener noreferrer">{REG_NOTICE.check.text}</a></p>
-      <details>
-        <summary>{REG_NOTICE.more}</summary>
-        {REG_NOTICE.sections.map(([h, t]) => <p key={h}><b>{h}</b><br />{t}</p>)}
-        <ul>{REG_NOTICE.links.map(l => <li key={l.href}><a href={l.href} target="_blank" rel="noopener noreferrer">{l.text}</a></li>)}</ul>
-      </details>
-    </details>
-  );
-}
 function Meter(value) {
   const { score, tip, tone } = pwStrength(value);
   if (!value) return null;

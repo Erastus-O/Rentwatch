@@ -2,9 +2,9 @@
 // Phase 1, the landlord: first and last name, business name, email, phone, password, landlord registration number
 //   (optional) and the terms (18 or over). A 6-digit code is emailed (hashed, 15 minutes, 5 tries, 5 sends, a minute
 //   apart); the account (organisation, owner, terms, verified email, the free trial) is only created once the code is
-//   entered. Or "Sign up with Google" (src/server/google.js): the name is prefilled, the email is Google's; the code
-//   is skipped only when Google's verification counts (Gmail or Workspace addresses, Legal 29 Dec 2026); the Google
-//   account is linked when the account is created.
+//   entered. Or "Sign up with Google" (src/server/google.js; Founder, 29 Dec 2026): with the terms box ticked first,
+//   the account is created straight from Google's verified profile (name, email, Google account linked, no password,
+//   no emailed code for any Google address) and the landlord goes on to the plan; the rest is added in Settings.
 // Phase 2 (Founder, 29 Dec 2026): plan, property, tenancy (the tenant's name and email, required, the monthly rent,
 //   the start date and the rent due day 1-28; where tenant verification runs, also "Verify this tenant before letting",
 //   on by default, the deposit, at most 5 weeks' rent or 6 where the annual rent is £50,000 or more, and whether a
@@ -16,7 +16,7 @@
 //   already living there) is a prefilled draft the landlord confirms in the app, as before.
 // The set-up is one row in onboarding_drafts, reached with its id and a random token the set-up page keeps.
 // Statuses: signup (code sent) → account (account exists) → draft (properties saved) → checkout → paid → claimed;
-//           google (Google profile taken, details not completed yet) → account, or → signup when a code is needed.
+//           a Google sign-up starts at account. (Rows in status google, from before 29 Dec 2026, simply expire.)
 // Legacy rows from the one-phase flow (account made after payment, status claimed, email not yet verified) can still
 // verify and resend their code.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -151,7 +151,6 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
 
   // The details are checked and kept sealed with the password's hash; nothing exists until the code is entered.
   async function signup(body, { ip = '' } = {}) {
-    if (body?.id) return googleSignup(body, { ip });
     auth.checkRate('onboarding-signup:' + ip);
     let l; try { l = cleanLandlord(body); } catch (e) { throw bad(e.message); }
     // As today, the set-up says when an email already has an account (and offers sign-in). Repeated tries from one
@@ -170,44 +169,38 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   // The account: organisation, owner (terms recorded, email verified), the details from phase 1 and the free trial
   // (a paid plan replaces it in phase 2). The Google account id only now, once the account exists.
   function createAccount(d) {
-    const orgId = uid(), userId = uid(), ts = clock(), name = `${d.firstName} ${d.lastName}`;
+    const orgId = uid(), userId = uid(), ts = clock(), name = `${d.firstName} ${d.lastName}`.trim();
     db.run('INSERT INTO orgs (id, name, owner_id, created_at, business_name, prs_registration) VALUES (?,?,?,?,?,?)', orgId, d.business || name, userId, ts, d.business || null, d.registration || null);
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at, phone, google_sub) VALUES (?,?, 'owner', ?,?,?,1,?,?,?,?,?)`,
       userId, orgId, name, d.email, d.pwHash || NO_PASSWORD, d.terms || TERMS_VERSION, d.acceptedAt || ts, ts, d.phone || null, d.googleSub || null);
     // Settings shows these too (src/server/settings.js reads the columns first).
-    db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify({ profile: { phone: d.phone || '' }, business: { prsRegistration: d.registration || '' } }), ts);
+    db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify({ profile: { phone: d.phone || '', ...(d.googleSub ? { completeDetails: true } : {}) }, business: { prsRegistration: d.registration || '' } }), ts);
     billing.ensure(orgId);
     return { orgId, userId, name };
   }
 
-  // Google has verified the email (src/server/google.js): the set-up page exchanges its handle and bind value for the
-  // profile, to prefill the form. The account is created when the landlord sends the rest (googleSignup).
+  // "Sign up with Google" (Founder, 29 Dec 2026): Google has verified the email (src/server/google.js), and the set-up
+  // page exchanges its handle and bind value for the account, created at once from Google's profile: first and last
+  // name (editable later in Settings), Google's email, the Google account linked, no password (they sign in with
+  // Google, or set one with "Forgot password") and no emailed code for any Google address, since Google's verification
+  // serves. The terms box sits above both buttons and must be ticked before the Google button works; it is checked
+  // again here and recorded (terms_version, privacy_ack_at) as for every account. Business name, phone and the
+  // registration number are added later in Settings ("Complete your details").
   function google(body) {
+    if (body?.terms !== true) throw bad('Tick \u201cI\u2019m 18 or over, I accept the terms and I have read the privacy notice\u201d first.');
     const p = takeGoogleSignup(db, { sealer, clock }, { handle: body?.handle, bind: body?.bind });
     if (!p) throw bad('This Google sign-up has expired. Choose Sign up with Google again.');
     if (taken(p.email) || subTaken(p.sub)) throw new HttpError(409, EXISTS);
-    const { id, token } = newRow('google', body.plan, { google: p }, p.email);
-    return { ok: true, id, token, email: p.email, firstName: p.firstName, lastName: p.lastName, google: true, verify: !p.authoritative };
-  }
-  async function googleSignup(body) {
-    const r = load(body.id, body.token);
-    if (r.status !== 'google') throw bad(r.user_id ? 'Your account already exists. Continue with your set-up.' : 'Choose Sign up with Google again.');
-    const g = doc(r).google;
-    let l; try { l = cleanLandlord({ ...body, email: g.email }, { google: true }); } catch (e) { throw bad(e.message); }
-    if (taken(g.email) || subTaken(g.sub)) throw new HttpError(409, EXISTS);
-    const d = details(l, { email: g.email, pwHash: l.password ? await hashPassword(l.password) : null, googleSub: g.sub });
-    // Not a Gmail or Workspace address: the emailed code still applies.
-    if (!g.authoritative) {
-      db.run(`UPDATE onboarding_drafts SET status = 'cancelled', doc = ?, updated_at = ? WHERE id = ?`, sealer.seal('{}'), clock(), r.id);
-      return { ...startCode(r.plan, d), google: true };
-    }
-    const a = db.tx(() => {
+    const firstName = str(p.firstName, 60) || str(p.email.split('@')[0], 60), lastName = str(p.lastName, 60);
+    const d = { firstName, lastName, business: '', email: p.email, phone: '', registration: '', terms: TERMS_VERSION, acceptedAt: clock(), googleSub: p.sub };
+    const r = db.tx(() => {
+      const row = newRow('account', body.plan, {}, p.email);
       const acc = createAccount(d);
-      db.run(`UPDATE onboarding_drafts SET status = 'account', user_id = ?, org_id = ?, verified_at = ?, doc = ?, updated_at = ? WHERE id = ? AND status = 'google'`, acc.userId, acc.orgId, clock(), sealer.seal('{}'), clock(), r.id);
-      return acc;
+      db.run('UPDATE onboarding_drafts SET user_id = ?, org_id = ?, verified_at = ?, updated_at = ? WHERE id = ?', acc.userId, acc.orgId, clock(), clock(), row.id);
+      return { ...row, ...acc };
     });
-    audit(a.userId, 'user.google_signup', a.userId, 'landlord account created from the set-up page; email verified by Google (Gmail or Workspace), Google account linked');
-    return { ok: true, id: r.id, email: g.email, verified: true, account: true, google: true, name: a.name, signin, options };
+    audit(r.userId, 'user.google_signup', r.userId, 'landlord account created from the set-up page with Sign up with Google; email verified by Google (no emailed code), Google account linked, terms accepted');
+    return { ok: true, id: r.id, token: r.token, email: p.email, firstName, lastName, name: r.name, verified: true, account: true, google: true, signin, options };
   }
 
   /* ---------- phase 2 (interim): properties, tenancies and the plan, on the account ---------- */

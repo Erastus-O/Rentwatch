@@ -25,7 +25,7 @@ Open http://localhost:3000 for the public website and http://localhost:3000/app 
 | Tenant mid-verification (Flat 1, 9 Cardigan Road) | riley.morgan@example.com | tenant-verify-2026 |
 | Tenant at the landlord-report stage of the full journey (22 Ash Grove) | avery.quinn@example.com | tenant-journey-2026 |
 
-New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code (or Sign up with Google), which creates the account; then plan, properties, tenancies (the tenant's email is required) and payment or the free trial, after which each tenant is emailed their invitation (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
+New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code, which creates the account, or Sign up with Google (terms box ticked first), which creates it at once with no code; then plan, properties, tenancies (the tenant's email is required) and payment or the free trial, after which each tenant is emailed their invitation (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
 
 ```bash
 npm test

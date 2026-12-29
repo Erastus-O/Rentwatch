@@ -48,6 +48,18 @@ export function makeSettings(db, { demo, stripe }) {
       notifications: { ...D.notifications, ...s.notifications },
     };
   }
+  // "Complete your details" (Founder, 29 Dec 2026): a Google sign-up has only a name and email, so the app prompts for
+  // the phone and the landlord registration number until both are filled (or "not yet" is ticked) or it is dismissed.
+  function completeDetails(s) {
+    if (s.profile?.completeDetails !== true || s.profile?.completeDismissed) return false;
+    return !s.profile.phone || !(s.business?.prsRegistration || s.business?.noRegistration);
+  }
+  function getView(orgId) { const s = get(orgId); return { ...s, completeDetails: completeDetails(s) }; }
+  function dismissCompleteDetails(user) {
+    const s = get(user.org_id);
+    s.profile.completeDismissed = true;
+    save(user.org_id, s);
+  }
   function save(orgId, s) {
     db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify(s), now());
   }
@@ -68,7 +80,9 @@ export function makeSettings(db, { demo, stripe }) {
     const b = {
       noticeAddress: str(body.noticeAddress, 300),
       companyNumber: str(body.companyNumber, 8).toUpperCase(),
-      prsRegistration: str(body.prsRegistration, REG_MAX),
+      prsRegistration: bool(body.noRegistration) ? '' : str(body.prsRegistration, REG_MAX),
+      // "I don't have a registration number yet" (it opens the notice in web/site/registration.js). Information only.
+      noRegistration: bool(body.noRegistration),
       redressScheme: str(body.redressScheme, 80),
       icoNumber: str(body.icoNumber, 12).toUpperCase(),
     };
@@ -167,7 +181,7 @@ export function makeSettings(db, { demo, stripe }) {
     return { enabled: ready && methods.length > 0, methods };
   }
 
-  return { get, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, payConfig, live };
+  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, payConfig, live };
 }
 
 // Emails the landlord about an event, only if their notification setting for it is on.

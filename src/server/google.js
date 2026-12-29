@@ -7,8 +7,9 @@
 // Sign-up (Founder, 29 Dec 2026): the landlord set-up page (/start, phase 1) may start a login with intent 'signup',
 // bound to a random value the set-up page keeps (bind). Its callback never signs anyone in: it checks that Google has
 // verified the email and that no RentWatch account has it or the Google subject, then hands the set-up page a
-// single-use handle for the verified profile (takeGoogleSignup). The account is only created by the set-up page
-// (src/server/onboarding.js) once the landlord has filled in the rest and accepted the terms. A sign-up login can't
+// single-use handle for the verified profile (takeGoogleSignup). The set-up page (src/server/onboarding.js) then
+// creates the account straight away from that profile, with the terms the landlord ticked before choosing Google and
+// no emailed code (Founder, 29 Dec 2026: Google's verification serves). A sign-up login can't
 // finish a sign-in, and a sign-in login can't be taken for a sign-up.
 //
 // The flow:
@@ -196,10 +197,9 @@ export function makeGoogle(db, { config = { mode: 'off' }, sealer, auth, audit =
     if (db.get('SELECT id FROM users WHERE google_sub = ?', claims.sub)) fail('exists', 'sign-up: Google account already linked');
     const first = String(claims.given_name || '').trim().slice(0, 60), last = String(claims.family_name || '').trim().slice(0, 60);
     const [f, ...rest] = String(claims.name || '').trim().split(/\s+/);
-    // Google's verification is taken as ours only for Gmail and Google Workspace (hd) addresses; other addresses still
-    // get the emailed code (Legal, 29 Dec 2026). Nothing else from Google is kept: no picture, no tokens.
-    const authoritative = /@(gmail|googlemail)\.com$/.test(email) || (typeof claims.hd === 'string' && !!claims.hd);
-    return { sub: claims.sub, email, firstName: first || (f || '').slice(0, 60), lastName: last || rest.join(' ').slice(0, 60), authoritative };
+    // Google's verification of the email counts as ours for every Google sign-up (Founder, 29 Dec 2026): the set-up
+    // page creates the account without the emailed code. Nothing else from Google is kept: no picture, no tokens.
+    return { sub: claims.sub, email, firstName: first || (f || '').slice(0, 60), lastName: last || rest.join(' ').slice(0, 60) };
   }
 
   const rowFor = bid => (bid ? db.get('SELECT * FROM google_logins WHERE id_hash = ?', sha256('google:' + bid)) : null);
@@ -296,7 +296,7 @@ export function makeGoogleSandbox({ accounts = [], clock = domainNow } = {}) {
     const rows = accounts.map(a => {
       const code = token();
       codes.set(code, { account: a, nonce: q.nonce, challenge: q.code_challenge, redirectUri: q.redirect_uri, exp: clock() + 5 * 60e3 });
-      return `<li><a href="${esc(back({ code }))}"><b>${esc(a.name)}</b><br><span>${esc(a.email)}</span></a></li>`;
+      return `<li><a href="${esc(back({ code }))}"><b>${esc(a.name)}</b>${a.note ? ` (${esc(a.note)})` : ''}<br><span>${esc(a.email)}</span></a></li>`;
     }).join('');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google sign-in (sandbox)</title>
 <style>body{font:16px system-ui,sans-serif;color:#131313;background:#f6f6f8;margin:0;display:grid;place-items:center;min-height:100vh}main{background:#fff;border-radius:16px;padding:32px;max-width:420px;box-shadow:0 2px 12px #0001}h1{font-size:22px;margin:0 0 8px}p{color:#6e6e73;margin:0 0 20px}ul{list-style:none;padding:0;margin:0 0 20px}li a{display:block;padding:12px 16px;border:1px solid #ddd;border-radius:10px;margin-bottom:8px;color:inherit;text-decoration:none}li a:hover{border-color:#540649}span{color:#6e6e73;font-size:14px}</style></head>

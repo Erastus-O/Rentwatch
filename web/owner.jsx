@@ -12,6 +12,27 @@ import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals
 import { DocumentBlock } from './documents.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES, IDENTITY_LANDLORD_SWITCH } from '../src/shared/verification.js';
 
+// "Complete your details" (Founder, 29 Dec 2026): a landlord who signed up with Google gave only their name and email,
+// so Settings and the portfolio ask for the phone and registration number until both are filled (or "not yet" is
+// ticked) or the landlord dismisses it.
+export function CompleteDetails() {
+  const { S, ui, setUI, act } = useApp();
+  if (!S.settings?.completeDetails) return null;
+  const target = S.settings.profile?.phone ? 'business' : 'profile';
+  return (
+    <div className="complete-details" role="note">
+      <div>
+        <b>Complete your details</b>
+        <p>You signed up with Google, so we only have your name and email. Add your phone number in Profile, and your business name and landlord registration number in Business.</p>
+      </div>
+      <Row>
+        {!(ui.view === 'settings' && (ui.stab || 'profile') === target) && <Btn kind="primary" size="sm" onClick={() => setUI({ view: 'settings', stab: target })}>Add details</Btn>}
+        <Btn kind="tertiary" size="sm" onClick={() => act(() => api('POST', '/api/settings/complete-details/dismiss'))}>Dismiss</Btn>
+      </Row>
+    </div>
+  );
+}
+
 /* ---------- shared dialogs ---------- */
 export function inviteDialog({ openDialog, S }, code, expires) {
   openDialog({
@@ -135,6 +156,7 @@ export function Portfolio() {
   return (
     <>
       {invited.filter(t => pf === 'all' || t.propertyId === pf).map(t => <Banner key={t.id} tone="info">Invitation pending for {t.tenant.name}, sent by {t.inviteStatus.channel}, expires {fT(t.inviteStatus.expires)}.</Banner>)}
+      <CompleteDetails />
       <div className="top">
         <div><h1>Portfolio</h1><Note>Your properties, those needing attention first. Select View to see the tenants in a property.</Note></div>
         <Row>

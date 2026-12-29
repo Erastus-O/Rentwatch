@@ -6,7 +6,9 @@ import { fT, gbp, PAY_FEES } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues, trim, KeyVals } from './ui.jsx';
-import { Billing, Guide } from './owner.jsx';
+import { Billing, Guide, CompleteDetails } from './owner.jsx';
+import { REG_NOTICE } from './site/registration.js';
+import { RegNotice } from './site/RegNotice.jsx';
 
 const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription'], ['guide', 'Landlord guide']];
 
@@ -55,13 +57,16 @@ function Business() {
   const b = S.settings.business;
   return (
     <Panel title="Business details" intro="Used on statements, agreements and notices. Tenants see your trading name and address for notices.">
-      <SettingsForm cols={2} key={org.name + b.noticeAddress}
+      <SettingsForm cols={2} key={org.name + b.noticeAddress + b.prsRegistration + !!b.noRegistration}
         fields={[
           { name: 'orgName', label: 'Trading name', required: true, value: org.name, help: 'Your own name if you let as an individual.' },
           { name: 'companyNumber', label: 'Company number (optional)', value: b.companyNumber, help: 'If you let through a limited company.' },
           { name: 'noticeAddress', label: 'Address for notices', type: 'textarea', required: true, height: 80, value: b.noticeAddress, full: true,
             help: 'An address in England or Wales where tenants can send you notices. You must give tenants one.' },
-          { name: 'prsRegistration', label: 'Landlord database registration (optional)', value: b.prsRegistration, help: 'Your registration number on the private rented sector database, once you have one.' },
+          { name: 'prsRegistration', label: REG_NOTICE.label, value: b.noRegistration ? '' : b.prsRegistration, help: REG_NOTICE.hint, when: v => !v.noRegistration },
+          // "I don't have a registration number yet" opens the same notice as the set-up page (Founder, 29 Dec 2026).
+          { name: 'noRegistration', type: 'checkbox', label: REG_NOTICE.notYet, value: !!b.noRegistration },
+          { node: <RegNotice />, when: v => !!v.noRegistration },
           { name: 'redressScheme', label: 'Landlord redress scheme (optional)', value: b.redressScheme, help: 'Your membership of the landlord ombudsman scheme, once you have one.' },
           { name: 'icoNumber', label: 'ICO registration number (optional)', value: b.icoNumber, help: 'Most landlords who keep tenant details on a computer pay the data protection fee to the ICO.' },
         ]}
@@ -197,6 +202,7 @@ export function Settings() {
   return (
     <>
       <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, your account, and the landlord guide.</Note></div></div>
+      <CompleteDetails />
       <div className="tabs">
         <TabGroup activeIndex={i} onActiveIndexChange={n => setUI({ view: 'settings', stab: TABS[n][0] })} role="tablist" aria-label="Settings sections">
           {TABS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === i} />)}

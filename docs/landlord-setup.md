@@ -24,23 +24,37 @@ Google parts in `src/server/google.js`. Tests: `test/onboarding.test.js`, `test/
    (the set-up page has said when an email has an account since the one-phase flow; repeated tries from one address
    count towards a one-minute lock).
 
-### Sign up with Google
+### Sign up with Google (changed by the Founder, 29 Dec 2026)
 
-- The button links to the app's `/api/auth/google/start?intent=signup&bind=RANDOM`; the set-up page keeps the bind
+- **Layout:** the one terms box ("I'm 18 or over, I accept the terms and I have read the privacy notice") sits above
+  both buttons: Continue, then the "or" divider, then **Sign up with Google**. The Google button is disabled until the
+  box is ticked, with the hint "Tick the box above first." Under it: "Google tells us your name, email address and
+  Google account ID. We create your account straight away; you can add the rest of your details in Settings." and the
+  Privacy notice link. No other form field is needed for Google.
+- The button goes to the app's `/api/auth/google/start?intent=signup&bind=RANDOM`; the set-up page keeps the bind
   value in session storage. Google's callback on the app checks the ID token as for sign-in (PKCE, state, nonce, JWKS)
   and then, for a sign-up login only: `email_verified` must be true, and neither the email nor the Google account may
   belong to a user. It never signs anyone in and never creates an account: it redirects to `SITE/start#google=HANDLE`
-  (single use, 5 minutes). The set-up page exchanges the handle and its bind value (`POST /api/v1/onboarding/google`)
-  for the first and last name (editable) and the email (read-only).
-- On submit the account is created at once if Google's verification counts (Gmail or Googlemail address, or a
-  Workspace account: the `hd` claim); otherwise the emailed code still applies. The Google account id is stored only
-  when the account is created. The password is optional for Google sign-ups (`pw_hash` is a marker no password
-  matches; "Forgot password" sets one). No picture or Google token is kept.
-- Sign-in stays sign-in only, and now also refuses to link Google to an account whose email isn't verified yet
-  (`#google-error=unconfirmed`). The landlord authenticator step applies at first sign-in exactly as before.
+  (single use, 5 minutes).
+- The set-up page exchanges the handle, its bind value and `terms: true` (`POST /api/v1/onboarding/google`). Without
+  the terms the server answers 400 and the handle is not used up. Otherwise the **account is created at once** in one
+  transaction: first and last name from Google's `given_name` and `family_name` (else Google's `name` split at the
+  first space; else the part of the email before @), the email from Google, the Google account id (`google_sub`)
+  linked, `terms_version` and `privacy_ack_at` recorded, email verified, no password (`pw_hash` is a marker no password
+  matches; they sign in with Google, or set a password with "Forgot password"), no phone, business name or
+  registration number, and the free trial. **No emailed code for any Google sign-up** (Founder decision: Google's
+  verification serves; this replaces the earlier Gmail/Workspace-only rule). The set-up row starts at `account`, and
+  the page goes straight to the **Plan** step of phase 2. No picture or Google token is kept.
+- Still refused, nothing created or linked: an email that already has an account (409, "You already have a RentWatch
+  account with this email. Sign in instead."), a Google account already linked to a user, an email Google hasn't
+  verified.
+- Sign-in stays sign-in only (never creates accounts) and refuses to link Google to an account whose email isn't
+  verified yet (`#google-error=unconfirmed`). The landlord authenticator step applies at first sign-in exactly as
+  before.
 - Audit: `user.google_signup_verified`, `user.google_signup_failed`, `user.google_signup`, `user.signup`.
 - Errors go back to `/start#google-error=CODE` (`unverified`, `exists`, `expired`, `cancelled`, `limited`, `off`,
-  `failed`). `off`: Google isn't configured on the app.
+  `failed`; the page also shows `terms` if the box isn't ticked when the landlord comes back). `off`: Google isn't
+  configured on the app.
 - The site address for these redirects is `SITE_URL`, else the app's `PUBLIC_URL` without `app.` (production) or
   with `staging-app.` changed to `staging.`. The redirect URI registered with Google is unchanged
   (`/api/auth/google/callback` on the app), so no Google console change is needed.
@@ -79,12 +93,20 @@ plan in Settings. No resume link is emailed (it would be a credential in an inbo
 ## Settings
 
 Phone (Profile), business or trading name and landlord registration number (Business details) are shown and edited
-in the app's Settings. The columns are the record; the settings document keeps a copy. New columns are added at start
+in the app's Settings. Business details also has "I don't have a registration number yet": ticking it hides the
+number field, opens the same "No registration number yet?" notice as the set-up page (`web/site/RegNotice.jsx`,
+wording in `REG_NOTICE`) and saves `business.noRegistration` (the number is then saved empty). Information only.
+
+**Complete your details** (Google sign-ups): the account is created with `profile.completeDetails` in the settings
+document. Portfolio and Settings show a "Complete your details" note (Add details, Dismiss) while the phone is empty
+or the registration number is empty and "not yet" isn't ticked. Dismiss (`POST /api/settings/complete-details/dismiss`)
+hides it for good. The state's `settings.completeDetails` says whether to show it. The columns are the record; the settings document keeps a copy. New columns are added at start
 (`ALTER TABLE` in try/catch) and in `db/postgres-schema.sql` (`google_logins.intent`, `bind_hash`, `profile`;
 `users.phone`; `orgs.business_name`, `prs_registration`).
 
 ## Website preview (no server)
 
-Everything is simulated on the page: the code is shown on screen (123456), and the Google button fills the form with a
-fictional account (Sam Newcomer, FICTIONAL); nothing is sent to Google or anywhere else. On a demo-mode server
+Everything is simulated on the page: the code is shown on screen (123456), and the Google button (once the terms box is
+ticked) simulates a fictional Google account (Sam Newcomer, FICTIONAL) creating the account and jumps to the Plan step;
+nothing is sent to Google or anywhere else. On a demo-mode server
 (`DEMO_MODE=true`) the code is shown on screen too and Google is the local sandbox.

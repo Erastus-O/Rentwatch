@@ -128,9 +128,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Sign in using Google (src/server/google.js): Google when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set, a sandbox
   // in demo mode, off in the self-contained browser demo (google: false).
   const google = makeGoogle(db, { config: googleConfig({ option: googleOpt, demo }), sealer, auth, audit: ops.audit, accounts: [
-    { name: 'Demo landlord (fictional)', email: DEMO.owner.email, sub: 'sandbox-landlord-1' },
-    { name: 'Jordan Ellis (fictional tenant)', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
-    { name: 'Sam Newcomer (no RentWatch account)', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
+    { name: 'Demo Landlord', note: 'fictional', email: DEMO.owner.email, sub: 'sandbox-landlord-1' },
+    { name: 'Jordan Ellis', note: 'fictional tenant', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
+    { name: 'Sam Newcomer', note: 'fictional, no RentWatch account', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
   ] });
   // Tenant verification before letting (src/server/verification.js): only where the release area 'verification' is not
   // held back and a document key of its own is set (VERIFY_DOC_KEY; demo mode has a local stand-in). Otherwise nothing
@@ -282,7 +282,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
-      settings: settings.get(user.org_id),
+      settings: settings.getView(user.org_id),
       listings: market.forOwner(user),
     };
   });
@@ -646,6 +646,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Landlord settings
   route('PUT', '/api/settings/profile', ({ user, body }) => { ownerOnly(user); settings.updateProfile(user, body); return { ok: true }; });
   route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); verification?.journey.landlordDetailsChanged(user.org_id); return { ok: true }; });
+  // "Complete your details" prompt for Google sign-ups: dismissed for good.
+  route('POST', '/api/settings/complete-details/dismiss', ({ user }) => { ownerOnly(user); settings.dismissCompleteDetails(user); return { ok: true }; });
   route('PUT', '/api/settings/payments', async ({ user, body }) => { ownerOnly(user); await settings.updatePayments(user, body); return { ok: true }; });
   // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
   route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });

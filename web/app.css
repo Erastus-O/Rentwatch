@@ -680,3 +680,21 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .ta-doc p { margin: 0 0 var(--nok-space-1); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .ta-doc .ta-draft { background: #fff4d6; border: 1px solid #e6c15a; border-radius: 6px; padding: 6px 10px; font-weight: 600; font-size: 13px; }
 .ta-doc .ta-ver { margin-top: var(--nok-space-3); font-size: 12px; color: var(--nok-color-text-secondary); }
+
+/* "No registration number yet?" notice in Settings, Business details (shared with the set-up page, web/site/RegNotice.jsx). */
+.ob-regnote { background: var(--nok-color-background-sunken); border: 1px solid var(--nok-color-border-default); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.ob-regnote p { margin: 0 0 8px; }
+.ob-regnote a { color: var(--nok-color-text-brand); }
+.ob-regnote summary { cursor: pointer; color: var(--nok-color-text-brand); font-weight: 500; }
+.ob-regnote details p { margin: 10px 0 0; }
+.ob-regnote ul { margin: 10px 0 0; padding-left: 18px; }
+.ob-regfold > summary.ob-regsum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--nok-color-text-primary); font-weight: 500; }
+.ob-regfold > summary.ob-regsum::-webkit-details-marker { display: none; }
+.ob-regfold > summary.ob-regsum svg { transition: transform .2s ease; flex: none; color: var(--nok-color-text-secondary); }
+.ob-regfold[open] > summary.ob-regsum svg { transform: rotate(180deg); }
+.ob-regfold[open] > summary.ob-regsum { margin-bottom: 8px; }
+.ob-regshort { margin: 0 0 8px; }
+
+/* "Complete your details" for Google sign-ups (Settings and Portfolio, web/owner.jsx). */
+.complete-details { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 12px; background: var(--nok-color-background-sunken); }
+.complete-details p { margin: 4px 0 0; font-size: 14px; color: var(--nok-color-text-secondary); }
