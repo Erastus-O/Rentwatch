@@ -527,8 +527,8 @@ export default function Onboard({ hash }) {
 // The no-registration notice (web/site/registration.js): inline, informative, and the landlord can carry on.
 function RegNotice() {
   return (
-    // Collapsed by default (Founder, 29 Dec 2026): the heading opens the short notice, its GOV.UK link and "Learn more".
-    <details className="ob-regnote ob-regfold" role="note">
+    // Appears open when "I don't have a registration number yet" is ticked; the heading folds it (Founder, 29 Dec 2026).
+    <details className="ob-regnote ob-regfold" role="note" open>
       <summary className="ob-regsum"><b>{REG_NOTICE.title}</b><Icon name="ChevronDown" size="sm" aria-hidden="true" /></summary>
       <p className="ob-regshort">{REG_NOTICE.short}</p>
       <p><a href={REG_NOTICE.check.href} target="_blank" rel="noopener noreferrer">{REG_NOTICE.check.text}</a></p>

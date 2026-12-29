@@ -31,4 +31,5 @@ export const REG_NOTICE = {
   ],
 };
 // Shown when the number is empty or "not yet" is ticked; never once a number is entered.
-export const showRegNotice = f => !!f.noRegistration || !String(f.registration || '').trim();
+// Shown when the landlord ticks "I don't have a registration number yet" (Founder, 29 Dec 2026).
+export const showRegNotice = f => !!f.noRegistration;

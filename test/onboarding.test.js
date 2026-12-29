@@ -89,8 +89,9 @@ test('phase 1 details: names required and trimmed, optional fields, loose UK pho
 });
 
 test('the no-registration notice shows when the number is empty or "not yet" is ticked, never once a number is entered', () => {
-  assert.equal(showRegNotice({ registration: '' }), true);
-  assert.equal(showRegNotice({ registration: '   ' }), true);
+  // Shown only when "I don't have a registration number yet" is ticked (Founder, 29 Dec 2026).
+  assert.equal(showRegNotice({ registration: '' }), false);
+  assert.equal(showRegNotice({ registration: '', noRegistration: true }), true);
   assert.equal(showRegNotice({ registration: 'ABC123', noRegistration: true }), true);
   assert.equal(showRegNotice({ registration: 'ABC123' }), false);
   // Legal's wording and the GOV.UK links (memo of 29 Dec 2026, section 4); no penalty or fee figures.
