@@ -1,7 +1,20 @@
 // Landlord settings: profile, business details, rent payment configuration and notifications.
-// Stored as one validated document per organisation.
+// Stored as one validated document per organisation, except the details the landlord gives at sign-up (phase 1 of the
+// set-up, Founder 29 Dec 2026), which are columns: the owner's phone (users.phone), the business name
+// (orgs.business_name; orgs.name stays the trading name shown everywhere) and the landlord database registration
+// number (orgs.prs_registration). Those columns are the record; the document keeps a copy for older readers.
 import { now } from '../shared/domain.js';
 import { bad, HttpError } from './repo.js';
+import { cleanPhone, REG_MAX } from '../shared/signup.js';
+
+// Added to the users and orgs tables at start (ALTER TABLE in try/catch); written out here for the generated
+// Postgres schema.
+export const PG_LANDLORD_EXTRA = `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS business_name TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS prs_registration TEXT;`;
+export function ensureLandlordColumns(db) {
+  for (const [t, c] of [['users', 'phone TEXT'], ['orgs', 'business_name TEXT'], ['orgs', 'prs_registration TEXT']]) { try { db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch { /* already there */ } }
+}
 
 const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const bool = v => v === true || v === '1' || v === 'true';
@@ -21,12 +34,16 @@ const DESCRIPTOR = /^(?=.*[A-Za-z])[A-Za-z0-9 .\-]{5,22}$/;
 
 export function makeSettings(db, { demo, stripe }) {
   const live = !!stripe?.enabled;
+  ensureLandlordColumns(db);
   function get(orgId) {
     const r = db.get('SELECT doc FROM org_settings WHERE org_id = ?', orgId);
     const s = r ? JSON.parse(r.doc) : {}, D = DEFAULT_SETTINGS;
+    // The sign-up columns win over the document when they are set.
+    const c = db.get('SELECT u.phone, o.prs_registration, o.business_name FROM orgs o LEFT JOIN users u ON u.id = o.owner_id WHERE o.id = ?', orgId) || {};
+    const over = (v, fallback) => (v === null || v === undefined ? fallback : v);
     return {
-      profile: { ...D.profile, ...s.profile },
-      business: { ...D.business, ...s.business },
+      profile: { ...D.profile, ...s.profile, phone: over(c.phone, s.profile?.phone ?? D.profile.phone) },
+      business: { ...D.business, ...s.business, prsRegistration: over(c.prs_registration, s.business?.prsRegistration ?? D.business.prsRegistration), businessName: c.business_name || '' },
       payments: { ...D.payments, ...s.payments, methods: { ...D.payments.methods, ...s.payments?.methods }, payoutSchedule: { ...D.payments.payoutSchedule, ...s.payments?.payoutSchedule }, reminders: { ...D.payments.reminders, ...s.payments?.reminders } },
       notifications: { ...D.notifications, ...s.notifications },
     };
@@ -38,11 +55,11 @@ export function makeSettings(db, { demo, stripe }) {
   function updateProfile(user, body) {
     const name = str(body.name, 120);
     if (!name) throw bad('Enter your name.');
-    const phone = str(body.phone, 30);
-    if (phone && !/^[+\d][\d\s()-]{6,}$/.test(phone)) throw bad('Enter a valid phone number, or leave it blank.');
+    let phone;
+    try { phone = cleanPhone(body.phone); } catch (e) { throw bad(e.message); }
     const s = get(user.org_id);
     s.profile.phone = phone;
-    db.tx(() => { db.run('UPDATE users SET name = ? WHERE id = ?', name, user.id); save(user.org_id, s); });
+    db.tx(() => { db.run('UPDATE users SET name = ?, phone = ? WHERE id = ?', name, phone, user.id); save(user.org_id, s); });
   }
 
   function updateBusiness(user, body) {
@@ -51,7 +68,7 @@ export function makeSettings(db, { demo, stripe }) {
     const b = {
       noticeAddress: str(body.noticeAddress, 300),
       companyNumber: str(body.companyNumber, 8).toUpperCase(),
-      prsRegistration: str(body.prsRegistration, 40),
+      prsRegistration: str(body.prsRegistration, REG_MAX),
       redressScheme: str(body.redressScheme, 80),
       icoNumber: str(body.icoNumber, 12).toUpperCase(),
     };
@@ -60,7 +77,7 @@ export function makeSettings(db, { demo, stripe }) {
     if (b.icoNumber && !/^[A-Z0-9]{6,12}$/.test(b.icoNumber)) throw bad('Enter the ICO registration number as shown on your certificate.');
     const s = get(user.org_id);
     s.business = b;
-    db.tx(() => { db.run('UPDATE orgs SET name = ? WHERE id = ?', org, user.org_id); save(user.org_id, s); });
+    db.tx(() => { db.run('UPDATE orgs SET name = ?, business_name = ?, prs_registration = ? WHERE id = ?', org, org, b.prsRegistration, user.org_id); save(user.org_id, s); });
   }
 
   // The landlord's payment configuration. With Stripe connected it is applied to their Stripe account first, so

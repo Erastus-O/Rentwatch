@@ -650,3 +650,37 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 
 /* No photo on the set-up page (Founder, 29 Dec 2026): the card sits centred. */
 .obp-page { grid-template-columns: minmax(0, 760px); gap: 0; }
+
+/* Landlord set-up phase 1 (Founder, 29 Dec 2026): details form, Google button, registration notice. */
+.ob-google { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; height: 44px; border: 1px solid var(--nok-color-border-strong); border-radius: var(--nok-spacing-radius-md); color: var(--nok-color-text-primary); text-decoration: none; font-size: 15px; font-weight: 500; background: var(--nok-color-background-surface); }
+.ob-google:hover { background: var(--nok-color-background-sunken); }
+.ob-google:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
+.ob-google-g { flex: none; }
+.ob-google-note { margin: -4px 0 0; font-size: 12px; color: var(--nok-color-text-secondary); text-align: center; }
+.ob-google-note a { color: inherit; text-decoration: underline; }
+.ob-or { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--nok-color-text-secondary); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.ob-or::before, .ob-or::after { content: ''; flex: 1; height: 1px; background: var(--nok-color-border-default); }
+.ob-gnote { color: var(--nok-color-text-primary); flex-wrap: wrap; background: var(--nok-color-background-sunken); border-radius: 12px; padding: 10px 14px; }
+.ob-details { display: flex; flex-direction: column; gap: 12px; }
+.ob-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ob-hint { margin: -6px 0 0; font-size: 13px; color: var(--nok-color-text-secondary); }
+.ob-reg { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--nok-color-border-default); padding-top: 14px; }
+.ob-regnote { background: var(--nok-color-background-sunken); border: 1px solid var(--nok-color-border-default); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.ob-regnote p { margin: 0 0 8px; }
+.ob-regnote a { color: var(--nok-color-text-brand); }
+.ob-regnote summary { cursor: pointer; color: var(--nok-color-text-brand); font-weight: 500; }
+.ob-regnote details p { margin: 10px 0 0; }
+.ob-regnote ul { margin: 10px 0 0; padding-left: 18px; }
+.ob-later { font-size: 13px; text-align: center; margin: 12px 0 0; }
+.obp .pw-meter { margin-top: -6px; }
+.obp .pw-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.obp .pw-bars span { height: 4px; border-radius: 2px; background: var(--nok-color-border-default); }
+.obp .pw-meter.weak .pw-bars span.on, .obp .pw-meter.weak .pw-bars span:first-child { background: var(--nok-color-text-error); }
+.obp .pw-meter.fair .pw-bars span.on { background: var(--nok-color-icon-warning); }
+.obp .pw-meter.strong .pw-bars span.on { background: var(--nok-color-icon-success); }
+.obp .pw-tip { font-size: 12px; margin: 6px 0 0; color: var(--nok-color-text-secondary); }
+.obp .pw-meter.weak .pw-tip { color: var(--nok-color-text-error); }
+@media (max-width: 600px) { .ob-pair { grid-template-columns: 1fr; } }
+.ob-terms a { color: var(--nok-color-text-brand); text-decoration: underline; }
+.ob-details input[readonly] { background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); }
+.obp .ob-nav .iv-btn { display: inline-flex; align-items: center; padding: 10px 20px; border-radius: var(--nok-spacing-radius-md); text-decoration: none; font-weight: 500; }

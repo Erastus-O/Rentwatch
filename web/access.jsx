@@ -1,6 +1,7 @@
 // Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
+import { pwStrength, PW_TIPS } from './password.js';
 import { Icon } from '@nokgridcore/ui/icon';
 import { Logo } from './brand/logo.jsx';
 import { siteOrigin } from './hosts.js';
@@ -40,6 +41,7 @@ export async function takeEmailLink(v) {
 const GOOGLE_MESSAGES = {
   unknown: 'There is no RentWatch account for that Google email. Landlords create an account with Start free trial; tenants join with the invitation from their landlord.',
   unverified: 'Google has not verified that email address. Sign in with your email and password instead.',
+  unconfirmed: 'Verify your RentWatch email address first, then you can sign in using Google. Sign in with your email and password for now.',
   mismatch: 'That Google account is not the one linked to this RentWatch account. Sign in with your email and password.',
   expired: 'That Google sign-in expired or was already used. Try again.',
   cancelled: 'Google sign-in was cancelled.',
@@ -59,20 +61,8 @@ async function takeGoogleReturn(v) {
   } catch (e) { return { access: 'signin', message: e.message }; }
 }
 
-// Password strength. Only the length is required (the server checks it too); the rest is advice.
-const PW_TIPS = [
-  [p => p.length >= 10, 'Use at least 10 characters.'],
-  [p => /\d/.test(p), 'Add a number.'],
-  [p => /[^A-Za-z0-9]/.test(p), 'Add a symbol, such as ! or #.'],
-  [p => /[a-z]/.test(p) && /[A-Z]/.test(p), 'Mix capital and small letters.'],
-  [p => p.length >= 14, 'Longer is stronger: try 14 characters or more.'],
-];
-export function pwStrength(p = '') {
-  const score = PW_TIPS.filter(([ok]) => ok(p)).length;
-  const tone = !p ? 'empty' : p.length < 10 ? 'weak' : score >= 4 ? 'strong' : 'fair';
-  const tip = tone === 'strong' ? 'Strong password.' : PW_TIPS.find(([ok]) => !ok(p))?.[1];
-  return { score, tip, tone };
-}
+// Password strength (web/password.js, shared with the website's set-up page).
+export { pwStrength };
 function Meter({ value }) {
   const { score, tip, tone } = pwStrength(value);
   if (!value) return null;

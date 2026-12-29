@@ -24,7 +24,7 @@ Open http://localhost:3000 for the public website and http://localhost:3000/app 
 | Tenant invite | code `MRGN-4567`, postcode `LS3 1HS` | (valid for 40 hours after seeding) |
 | Tenant mid-verification (Flat 1, 9 Cardigan Road) | riley.morgan@example.com | tenant-verify-2026 |
 
-Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
+New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code (or Sign up with Google), which creates the account; then plan, properties, tenancies and payment or the free trial (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
 
 ```bash
 npm test

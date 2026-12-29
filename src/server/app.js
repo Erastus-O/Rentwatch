@@ -108,7 +108,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
   const appUrl = process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || '');
-  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl: process.env.SITE_URL || (publicUrl ? publicUrl.replace('//app.', '//') : ''), appLink: hash => `${appUrl}/app#${hash}` });
+  // The website that goes with this app (the set-up page /start lives there): SITE_URL, else the app's address without
+  // its app. (or staging-app.) prefix; '' locally, where one server serves both.
+  const siteUrl = process.env.SITE_URL || (publicUrl ? publicUrl.replace('//staging-app.', '//staging.').replace('//app.', '//') : '');
+  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl, audit: (...a) => ops.audit(...a), appLink: hash => `${appUrl}/app#${hash}` });
   // RentWatch Lettings (docs/lettings/PLAN.md). 'full' (everything simulated) only in demo mode; 'applications' (release
   // batch 2: viewings and applications only) where RW_LETTINGS=applications and the area 'lettings' is not held back.
   // The lettings option (tests, the browser demo) can only narrow: false/'off' turns it off, 'applications' asks for the
@@ -360,28 +363,38 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const googleCookie = (res, bid) => addCookie(res, `rw_g=${bid || ''}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=${bid ? 600 : 0}${secureCookies ? '; Secure' : ''}`);
   const googleRedirectUri = req => `${appUrl || `${secureCookies ? 'https' : 'http'}://${String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost').split(',')[0].trim()}`}/api/auth/google/callback`;
   const googleBack = code => ({ __redirect: '/app#google-error=' + (GOOGLE_ERRORS.includes(code) ? code : 'failed') });
-  route('GET', '/api/auth/google/start', ({ req, res, ip }) => {
-    if (!google.enabled) throw notFound();
-    try { auth.checkRate('google:' + ip); } catch { return googleBack('limited'); }
-    const { bid, url } = google.begin(googleRedirectUri(req));
-    googleCookie(res, bid);
-    return { __redirect: url };
+  // Sign-up from the landlord set-up page (/start, phase 1): ?intent=signup&bind=… Results go back to that page, never
+  // to the app, and a sign-up login never signs anyone in (src/server/google.js).
+  const signupBack = (code, handle) => ({ __redirect: `${siteUrl}/start#` + (handle ? 'google=' + handle : 'google-error=' + (GOOGLE_ERRORS.includes(code) ? code : 'failed')) });
+  route('GET', '/api/auth/google/start', ({ req, res, ip, url }) => {
+    const signup = url.searchParams.get('intent') === 'signup';
+    if (!google.enabled) { if (signup) return signupBack('off'); throw notFound(); }
+    try { auth.checkRate('google:' + ip); } catch { return signup ? signupBack('limited') : googleBack('limited'); }
+    let begun;
+    try { begun = google.begin(googleRedirectUri(req), signup ? { intent: 'signup', bind: url.searchParams.get('bind') } : {}); }
+    catch (e) { if (!e.googleCode) throw e; return signup ? signupBack(e.googleCode) : googleBack(e.googleCode); }
+    googleCookie(res, begun.bid);
+    return { __redirect: begun.url };
   }, { auth: false });
   route('GET', '/api/auth/google/callback', async ({ req, res, url, ip }) => {
     if (!google.enabled) throw notFound();
+    const bid = cookies(req).rw_g, intent = google.intentFor(bid);
     try {
       auth.checkRate('google:' + ip);
-      const { handle, user: u } = await google.callback({ bid: cookies(req).rw_g, query: Object.fromEntries(url.searchParams) });
+      const r = await google.callback({ bid, query: Object.fromEntries(url.searchParams) });
       auth.clearFails('google:' + ip);
+      if (r.signup) { googleCookie(res, null); ops.audit('google', 'user.google_signup_verified', null, 'email verified by Google; account not created until set-up is completed'); return signupBack(null, r.handle); }
+      const u = r.user;
       ops.audit(u.id, 'user.google_signin', u.id, u.role === 'tenant' ? 'tenant' : 'landlord, authenticator step next');
-      return { __redirect: '/app#google=' + handle };
+      return { __redirect: '/app#google=' + r.handle };
     } catch (e) {
       googleCookie(res, null);
-      if (e instanceof HttpError) return googleBack('limited');
+      const back = intent === 'signup' ? signupBack : googleBack;
+      if (e instanceof HttpError) return back('limited');
       if (!e.googleCode) log('error', e);
       if (e.googleCode !== 'cancelled') auth.recordFail('google:' + ip);
-      ops.audit('google', 'user.google_failed', null, e.detail || 'error');
-      return googleBack(e.googleCode || 'failed');
+      ops.audit('google', intent === 'signup' ? 'user.google_signup_failed' : 'user.google_failed', null, e.detail || 'error');
+      return back(e.googleCode || 'failed');
     }
   }, { auth: false });
   route('POST', '/api/auth/google/finish', async ({ req, res, body }) => {
@@ -636,14 +649,17 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // the organisation comes from the verified membership, never from the request.
   const devCookie = (res, token) => res.setHeader('Set-Cookie', `rw_dev=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const droute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, ctx: dev.context(cookies(args.req).rw_dev) }), { auth: false, ...opts });
-  // Website onboarding for first-time landlords (Basic and Premium): draft, Stripe Checkout, confirmation, account.
-  route('POST', '/api/v1/onboarding', ({ body }) => onboarding.create(body), { auth: false, bodyLimit: 400_000 });
+  // Website set-up for first-time landlords (src/server/onboarding.js). Phase 1: the landlord's details and the emailed
+  // code (or Google), which creates the account. Phase 2: properties and tenancies, Stripe Checkout, attached to it.
+  route('POST', '/api/v1/onboarding/signup', async ({ body, ip }) => { const r = await onboarding.signup(body, { ip }); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
+  route('POST', '/api/v1/onboarding/google', ({ body }) => onboarding.google(body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/verify', ({ params, body }) => onboarding.verify(params.id, body.token, body.code), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/resend', async ({ params, body }) => { const r = await onboarding.resend(params.id, body.token); await sendNow(); return r; }, { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/setup', ({ params, body }) => onboarding.setup(params.id, body.token, body), { auth: false, bodyLimit: 400_000 });
   route('POST', '/api/v1/onboarding/:id/checkout', ({ params, body }) => onboarding.checkout(params.id, body.token, body), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/status', ({ params, body }) => onboarding.status(params.id, body.token), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/demo-pay', ({ params, body }) => onboarding.demoPay(params.id, body.token), { auth: false, bodyLimit: 4096 });
-  route('POST', '/api/v1/onboarding/:id/verify', ({ params, body }) => onboarding.verify(params.id, body.token, body.code), { auth: false, bodyLimit: 2048 });
-  route('POST', '/api/v1/onboarding/:id/resend', async ({ params, body }) => { const r = await onboarding.resend(params.id, body.token); await sendNow(); return r; }, { auth: false, bodyLimit: 2048 });
-  route('POST', '/api/v1/onboarding/:id/account', async ({ params, body }) => { const r = await onboarding.claim(params.id, body.token, body); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
+  route('POST', '/api/v1/onboarding/:id/finish', ({ params, body }) => onboarding.finish(params.id, body.token), { auth: false, bodyLimit: 4096 });
   // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
   const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const iroute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, u: inv.context(cookies(args.req).rw_inv) }), { auth: false, bodyLimit: 8192, ...opts });

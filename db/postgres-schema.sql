@@ -679,7 +679,8 @@ CREATE TABLE IF NOT EXISTS google_logins (
   id_hash TEXT PRIMARY KEY,
   state_hash TEXT NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL, redirect_uri TEXT NOT NULL,
   created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, used_at BIGINT,
-  user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT
+  user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT,
+  intent TEXT, bind_hash TEXT, profile TEXT
 );
 
 -- verification
@@ -748,3 +749,8 @@ CREATE TABLE IF NOT EXISTS tv_deletions (
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+
+-- landlordColumns (phase 1 of the landlord set-up)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS business_name TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS prs_registration TEXT;

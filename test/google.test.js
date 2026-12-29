@@ -269,3 +269,135 @@ test('demo mode: the sandbox stands in for Google with fictional accounts, throu
     assert.equal((await br2.get('/api/auth/google/sandbox?client_id=x&response_type=code')).status, 400);
   } finally { env.close(); }
 });
+
+/* ---------- sign-up from the landlord set-up page (phase 1, Founder 29 Dec 2026; Legal's conditions) ---------- */
+
+const BINDV = 'bind-value-kept-by-the-set-up-page-01';
+const DETAILS = { firstName: 'Gia', lastName: 'Google', business: '', phone: '', registration: '', adult: true, terms: true, privacy: true };
+// Start a sign-up, pass Google, and come back to /start with a handle.
+async function signupTrip(google, br, claims, bind = BINDV) {
+  const s = await br.get('/api/auth/google/start?intent=signup&bind=' + bind);
+  assert.equal(s.status, 302);
+  const params = Object.fromEntries(new URL(s.location).searchParams);
+  return callback(br, { state: params.state, code: google.authorize(params, { claims }) });
+}
+
+test('Google sign-up (Gmail): name prefilled, no code, account created with the Google account linked, then the usual authenticator step', async () => {
+  const { env, google, b } = await setup();
+  try {
+    const db = env.app.deps.db, br = b();
+    const users = db.get('SELECT COUNT(*) AS n FROM users').n;
+    const back = await signupTrip(google, br, { email: 'Gia.Google@gmail.com', sub: 'g-new-1', given_name: 'Gia', family_name: 'Google', picture: 'https://example.com/p.png' });
+    const handle = (back.location.match(/^\/start#google=([\w-]+)$/) || [])[1];
+    assert.ok(handle, back.location);
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM users').n, users, 'Google\u2019s callback never creates an account');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM sessions').n, 0, 'and never signs anyone in');
+    assert.equal((await br.post('/api/auth/google/finish', { handle })).status, 400, 'a sign-up handle can\u2019t finish a sign-in');
+    assert.equal((await br.post('/api/v1/onboarding/google', { handle, bind: 'some-other-bind-value-0000000' })).status, 400, 'only the page that started it can take it');
+    const g = await br.post('/api/v1/onboarding/google', { handle, bind: BINDV });
+    assert.equal(g.status, 200, JSON.stringify(g.data));
+    assert.equal(g.data.email, 'gia.google@gmail.com'); assert.equal(g.data.firstName, 'Gia'); assert.equal(g.data.lastName, 'Google'); assert.equal(g.data.verify, false);
+    assert.equal((await br.post('/api/v1/onboarding/google', { handle, bind: BINDV })).status, 400, 'single use');
+    assert.ok(!JSON.stringify(db.all('SELECT * FROM google_logins')).includes('example.com/p.png'), 'no picture kept');
+    // The landlord completes the form: the email can't be changed, the password is optional, the terms box is required.
+    assert.equal((await br.post('/api/v1/onboarding/signup', { id: g.data.id, token: g.data.token, ...DETAILS, adult: false })).status, 400);
+    const r = await br.post('/api/v1/onboarding/signup', { id: g.data.id, token: g.data.token, ...DETAILS, firstName: 'Georgia', email: 'attacker@example.com' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.verified, true); assert.equal(r.data.account, true);
+    const u = db.get('SELECT * FROM users WHERE google_sub = ?', 'g-new-1');
+    assert.equal(u.email, 'gia.google@gmail.com'); assert.equal(u.name, 'Georgia Google'); assert.equal(u.verified, 1); assert.equal(u.role, 'owner'); assert.ok(u.terms_version && u.privacy_ack_at);
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM users WHERE email = ?', 'attacker@example.com').n, 0);
+    assert.equal(db.get(`SELECT COUNT(*) AS n FROM outbox WHERE kind = 'verifyCode' AND recipient = ?`, u.email).n, 0, 'no code for a Gmail address');
+    assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'user.google_signup' AND target = ?`, u.id));
+    assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'user.google_signup_verified'`));
+    // Phase 2 continues on the same set-up.
+    assert.equal((await br.post(`/api/v1/onboarding/${g.data.id}/setup`, { token: g.data.token, plan: 'trial', properties: [{ id: 'p', address: '1 Test Road, Leeds', postcode: 'LS6 2AB', kind: 'house' }], tenancies: [{ propertyId: 'p', name: 'Tess Tenant', rent: '900', dueDay: '1' }] })).status, 200);
+    assert.equal((await br.post(`/api/v1/onboarding/${g.data.id}/finish`, { token: g.data.token })).data.status, 'claimed');
+    // Signing in with Google now works, and the landlord's authenticator step still applies.
+    const br2 = b();
+    const s = await br2.get('/api/auth/google/start');
+    const p = Object.fromEntries(new URL(s.location).searchParams);
+    const back2 = await callback(br2, { state: p.state, code: google.authorize(p, { claims: { email: 'gia.google@gmail.com', sub: 'g-new-1' } }) });
+    const fin = await br2.post('/api/auth/google/finish', { handle: back2.location.split('#google=')[1] });
+    assert.equal(fin.status, 200); assert.equal(fin.data.mfa, true); assert.equal(fin.data.method, 'enrol');
+    // No password was set, so password sign-in doesn't work until one is set with "Forgot password".
+    assert.equal((await br2.post('/api/auth/signin', { email: 'gia.google@gmail.com', password: '' })).status, 401);
+  } finally { env.close(); }
+});
+
+test('Google sign-up for other addresses still sends the code; Workspace (hd) addresses skip it', async () => {
+  const { env, google, b } = await setup();
+  try {
+    const db = env.app.deps.db;
+    // Not Gmail, no hd: the emailed code is needed; the Google account is linked once the account exists.
+    let br = b();
+    let back = await signupTrip(google, br, { email: 'pat@personal.example', sub: 'g-other', name: 'Pat Person' });
+    let g = (await br.post('/api/v1/onboarding/google', { handle: back.location.split('#google=')[1], bind: BINDV })).data;
+    assert.equal(g.verify, true); assert.equal(g.firstName, 'Pat'); assert.equal(g.lastName, 'Person');
+    const r = await br.post('/api/v1/onboarding/signup', { id: g.id, token: g.token, ...DETAILS, password: 'a long password', confirm: 'a long password' });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.verify, true);
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM users WHERE email = ?', 'pat@personal.example').n, 0, 'no account before the code');
+    const code = db.get(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND recipient = 'pat@personal.example'`).subject.slice(0, 6);
+    assert.equal((await br.post(`/api/v1/onboarding/${r.data.id}/verify`, { token: r.data.token, code })).status, 200);
+    const u = db.get('SELECT * FROM users WHERE email = ?', 'pat@personal.example');
+    assert.equal(u.google_sub, 'g-other'); assert.equal(u.verified, 1);
+    assert.equal((await b().post('/api/auth/signin', { email: 'pat@personal.example', password: 'a long password' })).status, 200);
+    // Workspace: Google's hd claim; no code.
+    br = b();
+    back = await signupTrip(google, br, { email: 'wes@company.example', sub: 'g-ws', hd: 'company.example', given_name: 'Wes', family_name: 'Work' });
+    g = (await br.post('/api/v1/onboarding/google', { handle: back.location.split('#google=')[1], bind: BINDV })).data;
+    assert.equal(g.verify, false);
+    assert.equal((await br.post('/api/v1/onboarding/signup', { id: g.id, token: g.token, ...DETAILS })).data.verified, true);
+    assert.equal(db.get('SELECT google_sub FROM users WHERE email = ?', 'wes@company.example').google_sub, 'g-ws');
+  } finally { env.close(); }
+});
+
+test('Google sign-up refused: email not verified by Google, or an email (or Google account) that already has an account; Google off', async () => {
+  const { env, google, b } = await setup();
+  try {
+    const db = env.app.deps.db;
+    const users = db.get('SELECT COUNT(*) AS n FROM users').n;
+    assert.equal((await signupTrip(google, b(), { email: 'new@gmail.com', sub: 'g-x', email_verified: false })).location, '/start#google-error=unverified');
+    assert.equal((await signupTrip(google, b(), { email: DEMO.owner.email, sub: 'g-y' })).location, '/start#google-error=exists');
+    assert.equal(db.get('SELECT google_sub FROM users WHERE email = ?', DEMO.owner.email).google_sub, null, 'nothing linked to the existing account');
+    db.run('UPDATE users SET google_sub = ? WHERE email = ?', 'g-linked', DEMO.tenant.email);
+    assert.equal((await signupTrip(google, b(), { email: 'fresh@gmail.com', sub: 'g-linked' })).location, '/start#google-error=exists');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM users').n, users);
+    // A sign-up needs the page's bind value.
+    const nb = await b().get('/api/auth/google/start?intent=signup');
+    assert.equal(nb.location, '/start#google-error=failed');
+    // The account appears between Google and the form: still nothing created.
+    const br = b();
+    const back = await signupTrip(google, br, { email: 'late@gmail.com', sub: 'g-late' });
+    const g = (await br.post('/api/v1/onboarding/google', { handle: back.location.split('#google=')[1], bind: BINDV })).data;
+    const orgId = db.get('SELECT org_id FROM users WHERE email = ?', DEMO.owner.email).org_id;
+    db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, created_at) VALUES ('u-late', ?, 'owner', 'Late', 'late@gmail.com', 'x', 1, 0)`, orgId);
+    const r = await br.post('/api/v1/onboarding/signup', { id: g.id, token: g.token, ...DETAILS });
+    assert.equal(r.status, 409); assert.equal(r.data.error, 'You already have a RentWatch account with this email. Sign in instead.');
+    assert.equal(db.get('SELECT google_sub FROM users WHERE id = ?', 'u-late').google_sub, null);
+  } finally { env.close(); }
+  // Google not configured on this server: the set-up page is told, nothing else happens.
+  const env2 = await start({ demo: false, google: false });
+  try { assert.equal((await browser(env2.base).get('/api/auth/google/start?intent=signup&bind=' + BINDV)).location, '/start#google-error=off'); }
+  finally { env2.close(); }
+});
+
+test('the sign-in path never creates accounts, never links an unverified account, and a sign-in login can\u2019t be taken for a sign-up', async () => {
+  const { env, google, b } = await setup();
+  try {
+    const db = env.app.deps.db;
+    const users = db.get('SELECT COUNT(*) AS n FROM users').n;
+    advance(61e3);
+    assert.equal((await roundTrip(env, google, b(), { claims: { email: 'nobody@gmail.com', sub: 'g-nobody' } })).location, '/app#google-error=unknown');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM users').n, users);
+    // T2: an account whose email isn't verified yet is not linked.
+    db.run('UPDATE users SET verified = 0 WHERE email = ?', DEMO.owner.email);
+    assert.equal((await roundTrip(env, google, b(), { claims: { email: DEMO.owner.email, sub: 'g-owner' } })).location, '/app#google-error=unconfirmed');
+    assert.equal(db.get('SELECT google_sub FROM users WHERE email = ?', DEMO.owner.email).google_sub, null);
+    db.run('UPDATE users SET verified = 1 WHERE email = ?', DEMO.owner.email);
+    // A sign-in handle is not a sign-up handle.
+    const br = b();
+    const back = await roundTrip(env, google, br, { claims: { email: DEMO.tenant.email, sub: 'g-t' } });
+    assert.equal((await br.post('/api/v1/onboarding/google', { handle: back.location.split('#google=')[1], bind: BINDV })).status, 400);
+  } finally { env.close(); }
+});
