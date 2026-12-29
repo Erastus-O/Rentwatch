@@ -163,7 +163,6 @@ export function App() {
           {signedIn && <TopBar className="topbar mobile-only" showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
             showSearch={false} showLogo={false} showProductName={false} showLeading leading={<a href="/app" aria-label="RentWatch home"><Logo height={30} /></a>} showActions={!signedIn && S !== undefined} actions={!signedIn ? <AccessSwitch /> : null} />}
           <main id="main" ref={mainRef} tabIndex={-1} className={signedIn ? '' : 'signed-out'}>{body}</main>
-          <footer className="foot">RentWatch pilot build, England only. Drafts are working notes, never official documents: a housing solicitor must review anything before it is served or filed. RentWatch has no DWP integration or court submission. Rent paid in RentWatch is recorded automatically; other payments, dates and references are self-reported.</footer>
         </div>
       </div>
       {signedIn && <NavDrawer open={drawer} onOpenChange={setDrawer} />}
