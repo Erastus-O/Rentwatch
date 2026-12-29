@@ -582,6 +582,10 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-row legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
 .ob-ten { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ob-ten .ob-link { justify-self: start; padding-bottom: 10px; }
+.ob-ten .ob-full { grid-column: 1 / -1; }
+.ob-ten .ob-hint.ob-full { margin: -4px 0 0; }
+.ob-verify { display: flex; flex-direction: column; gap: 8px; background: var(--nok-color-background-sunken); border-radius: 12px; padding: 10px 12px; }
+.ob-verify small { color: var(--nok-color-text-secondary); }
 .ob-add { align-self: flex-start; }
 .ob-prop { display: flex; flex-direction: column; gap: 10px; }
 .ob-prop h3 { margin: 6px 0 0; font-size: 17px; display: flex; gap: 8px; align-items: center; }

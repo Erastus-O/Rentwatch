@@ -98,14 +98,17 @@ function HomesTable({ list, label, multi, monthStatus, open }) {
             draft ? '—' : <span className={b > 0 ? 'owed' : ''}>{b < 0 ? gbp(-b) + ' credit' : gbp(b)}</span>,
             draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH[m][1]}>{MONTH[m][0]}</Tag> : '—',
             // "This month" already shows paid status, so the all-clear tag is left out here.
-            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant')).slice(0, 2)),
-            verifyHeld(t) ? 'Tenant verification before the tenancy starts.' : draft ? 'Resume setup to finish the details.' : nextAction(t),
+            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((verifyHeld(t) ? [reportReady(t) ? ['Report ready', 't-warn'] : VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : [...(t.inventoryDue ? [['Add inventory', 't-warn']] : []), ...tags(t).filter(([x]) => x !== 'Paid up and compliant')]).slice(0, 2)),
+            verifyHeld(t) ? (reportReady(t) ? 'Your tenant\u2019s report is ready: review it and approve.' : 'Tenant verification before the tenancy starts.') : draft ? 'Resume setup to finish the details.' : t.inventoryDue ? 'Add the inventory report so your tenant can see the condition of the home.' : nextAction(t),
             <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => open(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.address || 'new tenancy'}`}>{draft ? 'Resume' : 'View'}</Btn>,
           ],
         };
       })} />
   );
 }
+
+// The full tenant journey: everything is in and the landlord has been told "Your tenant's report is ready".
+const reportReady = t => !!(t.verify?.reportReadyAt && t.verify.stage === 'submitted');
 
 export function Portfolio() {
   const ctx = useApp();

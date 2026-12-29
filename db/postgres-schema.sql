@@ -746,6 +746,24 @@ CREATE TABLE IF NOT EXISTS tv_deletions (
   id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, count BIGINT NOT NULL, rule TEXT NOT NULL, at BIGINT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS tv_agreements (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('tenant_signed','final')),
+  template_version TEXT NOT NULL, terms_hash TEXT NOT NULL, doc_hash TEXT NOT NULL, content TEXT NOT NULL, tenant_name TEXT NOT NULL, tenant_signed_at BIGINT NOT NULL,
+  landlord_name TEXT, landlord_signed_at BIGINT, document_id TEXT, created_at BIGINT NOT NULL, UNIQUE (tenancy_id, seq)
+);
+CREATE TABLE IF NOT EXISTS tv_deposits (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, amount BIGINT NOT NULL, status TEXT NOT NULL CHECK (status IN ('started','protected','cancelled')),
+  provider TEXT NOT NULL, payment_ref TEXT NOT NULL UNIQUE, paid_at BIGINT, scheme TEXT, scheme_ref TEXT, transfer_ref TEXT, protected_at BIGINT, protect_by TEXT,
+  scheme_record TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_deposits_tenancy ON tv_deposits(tenancy_id, created_at);
+CREATE TABLE IF NOT EXISTS tv_assessments (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, report_version BIGINT, content TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;

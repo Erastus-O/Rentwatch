@@ -51,12 +51,15 @@ export function issueInvite(t, ctx) {
   if (!ctx.user.verified) throw new HttpError(403, 'Verify your email before you invite a tenant.');
   // A tenancy held for tenant verification (src/server/verification.js) is invited before it starts.
   const verifying = ctx.verificationOn && t.verify?.required && t.verify.stage === 'awaiting_tenant';
-  if (t.status !== 'active' && !verifying) throw bad('Invite the tenant once the tenancy is active.');
+  // A tenancy from the landlord set-up (website /start, phase 2) is invited when the set-up completes, before the
+  // landlord confirms it in the app (the tenant then waits for the landlord to finish).
+  const fromSetup = t.status === 'draft' && t.fromOnboarding && !t.verify?.required;
+  if (t.status !== 'active' && !verifying && !fromSetup) throw bad('Invite the tenant once the tenancy is active.');
   if (t.tenantUser) throw bad('The tenant has already joined.');
   db.run('UPDATE invites SET cancelled_at = ? WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL', now(), t.id);
   const code = ctx.fixedCode || inviteCode(), expires = now() + INVITE_HOURS * 36e5;
   db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + code), t.id, t.tenant.channel, expires, now());
-  t.invite = { expires, channel: t.tenant.channel, sentAt: now() };
+  t.invite = { expires, channel: t.tenant.channel, sentAt: now(), ...(ctx.fromSetup ? { fromSetup: true } : {}) };
   ctx.outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'invite', channel: t.tenant.channel, recipient: t.tenant.email || t.tenant.phone || 'post',
     subject: 'Your RentWatch invitation', body: inviteMessage(t, code, expires, ctx.appUrl), dedupe: 'invite:' + sha256(code) });
   ctx.audit(`Invitation sent by ${t.tenant.channel}. Any earlier invitation cancelled. Expires ${fT(expires)}.`);
@@ -108,8 +111,9 @@ export function setupStep(t, body, ctx) {
     if (first < t.start) throw bad('The first due date must be on or after the start date.');
     const ref = need(d.ref, 'Enter the payment reference the tenant uses.', 40);
     const deposit = money(d.deposit, 'Enter a valid deposit amount.', { min: 0, optional: true });
-    const cap = Math.floor(rent * 12 / 52 * 5);
-    if (deposit > cap) throw bad('The deposit is above the 5-week cap of ' + gbp(cap) + '.');
+    // Tenant Fees Act 2019: 5 weeks' rent, or 6 where the annual rent is £50,000 or more.
+    const cap = Math.floor(rent * 12 / 52 * (rent * 12 >= 5000000 ? 6 : 5));
+    if (deposit > cap) throw bad(`The deposit is above the ${rent * 12 >= 5000000 ? 6 : 5}-week cap of ${gbp(cap)}.`);
     const oa = money(d.openingAmount, 'Enter a valid opening arrears amount.', { min: 0, optional: true });
     if (oa > 0 && !str(d.openingSource)) throw bad('Say where the opening arrears figure comes from.');
     const dueDay = Number(first.slice(8, 10));
@@ -168,7 +172,9 @@ export function setupStep(t, body, ctx) {
     ctx.audit('Tenancy confirmed and activated. Monthly charges scheduled from ' + fD(t.firstDue) + '.');
     ctx.repo.sync(t);
     let invite = null;
-    if (t.sendInvite && ctx.user.verified) invite = issueInvite(t, ctx);
+    // Not again for a tenant who already joined, or whose set-up invitation (website /start) is still valid.
+    const setupInvite = t.invite?.fromSetup && t.invite.expires > now();
+    if (t.sendInvite && ctx.user.verified && !t.tenantUser && !setupInvite) invite = issueInvite(t, ctx);
     return { activated: true, invite };
   }
   t.setupStep = Math.max(t.setupStep || 0, s + 1);

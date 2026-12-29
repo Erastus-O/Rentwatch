@@ -198,7 +198,8 @@ export function nextDue(t, n = T0()) {
   const p = parse(n);
   let d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth());
   if (d <= n) d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth() + 1);
-  return d;
+  // A tenancy that hasn't started yet: the first charge is the next one.
+  return t.firstDue && d < t.firstDue ? t.firstDue : d;
 }
 // Rent is paid in RentWatch and confirmed by the payment provider, so the account is always current:
 // there is no manual reconciliation against a bank statement.

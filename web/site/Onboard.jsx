@@ -2,9 +2,11 @@
 // Phase 1, the landlord: first and last name, business name, email, phone, password, landlord registration number
 // (optional, with Legal's notice when it is empty) and the terms; then the emailed 6-digit code, which creates the
 // account. Or "Sign up with Google", which prefills the name and email (Google's email can't be changed here).
-// Phase 2, for now today's steps on the new account: plan, properties and tenancies (typed in, or filled from an Excel
-// or CSV sheet), review, then payment (a real Stripe Checkout in test mode during the pilot, confirmed by the server
-// from Stripe) or the free trial. The server is src/server/onboarding.js.
+// Phase 2 (Founder, 29 Dec 2026): plan, properties, tenancies (the tenant's name and email, required, the monthly rent,
+// the start date and the rent due day; where tenant verification runs, "Verify this tenant before letting" on by
+// default, the deposit and whether a guarantor is needed), review, then payment (a real Stripe Checkout in test mode
+// during the pilot, confirmed by the server from Stripe) or the free trial. When the set-up completes, each tenant is
+// emailed their invitation. The server is src/server/onboarding.js.
 // In the self-contained website preview nothing leaves the page: the code is shown on screen, and the Google button
 // fills the form with a fictional account.
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import { Select } from '@nokgridcore/ui/select';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
-import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS } from '../../src/shared/domain.js';
+import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS, depositCap, T0 } from '../../src/shared/domain.js';
 import { cleanLandlord, NAME_MAX, BUSINESS_MAX, PHONE_MAX, REG_MAX } from '../../src/shared/signup.js';
 import { gbp, appLink, PREVIEW, APP } from './bits.jsx';
 import { REG_NOTICE, showRegNotice } from './registration.js';
@@ -57,7 +59,13 @@ const GOOGLE_SIGNUP_ERRORS = {
 const PREVIEW_GOOGLE = { firstName: 'Sam', lastName: 'Newcomer', email: 'sam.newcomer@example.com' }; // FICTIONAL
 const uid = () => Math.random().toString(36).slice(2, 9);
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
-const blankTenancy = propertyId => ({ id: uid(), propertyId, unit: '', name: '', email: '', rent: '', dueDay: '1', start: '' });
+const blankTenancy = propertyId => ({ id: uid(), propertyId, unit: '', name: '', email: '', rent: '', dueDay: '1', start: '', verify: true, deposit: '', guarantor: false });
+// The deposit's legal cap for a monthly rent typed in pounds (5 weeks' rent, 6 at £50,000 a year or more).
+const capFor = rent => { const p = Math.round(rentNum(rent) * 100); return p > 0 ? depositCap(p) : 0; };
+const pounds2 = p => '£' + (p / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const capWeeks = rent => (Math.round(rentNum(rent) * 100) * 12 >= 5000000 ? 6 : 5);
+// Verification needs a start date after today; a tenant already living there is never verified.
+const verifying = (t, on) => !!(on && t.verify !== false && t.start && t.start > T0());
 // Rent as people type it: "£1,200", "950.50", "850 pcm" or "£850 per month".
 const rentNum = v => Number(String(v ?? '').toLowerCase().replace(/pcm|per\s*month|a\s*month|p\/m|\/\s*month|£|,|\s/g, ''));
 const blankProperty = () => ({ id: uid(), address: '', postcode: '', kind: 'house' });
@@ -173,14 +181,18 @@ export default function Onboard({ hash }) {
     if (bad) return 'Add an address and a valid UK postcode for every property.';
     return '';
   };
+  const verifyOn = !!d.options?.verification;
   const checkTens = () => {
     if (!d.tenancies.length) return 'Add at least one tenancy.';
     if (trial && d.tenancies.length > TRIAL_LIMIT) return TRIAL_FULL;
     for (const t of d.tenancies) {
       if (!t.name.trim()) return 'Every tenancy needs the tenant\u2019s name.';
-      if (t.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) return `Check the email for ${t.name}.`;
+      if (!String(t.email || '').trim()) return `Enter the email for ${t.name}. Their invitation goes there.`;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email.trim())) return `Check the email for ${t.name}.`;
       if (!(rentNum(t.rent) > 0)) return `Add the monthly rent for ${t.name} as a number of pounds, for example 950.`;
       const day = Number(t.dueDay); if (!(day >= 1 && day <= 28)) return `Rent due day for ${t.name} must be between 1 and 28.`;
+      if (verifyOn && t.verify !== false && !(t.start && t.start > T0())) return `To verify ${t.name}, enter a start date after today. If they already live there, untick "Verify this tenant before letting".`;
+      if (verifyOn && String(t.deposit ?? '').trim() !== '' && Math.round(rentNum(t.deposit) * 100) > capFor(t.rent)) return `The deposit for ${t.name} is above the legal cap of ${pounds2(capFor(t.rent))} (${capWeeks(t.rent)} weeks\u2019 rent).`;
       const prop = d.properties.find(p => p.id === t.propertyId);
       if (!prop) return `Choose the property for ${t.name}.`;
       if (multiUnit(prop.kind) && !String(t.unit || '').trim()) return `Enter the flat or room for ${t.name} at ${prop.address}.`;
@@ -263,12 +275,12 @@ export default function Onboard({ hash }) {
     const g = d.google;
     let l;
     try { l = cleanLandlord({ ...d.me, ...pw, email: g ? g.email : d.me.email }, { google: !!g }); } catch (x) { return setErr(x.message); }
-    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: g && !g.verify ? 2 : 1, verified: !!(g && !g.verify) })); setPw({ password: '', confirm: '' }); if (g && !g.verify) setNote('Preview: Google verified this email, so there is no code. No account was created.'); return; }
+    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: g && !g.verify ? 2 : 1, verified: !!(g && !g.verify), options: { verification: true } })); setPw({ password: '', confirm: '' }); if (g && !g.verify) setNote('Preview: Google verified this email, so there is no code. No account was created.'); return; }
     setBusy(true);
     try {
       const r = await api('/signup', { ...d.me, ...pw, email: l.email, plan: d.plan, ...(g && d.server ? { id: d.server.id, token: d.server.token } : {}) });
       setPw({ password: '', confirm: '' });
-      if (r.verified) { setD(x => ({ ...x, server: { id: r.id, token: d.server.token }, email: r.email, name: l.firstName, verified: true, step: FIRST_PHASE2 })); setNote('Your account is ready. Google verified your email, so there was no code.'); }
+      if (r.verified) { setD(x => ({ ...x, server: { id: r.id, token: d.server.token }, email: r.email, name: l.firstName, verified: true, options: r.options || {}, step: FIRST_PHASE2 })); setNote('Your account is ready. Google verified your email, so there was no code.'); }
       else { setD(x => ({ ...x, server: { id: r.id, token: r.token }, email: r.email, name: l.firstName, code: '', step: 1 })); if (r.demo?.code) setNote(`Demo server: no email is sent. Your code is ${r.demo.code}.`); }
     } catch (x) { if (x.status === 409) setErr(EXISTS_MSG); else setErr(x.message); }
     setBusy(false);
@@ -278,7 +290,7 @@ export default function Onboard({ hash }) {
     if (!/^\d{6}$/.test(d.code || '')) return setErr('Enter the 6-digit code from the email.');
     if (PREVIEW) { if (d.code === PREVIEW_CODE) { setD(x => ({ ...x, verified: true, step: FIRST_PHASE2 })); setNote('Email verified (preview). In the live set-up your account now exists.'); } else setErr(`That code isn't right. In this preview the code is ${PREVIEW_CODE}.`); return; }
     setBusy(true);
-    try { await api(`/${d.server.id}/verify`, { token: d.server.token, code: d.code }); setD(x => ({ ...x, verified: true, step: FIRST_PHASE2 })); setNote('Email verified. Your account is ready.'); }
+    try { const r = await api(`/${d.server.id}/verify`, { token: d.server.token, code: d.code }); setD(x => ({ ...x, verified: true, options: r.options || {}, step: FIRST_PHASE2 })); setNote('Email verified. Your account is ready.'); }
     catch (x) { setErr(x.status === 409 ? EXISTS_MSG : x.message); }
     setBusy(false);
   };
@@ -293,14 +305,17 @@ export default function Onboard({ hash }) {
 
   /* ---------- phase 2 (interim): today's steps, on the account ---------- */
 
-  const saveSetup = () => api(`/${d.server.id}/setup`, { token: d.server.token, plan: d.plan, properties: d.properties, tenancies: d.tenancies.map(t => ({ ...t, rent: String(rentNum(t.rent)) })) });
+  const anyVerify = d.tenancies.some(t => verifying(t, verifyOn));
+  const saveSetup = () => api(`/${d.server.id}/setup`, { token: d.server.token, plan: d.plan, properties: d.properties, scope: anyVerify ? !!d.scope : undefined,
+    tenancies: d.tenancies.map(t => ({ ...t, rent: String(rentNum(t.rent)), ...(verifyOn ? { verify: verifying(t, verifyOn), deposit: String(t.deposit ?? '').trim() === '' ? '' : String(rentNum(t.deposit)), guarantor: verifying(t, verifyOn) && !!t.guarantor } : { verify: undefined, deposit: undefined, guarantor: undefined }) })) });
+  const checkReview = () => (anyVerify && !d.scope ? 'Tick to confirm the tenancies are in scope before you continue.' : '');
   // Free trial: no payment; the properties and tenancies go straight into the account.
   const startTrial = async () => {
     if (busy) return;
     setErr('');
     if (PREVIEW) { setD(x => ({ ...x, step: DONE })); return; }
     setBusy(true);
-    try { await saveSetup(); const r = await api(`/${d.server.id}/finish`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, step: DONE })); }
+    try { await saveSetup(); const r = await api(`/${d.server.id}/finish`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, step: DONE })); }
     catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -312,7 +327,7 @@ export default function Onboard({ hash }) {
       await saveSetup();
       const c = await api(`/${d.server.id}/checkout`, { token: d.server.token });
       if (c.url) { location.href = c.url; return; }
-      if (c.demo) { const r = await api(`/${d.server.id}/demo-pay`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, step: DONE })); }
+      if (c.demo) { const r = await api(`/${d.server.id}/demo-pay`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, step: DONE })); }
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -426,7 +441,7 @@ export default function Onboard({ hash }) {
 
         {d.step === 4 && <>
           <h2 id="ob-title">Your tenancies</h2>
-          <p className="rs-muted">One row per tenancy. Tenants are only invited after your account is set up, and RentWatch is free for them.</p>
+          <p className="rs-muted">One row per tenancy. When your set-up is complete we email each tenant their invitation, so their email is needed. RentWatch is free for tenants.</p>
           {d.properties.map(p => {
             const list = d.tenancies.filter(t => t.propertyId === p.id);
             return (
@@ -437,10 +452,16 @@ export default function Onboard({ hash }) {
                     <legend className="sr-only">Tenancy for {t.name || 'new tenant'}</legend>
                     {multiUnit(p.kind) && <Input label="Flat or room" value={t.unit || ''} onChange={e => setTen(t.id, 'unit', e.target.value)} />}
                     <Input label="Tenant name" value={t.name} onChange={e => setTen(t.id, 'name', e.target.value)} />
-                    <Input label="Tenant email (optional)" type="email" value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
+                    <Input label="Tenant email" type="email" required value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
                     <Input label="Monthly rent (£)" inputMode="decimal" value={t.rent} onChange={e => setTen(t.id, 'rent', e.target.value)} onBlur={() => { const n = rentNum(t.rent); if (n > 0 && String(n) !== String(t.rent)) setTen(t.id, 'rent', String(n)); }} />
+                    <Input label="Tenancy start date" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
                     <Input label="Rent due day (1–28)" inputMode="numeric" value={t.dueDay} onChange={e => setTen(t.id, 'dueDay', e.target.value)} />
-                    <Input label="Tenancy start" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
+                    {verifyOn && <Input label="Deposit (£)" inputMode="decimal" value={t.deposit ?? ''} placeholder={capFor(t.rent) ? String(capFor(t.rent) / 100) : ''} onChange={e => setTen(t.id, 'deposit', e.target.value)} />}
+                    {verifyOn && <p className="ob-hint ob-full">{capFor(t.rent) ? `At most ${pounds2(capFor(t.rent))} (${capWeeks(t.rent)} weeks\u2019 rent). Leave it empty to ask for that amount.` : 'At most 5 weeks\u2019 rent (6 if the rent is £50,000 a year or more).'} Your tenant pays it into an approved deposit protection scheme, never to RentWatch.</p>}
+                    {verifyOn && <div className="ob-full ob-verify">
+                      <label className="ob-check"><input type="checkbox" checked={t.verify !== false} onChange={e => setTen(t.id, 'verify', e.target.checked)} /> <span><b>Verify this tenant before letting</b><br /><small>Your tenant completes their checks, pays the deposit and signs the agreement before the tenancy starts. Untick it for a tenant already living there.</small></span></label>
+                      {t.verify !== false && <label className="ob-check"><input type="checkbox" checked={!!t.guarantor} onChange={e => setTen(t.id, 'guarantor', e.target.checked)} /> <span>Ask for a guarantor</span></label>}
+                    </div>}
                     <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, tenancies: x.tenancies.filter(q => q.id !== t.id) }))}>Remove</button>
                   </fieldset>))}
                 <Button type="button" className="ob-add" variant="tertiary" size="sm" icon="Plus" iconPosition="left" disabled={trialFull} title={trialFull ? TRIAL_FULL : undefined} onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}>Add a tenancy here</Button>
@@ -454,16 +475,18 @@ export default function Onboard({ hash }) {
 
         {d.step === 5 && <>
           <h2 id="ob-title">Review</h2>
-          <table className="ob-table"><thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Due</th></tr></thead><tbody>
-            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}{t.email && <div className="rs-muted">{t.email}</div>}</td><td>{gbp(Math.round(rentNum(t.rent) * 100))}</td><td>Day {t.dueDay}</td></tr>; })}
+          <table className="ob-table"><thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Start</th><th>Due</th>{verifyOn && <th>Before letting</th>}</tr></thead><tbody>
+            {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); const v = verifying(t, verifyOn); const dep = String(t.deposit ?? '').trim() === '' ? capFor(t.rent) : Math.round(rentNum(t.deposit) * 100); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}<div className="rs-muted">{t.email}</div></td><td>{gbp(Math.round(rentNum(t.rent) * 100))}</td><td>{t.start || '—'}</td><td>Day {t.dueDay}</td>{verifyOn && <td>{v ? <>Checks, deposit {pounds2(dep)}{t.guarantor ? ', guarantor' : ''}, agreement</> : 'No checks (already living there)'}</td>}</tr>; })}
           </tbody></table>
+          {anyVerify && <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.scope} onChange={e => setD(x => ({ ...x, scope: e.target.checked }))} /> <span>Each tenancy I&rsquo;m verifying is in England, an assured periodic tenancy with one named adult tenant and rent paid monthly, and I&rsquo;m the landlord or authorised to act for them.</span></label>}
+          <p className="rs-muted">When you finish, we email each tenant their invitation code and a link to join.</p>
           <div className="ob-sum">
             <div><span>Properties</span><b>{d.properties.length}</b></div>
             <div><span>Tenancies</span><b>{count}</b></div>
             {trial ? <div><span>Free trial</span><b>£0 for {TRIAL_DAYS} days</b></div> : <div><span>{plan.name}: {gbp(plan.price)} × {count}</span><b>{gbp(monthly)} a month</b></div>}
           </div>
           <p className="rs-muted">{trial ? `No card needed. After ${TRIAL_DAYS} days, choose Basic or Premium in Settings to keep going and add more tenancies.` : 'You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.'}</p>
-          {Msg()}{Nav({ onNext: trial ? startTrial : () => go(6), nextLabel: trial ? (busy ? 'Saving…' : 'Start my free trial') : `Continue to payment · ${gbp(monthly)} a month` })}
+          {Msg()}{Nav({ onNext: () => { const e = checkReview(); if (e) return setErr(e); return trial ? startTrial() : go(6); }, nextLabel: trial ? (busy ? 'Saving…' : 'Start my free trial') : `Continue to payment · ${gbp(monthly)} a month` })}
         </>}
 
         {d.step === 6 && <>
@@ -484,8 +507,10 @@ export default function Onboard({ hash }) {
           <Icon name="CircleCheck" size="lg" aria-hidden="true" />
           <h2 id="ob-title">You're all set{d.name ? `, ${d.name}` : ''}</h2>
           <p>{trial ? `Your ${TRIAL_DAYS}-day free trial has started` : `Your ${plan.name} plan is active`} and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
-          <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you'll set up an authenticator app, then finish each tenancy's set-up and invite your tenants.</p>
-          {PREVIEW && <p className="ob-preview">Preview only: no account was created and nothing was charged.</p>}
+          <p>We&rsquo;ve emailed {count === 1 ? 'your tenant their invitation' : 'each tenant their invitation'}, with a code and a link to join.{anyVerify ? ' Tenants you are verifying complete their checks, pay the deposit and sign the agreement; we email you when their report is ready.' : ''}</p>
+          <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you&rsquo;ll set up an authenticator app.{d.tenancies.some(t => !verifying(t, verifyOn)) ? ' Then finish the set-up of any tenancy you aren\u2019t verifying.' : ''}</p>
+          {d.invites?.length > 0 && <div className="ob-preview" role="note"><b>Demo server: no email is sent.</b> Invitation codes: {d.invites.map(i => `${i.name} ${i.code} (postcode ${i.postcode})`).join('; ')}.</div>}
+          {PREVIEW && <p className="ob-preview">Preview only: no account was created, nothing was charged and no invitation was sent.</p>}
           <div className="ob-nav">{PREVIEW ? <Button variant="tertiary" onClick={restart}>Start again</Button> : <span />}<a className="iv-btn" href={signinHref} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
         </div>}
       </section>

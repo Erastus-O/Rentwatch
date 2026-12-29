@@ -1,4 +1,4 @@
-# Landlord set-up (website /start): phase 1 and the interim phase 2
+# Landlord set-up (website /start): phase 1 and phase 2
 
 Founder request, 29 December 2026; Legal's conditions from the memo of the same day (registration notice, 18+ terms
 box, Google sign-up rules). Code: `web/site/Onboard.jsx` (page), `web/site/registration.js` (registration copy, one
@@ -45,15 +45,31 @@ Google parts in `src/server/google.js`. Tests: `test/onboarding.test.js`, `test/
   with `staging-app.` changed to `staging.`. The redirect URI registered with Google is unchanged
   (`/api/auth/google/callback` on the app), so no Google console change is needed.
 
-## Phase 2 (interim: today's steps on the new account)
+## Phase 2: plan, property, tenancy, review, payment (Founder, 29 Dec 2026)
 
 Plan, properties, tenancies, review, then payment or the free trial, on the same set-up row:
 `POST /:id/setup` (saves or replaces the properties and tenancies; refused before the email is verified and after
 payment), `POST /:id/checkout` (Stripe subscription Checkout, test mode; receipt to the account email),
-`POST /:id/status` (reads the session back from Stripe), and `POST /:id/finish` (the free trial). As soon as payment
-is confirmed (status read-back or the `checkout.session.completed` webhook) the properties, prefilled draft tenancies
-and the paid plan are attached to the account, once. The old "create your account" step is gone. The final screen
-sends the landlord to sign in.
+`POST /:id/status` (reads the session back from Stripe), and `POST /:id/finish` (the free trial).
+
+- **Tenancy step:** tenant name, tenant email (**required**: the invitation goes there), monthly rent, tenancy start
+  date and rent due day (1 to 28). Where tenant verification runs (`options.verification` in the phase 1 responses: the
+  area `verification` is not held back, and the app has `VERIFY_DOC_KEY`, or this is the website project), also
+  **Verify this tenant before letting** (on by default; the landlord unticks it for a tenant already living there; a
+  start date that isn't after today can't be verified, and an unset choice is on only for a future start), the
+  **deposit** (empty means the cap; at most 5 weeks' rent, or 6 where the annual rent is £50,000 or more:
+  `depositCap` in `src/shared/domain.js`, enforced by the page and the server) and **Ask for a guarantor**.
+- **Review:** when any tenancy is verified, one box confirms the scope the app's first setup step asks (England, assured
+  periodic, one named adult tenant, monthly rent, the landlord or authorised), because those tenancies skip the app's
+  setup.
+- **On completion** (payment confirmed, or the free trial), once: the properties, tenancies and paid plan are attached,
+  then **each tenant is emailed their invitation** with the code and link (`issueInvite` and the existing invitation
+  email in `src/server/commands.js`). A verified tenancy is held for the full tenant journey
+  (`t.verify.flow = 'full'`, stage `awaiting_tenant`, setup filled in: first due date on the due day, a payment
+  reference; `docs/tenant-verification.md`). A tenancy without verification is a prefilled draft as before: its tenant
+  can join and sees "Your landlord is finishing the set-up" (every other tenant route answers 403) until the landlord
+  confirms it in the app; confirming doesn't send a second invitation while the set-up one is valid.
+- Demo servers show the invitation codes on the final screen (no email is sent there).
 
 **Leaving after phase 1:** the account exists with the free trial. In the same browser tab, coming back to /start
 resumes where they left off (the set-up id and token are in session storage; passwords never are), for 7 days. Otherwise

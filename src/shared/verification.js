@@ -48,28 +48,49 @@ export const held = t => !!(t?.verify?.required && t.verify.stage && t.verify.st
 // Identity is asked only when the Right to Rent route doesn't identify the person (C3), or when the landlord asked for
 // a Stripe Identity check and it runs on this server (opts.stripeIdentity; test mode only, see IDENTITY_PROVIDER below);
 // credit is optional (D6). opts: { stripeIdentity }.
+//
+// The full tenant journey (Founder, 29 Dec 2026; opts.flow === 'full'): tenancies created by the landlord set-up
+// (website /start, phase 2). The tenant's personal details come from accepting the invitation (first and last name,
+// phone, the invitation's email), so 'personal' is filled in by the server and not shown; then Identity (Stripe
+// Identity in test mode, or an upload), Right to Rent, Address verification, Current employment, Annual gross income,
+// the Credit risk check (consent, then a simulated provider in test mode) and the Guarantor (optional unless the
+// landlord asks for one). Rental history and the previous landlord reference are not part of it. After sending the
+// checks the tenant pays the deposit (to an approved custodial scheme, sandbox only) and signs the tenancy agreement.
+export const FLOW_FULL = 'full';
+export const isFull = o => o?.flow === FLOW_FULL;
+export const FULL_KINDS = ['identity', 'right_to_rent', 'address', 'employment', 'income', 'credit', 'guarantor'];
+const FULL_LABELS = { identity: 'Identity verification', right_to_rent: 'Right to Rent', address: 'Address verification', employment: 'Current employment', income: 'Annual gross income', credit: 'Credit risk check', guarantor: 'Guarantor' };
 export const CHECKS = [
-  ['personal', 'Personal information', () => true],
+  ['personal', 'Personal information', (a, cond, o) => !isFull(o)],
   ['right_to_rent', 'Right to Rent', () => true],
-  ['identity', 'Identity', (a, cond, o) => a.right_to_rent?.route === 'help' || !!o?.stripeIdentity],
+  ['identity', 'Identity', (a, cond, o) => isFull(o) || a.right_to_rent?.route === 'help' || !!o?.stripeIdentity],
   ['address', 'Address', () => true],
   ['employment', 'Work', () => true],
   ['income', 'Income', () => true],
-  ['credit', 'Credit report (optional)', () => false],
-  ['rental_history', 'Rental history', () => true],
-  ['reference', 'Previous landlord', () => true],
-  ['guarantor', 'Guarantor', (a, cond) => cond?.type === 'guarantor'],
+  // Full journey: an answer is needed (consent and the check, or "I don't agree"); not consenting never blocks sending.
+  ['credit', 'Credit report (optional)', (a, cond, o) => isFull(o)],
+  ['rental_history', 'Rental history', (a, cond, o) => !isFull(o)],
+  ['reference', 'Previous landlord', (a, cond, o) => !isFull(o)],
+  // Full journey: always answered (add one, or say there is none); a guarantor is needed when the landlord asks.
+  ['guarantor', 'Guarantor', (a, cond, o) => cond?.type === 'guarantor' || isFull(o)],
 ];
 export const CHECK_KINDS = CHECKS.map(c => c[0]);
-export const checkLabel = k => (CHECKS.find(c => c[0] === k) || [])[1] || k;
+// The order the tenant sees the checks in (the full journey: Identity first, as the Founder listed them).
+export const orderedChecks = o => (isFull(o) ? FULL_KINDS.map(k => CHECKS.find(c => c[0] === k)) : CHECKS);
+export const checkLabel = (k, o) => (isFull(o) && FULL_LABELS[k]) || (CHECKS.find(c => c[0] === k) || [])[1] || k;
 export const isRequired = (kind, answers = {}, condition = null, opts = {}) => !!(CHECKS.find(c => c[0] === kind)?.[2](answers, condition, opts));
 // Whether a check is offered to the tenant at all (identity only when needed; guarantor once asked or offered).
-export const isShown = (kind, answers = {}, condition = null, opts = {}) => kind === 'identity' ? isRequired(kind, answers, condition, opts) : true;
+export const isShown = (kind, answers = {}, condition = null, opts = {}) => isFull(opts) ? FULL_KINDS.includes(kind) : kind === 'identity' ? isRequired(kind, answers, condition, opts) : true;
+// Full journey: the landlord asked for a guarantor (set-up), or set it as a condition.
+export const guarantorNeeded = (condition, opts) => condition?.type === 'guarantor' || !!opts?.requireGuarantor;
 
 // Checks that need at least one uploaded document.
 // Identity: a document unless the tenant's identity was checked by Stripe Identity (method 'stripe', set by the server).
 const DOCS_NEEDED = { identity: a => a.method !== 'stripe', address: a => a.evidence === 'document', income: a => (a.sources || []).length > 0, credit: a => a.provide === 'yes', guarantor: 'always' };
-export const needsDocs = (kind, answers = {}) => { const r = DOCS_NEEDED[kind]; return r === 'always' || (typeof r === 'function' && !!r(answers)); };
+// Full journey: a Right to Rent document upload when that is the route; income evidence and a guarantor's documents are
+// optional (the guarantor's own check stays the limited version); the credit check has no upload.
+const DOCS_NEEDED_FULL = { identity: a => a.method !== 'stripe', right_to_rent: a => a.route === 'documents', address: a => a.evidence === 'document' };
+export const needsDocs = (kind, answers = {}, opts = {}) => { const r = (isFull(opts) ? DOCS_NEEDED_FULL : DOCS_NEEDED)[kind]; return r === 'always' || (typeof r === 'function' && !!r(answers)); };
 export const MAX_DOCS_PER_CHECK = 6;
 // Vercel caps a request body at 4.5 MB and uploads travel as base64 (4/3 larger), so 3 MB is the largest file that
 // reliably arrives. The Founder's brief suggested "for example 5 MB".
@@ -78,7 +99,7 @@ export const MAX_TV_BYTES = 3 * 1024 * 1024;
 export const EVIDENCE_TYPES = {
   right_to_rent: [['rtr_copy', 'Copy of my document, for my landlord to compare with the original']],
   identity: [['passport', 'Passport'], ['driving_licence', 'Photocard driving licence'], ['national_id', 'National identity card'], ['other_photo_id', 'Other photo identity document']],
-  address: [['council_tax', 'Council tax bill'], ['utility_bill', 'Utility bill'], ['tenancy_agreement', 'Tenancy agreement'], ['other', 'Other document (cover up anything not needed)']],
+  address: [['council_tax', 'Council tax bill'], ['utility_bill', 'Utility bill'], ['tenancy_agreement', 'Tenancy agreement'], ['other', 'Other document (cover up anything not needed)'], ['address_bank_statement', 'Bank statement (cover up the transactions: only your name, address and the date are needed)']],
   employment: [['contract', 'Contract or offer letter'], ['employer_letter', 'Letter from my employer']],
   income: [['payslip', 'Payslip (up to 3 recent)'], ['p60', 'P60'], ['tax_return', 'Tax return or tax calculation (SA302)'], ['accounts', 'Accounts'], ['pension', 'Pension statement'], ['benefit_letter', 'Benefit or award letter'], ['student_finance', 'Student finance letter'], ['bank_statement', 'Other evidence: bank statement (redacted, up to 3 months)']],
   credit: [['credit_summary', 'Credit report summary page']],
@@ -86,6 +107,10 @@ export const EVIDENCE_TYPES = {
   guarantor: [['guarantor_id', 'Guarantor identity document'], ['guarantor_income', 'Guarantor income evidence']],
 };
 export const evidenceLabel = (check, type) => ((EVIDENCE_TYPES[check] || []).find(e => e[0] === type) || [])[1] || 'Document';
+// What the tenant can choose from in the full journey (Founder 29 Dec 2026; Legal: a choice that includes a bank
+// statement, never a bank statement by default). Address: a utility bill, council tax bill or bank statement.
+const FULL_EVIDENCE = { address: ['utility_bill', 'council_tax', 'address_bank_statement'], credit: [] };
+export const evidenceTypes = (check, opts) => { const all = EVIDENCE_TYPES[check] || []; const only = isFull(opts) && FULL_EVIDENCE[check]; return only ? all.filter(([k]) => only.includes(k)) : all; };
 
 // Short notices shown above each step (CLO DPIA 7C). Their version is recorded with each step (C14).
 export const STEP_NOTICES = {
@@ -101,6 +126,43 @@ export const STEP_NOTICES = {
   guarantor: 'Only add someone who has agreed. Your landlord checks your guarantor’s identity and income. Only your landlord sees their documents.',
   submit: 'Check your evidence is genuine and your own. After you submit, our report goes to your landlord. You can add or correct evidence later, and the report will be updated.',
 };
+// The full journey's notices where they differ (Founder 29 Dec 2026). Legal reviews the wording before release.
+export const STEP_NOTICES_FULL = {
+  ...STEP_NOTICES,
+  start: 'Your landlord has asked you to complete some checks before your tenancy starts. Your landlord sees what you upload and our summary, and decides whether to go ahead. RentWatch does not decide and never charges you. After your checks you pay the deposit, which goes to an approved deposit protection scheme, and sign the tenancy agreement.',
+  identity: 'Confirm who you are: with Stripe, our identity check provider, or by uploading an identity document for your landlord to look at. Both are free and treated the same.',
+  right_to_rent: 'Your landlord must check the right to rent of every adult who will live in the home, in the same way. Give your share code, or upload your document for your landlord to compare with the original. RentWatch does not check Right to Rent: your landlord makes the Home Office check and records it. We do not ask your nationality.',
+  address: 'Upload one recent document showing your name and current address: a utility bill, a council tax bill or a bank statement. On a bank statement you can cover up the transactions: only your name, address and the date are needed.',
+  employment: 'Tell us about your current work. If you are not working at the moment, say so: it is not a reason on its own to refuse you.',
+  income: 'Your annual gross income: what you earn in a year before tax, from all sources (including benefits, pensions and student finance). You can add a payslip or letter if you want to, covering up anything not needed.',
+  guarantor: 'A guarantor agrees to pay the rent if you cannot. Only add someone who has agreed. Your landlord may contact them. Only your landlord sees their details.',
+  submit: 'Check your evidence is genuine and your own. After you send it, you pay the deposit and sign the tenancy agreement. You can still add or correct evidence until your landlord decides.',
+};
+export const notices = o => (isFull(o) ? STEP_NOTICES_FULL : STEP_NOTICES);
+
+/* ---------------- credit risk check (full journey; Founder 29 Dec 2026) ----------------
+   Consent first: a separate, unticked box with the notice. Then a check through the credit provider adapter
+   (src/server/credit-check.js). In test mode the provider is SIMULATED: no credit reference agency is contacted
+   (LIVE.credit_provider_live stays false). RentWatch keeps only the outcome summary below: never a score, and never a
+   pass or fail word to the landlord. Not agreeing is recorded and never blocks sending the checks.
+   TODO-LEGAL: Legal is writing the final wording; everything in CREDIT_CHECK is a placeholder for review. */
+export const CREDIT_NOTICE_VERSION = 'RW-TV-CREDIT-2026-12-29-DRAFT';
+export const CREDIT_CHECK = Object.freeze({
+  title: 'Credit risk check',
+  notice: 'Your landlord has asked for a credit check. If you agree, RentWatch asks a credit reference agency for a summary of your credit file: county court judgments, insolvencies and defaults. It does not affect your credit score in a way other lenders see. Your landlord sees a short summary only, never a score. Not having a UK credit history is not a reason to refuse you. You can say no: your landlord is told only that you did not agree, and you can still send your checks.',
+  consent: 'I agree to a credit check about me for this tenancy application, as described above.',
+  decline: 'I don\u2019t agree to a credit check',
+  testMode: 'Test mode: no credit reference agency is contacted. The result is simulated and is not about you.',
+  draft: 'Draft wording (TODO-LEGAL): Legal is finalising this notice.',
+});
+// Outcome summaries (the only thing kept). Neutral facts for the landlord; no score, rank, pass or fail.
+export const CREDIT_OUTCOMES = Object.freeze({
+  no_records: 'No county court judgments, insolvencies or defaults were found.',
+  records_found: 'One or more records were found (for example a default or a county court judgment). Ask your tenant about them: a past record is not on its own a reason to refuse.',
+  no_file: 'No UK credit history was found. This is common (for example for people new to the UK or renting for the first time) and is not a reason to refuse.',
+});
+export const creditLandlordLine = a => a?.declined ? 'Credit risk check: your tenant did not agree to a credit check.'
+  : a?.result ? `Credit risk check${a.result.simulated ? ' (simulated, test mode)' : ''}: ${CREDIT_OUTCOMES[a.result.outcome] || 'completed.'}` : 'Credit risk check: not yet answered.';
 
 // The report shows each check as one of these. Right to Rent has its own words (section 6.2: never "verified").
 export const REPORT_STATUS = {
@@ -212,7 +274,7 @@ export function cleanAnswers(kind, a = {}) {
     case 'right_to_rent': return { route: oneOf(a.route, RTR_ROUTES), shareCode: str(a.shareCode, 20).toUpperCase().replace(/[^A-Z0-9]/g, ''), dob: isDate(a.dob) ? a.dob : '', otherAdults: str(a.otherAdults, 300), note: str(a.note, 500) };
     // The tenant can only choose the upload route here; method 'stripe' is set by the server from Stripe's result.
     case 'identity': return { method: a.method === 'upload' ? 'upload' : '', declinedStripe: !!a.declinedStripe, note: str(a.note, 300) };
-    case 'address': return { evidence: oneOf(a.evidence, [['document'], ['explain']]), explanation: str(a.explanation, 800) };
+    case 'address': return { evidence: oneOf(a.evidence, [['document'], ['explain']]), explanation: str(a.explanation, 800), currentAddress: str(a.currentAddress, 300) };
     case 'employment': return { status: oneOf(a.status, EMPLOYMENT), employer: str(a.employer, 120), jobTitle: str(a.jobTitle, 120), since: isDate(a.since) ? a.since : '', note: str(a.note, 500) };
     case 'income': return {
       sources: (Array.isArray(a.sources) ? a.sources : []).slice(0, 6).map(s => ({
@@ -220,19 +282,40 @@ export function cleanAnswers(kind, a = {}) {
         kind: oneOf(s?.kind, INCOME_SOURCE_KINDS) || 'other', payer: str(s?.payer, 120), amount: toPence(s?.amount) ?? 0, period: oneOf(s?.period, PERIODS) || 'monthly', basis: s?.basis === 'net' ? 'net' : 'gross',
       })).filter(s => s.amount > 0),
       noIncome: !!a.noIncome, note: str(a.note, 800),
+      // Full journey: one figure, the annual gross income from all sources.
+      annualGross: toPence(a.annualGross) ?? 0,
     };
     case 'credit': return { provide: a.provide === 'yes' ? 'yes' : a.provide === 'no' ? 'no' : '', note: str(a.note, 800) };
     case 'rental_history': return { firstTime: !!a.firstTime, history: str(a.history, 1500), note: str(a.note, 800) };
     case 'reference': return { available: a.available === 'yes' ? 'yes' : a.available === 'no' ? 'no' : '', refName: str(a.refName, 120), refContact: str(a.refContact, 200), refRelationship: str(a.refRelationship, 120), permission: !!a.permission, reason: str(a.reason, 800) };
-    case 'guarantor': return { name: str(a.name, 120), contact: str(a.contact, 200), relationship: str(a.relationship, 120), amount: toPence(a.amount) ?? 0, period: oneOf(a.period, PERIODS) || 'annual', consent: !!a.consent };
+    case 'guarantor': return { provide: a.provide === 'yes' ? 'yes' : a.provide === 'no' ? 'no' : '', name: str(a.name, 120), email: str(a.email, 200).toLowerCase(), contact: str(a.contact || a.email, 200), relationship: str(a.relationship, 120), amount: toPence(a.amount) ?? 0, period: oneOf(a.period, PERIODS) || 'annual', consent: !!a.consent };
     default: return {};
   }
 }
 
 // What is still needed before a check can be submitted: a plain-English list (empty when complete).
-export function missingFor(kind, a = {}, docCount = 0) {
+const EMAIL_OK = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || ''));
+export function missingFor(kind, a = {}, docCount = 0, opts = {}) {
   const m = [];
   const need = (ok, msg) => { if (!ok) m.push(msg); };
+  if (isFull(opts)) {
+    switch (kind) {
+      case 'address': need(a.currentAddress, 'Your current address'); need(a.evidence, 'How you will show your address'); if (a.evidence === 'explain') need(a.explanation, 'An explanation'); break;
+      case 'income': need(a.annualGross > 0 || a.noIncome, 'Your annual gross income, or tick that you have no regular income'); if (a.noIncome) need(a.note, 'A short note (for example savings or a guarantor)'); break;
+      case 'credit': need(a.declined || (a.consentAt && a.result), 'Your answer about the credit check'); break;
+      case 'guarantor':
+        if (!guarantorNeeded(opts.condition, opts)) need(a.provide, 'Whether you have a guarantor');
+        if (a.provide === 'yes' || guarantorNeeded(opts.condition, opts)) { need(a.name, 'The guarantor\u2019s name'); need(EMAIL_OK(a.email), 'The guarantor\u2019s email'); need(a.relationship, 'How you know them'); need(a.consent, 'Confirmation that the guarantor agrees'); }
+        break;
+      case 'right_to_rent':
+        need(a.route, 'How your right to rent can be checked');
+        if (a.route === 'share_code') { need(/^[A-Z0-9]{9}$/.test(a.shareCode || '') || a.shareCodeDeleted, 'A 9-character share code from GOV.UK'); need(a.dob || a.shareCodeDeleted, 'Your date of birth (for the share code check)'); }
+        break;
+      default: return missingFor(kind, a, docCount);
+    }
+    if (needsDocs(kind, a, opts) && docCount < 1) m.push('At least one document');
+    return m;
+  }
   switch (kind) {
     case 'personal': need(a.legalName, 'Your full legal name'); need(a.currentAddress, 'Your current address'); need(a.currentSince, 'When you moved to your current address'); break;
     case 'right_to_rent':
@@ -299,6 +382,7 @@ export function incomeFacts(incomeRow, guarantorRow) {
   const facts = [], irregular = [], excluded = [];
   const verified = incomeRow?.state === 'submitted' && incomeRow.review === 'verified';
   if (incomeRow && verified && incomeRow.verifiedGross != null) facts.push({ id: 'inc-landlord', role: 'lead', status: 'verified', grossAnnual: incomeRow.verifiedGross, netAnnual: null });
+  else if (!(incomeRow?.answers?.sources || []).length && incomeRow?.answers?.annualGross > 0) facts.push({ id: 'inc-annual', role: 'lead', status: verified ? 'verified' : 'declared', grossAnnual: incomeRow.answers.annualGross, netAnnual: null });
   else for (const [i, s] of (incomeRow?.answers?.sources || []).entries()) {
     const yearly = annualise(s.amount, s.period);
     if (yearly == null) { irregular.push(i); continue; }
@@ -327,10 +411,11 @@ export const AFFORDABILITY_NOTE = 'Illustrative reference, not a threshold: mont
 // docs: [{ id, check, name, type, at }]; rtr: records; condition: t.verify.condition; reference: landlord's record
 // identity: the landlord's neutral view of the Stripe Identity record (identityLandlordView) or null; stripeIdentity: the
 // landlord asked for it and it runs here.
-export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0, condition, reference = null, identity = null, stripeIdentity = false }) {
+export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0, condition, reference = null, identity = null, stripeIdentity = false, flow = null, requireGuarantor = false }) {
   const answers = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, r.answers || {}]));
-  const opts = { stripeIdentity };
-  const checks = CHECKS.filter(([kind]) => isShown(kind, answers, condition, opts) || rows[kind]?.state === 'submitted').map(([kind, label]) => {
+  const opts = { stripeIdentity, ...(flow ? { flow, requireGuarantor: !!requireGuarantor } : {}) };
+  const checks = orderedChecks(opts).filter(([kind]) => isShown(kind, answers, condition, opts) || (!isFull(opts) && rows[kind]?.state === 'submitted')).map(([kind]) => {
+    const label = checkLabel(kind, opts);
     const row = rows[kind], required = isRequired(kind, answers, condition, opts);
     let status = checkStatus(row, required);
     const sources = docs.filter(d => d.check === kind).map(d => ({ type: 'document', id: d.id, name: d.name, evidence: evidenceLabel(kind, d.type), at: d.at }));
@@ -350,6 +435,8 @@ export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0,
       out.notRightToRent = IDENTITY_NOT_RTR;
     }
     if (kind === 'reference' && reference) sources.push({ type: 'reference', text: 'Reference answers recorded by the landlord', at: reference.at });
+    if (kind === 'credit' && isFull(opts) && row) { sources.push({ type: 'provider', provider: 'Credit check', text: creditLandlordLine(row.answers), at: null }); out.creditLine = creditLandlordLine(row.answers); }
+    if (kind === 'guarantor' && isFull(opts) && row?.answers?.provide === 'no' && !guarantorNeeded(condition, opts)) { out.required = false; if (out.status === 'missing') out.status = 'not_requested'; }
     return out;
   });
   const inc = incomeFacts(rows.income, rows.guarantor);
@@ -358,9 +445,12 @@ export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0,
   const notes = [];
   if (inc.irregular.length) notes.push('Some income is irregular: review it over a documented period rather than projecting it across a year.');
   if (inc.excluded.length) notes.push('Income from a joint tenant who has not agreed to it being counted is left out.');
-  if (rows.credit?.answers?.provide !== 'yes') notes.push('No credit report: it is optional, and a missing UK credit history is not a reason to refuse.');
-  if (rows.rental_history?.answers?.firstTime) notes.push('First-time renter: offer alternative evidence rather than treating it as negative.');
-  if (rows.reference?.answers?.available === 'no') notes.push('No previous landlord reference: treat it as a gap to explore.');
+  if (isFull(opts)) { if (rows.credit?.answers?.declined) notes.push('The tenant did not agree to a credit check. Not agreeing is not a reason on its own to refuse.'); }
+  else {
+    if (rows.credit?.answers?.provide !== 'yes') notes.push('No credit report: it is optional, and a missing UK credit history is not a reason to refuse.');
+    if (rows.rental_history?.answers?.firstTime) notes.push('First-time renter: offer alternative evidence rather than treating it as negative.');
+    if (rows.reference?.answers?.available === 'no') notes.push('No previous landlord reference: treat it as a gap to explore.');
+  }
   if (identity) notes.push(IDENTITY_NOT_RTR);
   const rtrCheck = checks.find(c => c.kind === 'right_to_rent');
   return {
@@ -371,7 +461,7 @@ export function buildReport({ rent, tenantName, rows, docs, rtr, adultCount = 0,
     questioned: checks.filter(c => c.status === 'disputed').map(c => c.label),
     pending: checks.filter(c => c.status === 'pending').map(c => c.label),
     rightToRent: rtrCheck ? { status: rtrCheck.status, recorded: rtrCheck.recorded, expected: rtrCheck.expected } : null,
-    notes, condition: condition || null, rightToRentNotice: RIGHT_TO_RENT_LANDLORD_NOTICE,
+    notes, condition: condition || null, rightToRentNotice: RIGHT_TO_RENT_LANDLORD_NOTICE, ...(isFull(opts) ? { flow: FLOW_FULL } : {}),
   };
 }
 
@@ -402,9 +492,16 @@ export const REVIEW_ROUTE = 'If you think this decision is wrong, you can ask yo
 export const REVIEW_DAYS = 28;
 
 // Legal blocker a decision to approve can't override (C6): a Right to Rent record with a right to rent for every adult.
-export function approvalBlockers(report) {
-  const r = report.rightToRent;
-  return r?.status === 'rtr_recorded' ? [] : [`Record a Right to Rent check for every adult who will live here (${r?.recorded || 0} of ${r?.expected || 1} recorded with a right to rent).`];
+// Full journey (Founder 29 Dec 2026): also the tenant's signature on the current agreement and the deposit paid into the
+// custodial scheme. extra: { flow, signed, depositPaid }.
+export function approvalBlockers(report, extra = {}) {
+  const r = report.rightToRent, out = [];
+  if (r?.status !== 'rtr_recorded') out.push(`Record a Right to Rent check for every adult who will live here (${r?.recorded || 0} of ${r?.expected || 1} recorded with a right to rent).`);
+  if (isFull(extra) || report.flow === FLOW_FULL) {
+    if (!extra.signed) out.push('Your tenant has not signed the current tenancy agreement yet.');
+    if (!extra.depositPaid) out.push('Your tenant has not paid the deposit into the deposit protection scheme yet.');
+  }
+  return out;
 }
 
 /* ---------------- retention (C12, DPIA section 8) ----------------

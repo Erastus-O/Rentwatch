@@ -130,6 +130,63 @@ processes them (after requests and in the daily cron).
    do the work.
 4. Test with Stripe's test documents and outcomes only. Never a real document or a real person's face (addendum 6).
 
+## The full tenant journey (landlord set-up tenancies)
+
+Founder request, 29 December 2026. Only for tenancies created by the landlord set-up with verification on
+(`t.verify.flow = 'full'`); tenancies added in the app keep the flow above. Same gating: the release area
+`verification` (held back on production) and `VERIFY_DOC_KEY`. Code: `src/server/verification-journey.js`,
+`src/server/credit-check.js`, `src/server/deposit-scheme.js`, `src/shared/tenancy-agreement.js`,
+`src/shared/tenant-assessment.js`, the full-journey rules in `src/shared/verification.js`, screens in `web/access.jsx`
+and `web/verification.jsx`. Tests: `test/tenancy-journey.test.js`.
+
+1. **Your details** (accepting the invitation, `POST /api/invites/accept`): first and last name, the invitation's email
+   (read-only; a different email is refused), phone (optional, the same UK check as the landlord's), password and
+   confirmation (10+), and the box "I'm 18 or over, I accept the terms and I have read the privacy notice". The account
+   is created and the details become the Personal step.
+2. **Checks**, in this order: Identity verification (Stripe Identity in test mode where it runs, with the consent screen
+   and "Use another way"; otherwise an upload), Right to Rent (share code, or a document upload; RentWatch doesn't check
+   Right to Rent: the landlord records the Home Office check), Address verification (current address and a utility
+   bill, council tax bill or bank statement; transactions may be covered up), Current employment, Annual gross income
+   (one figure; evidence optional), **Credit risk check** and Guarantor (name, email, relationship and their agreement;
+   optional unless the landlord asked for one). Rental history and the previous landlord reference aren't asked.
+   - Credit risk check: `POST /api/verification/credit/check` needs `consent: true` (a separate, unticked box;
+     `CREDIT_CHECK`, `CREDIT_NOTICE_VERSION`, wording TODO-LEGAL), then the credit adapter runs. Only the **sandbox**
+     exists (simulated outcome; `LIVE.credit_provider_live` frozen false; the live adapter refuses). Only the outcome
+     (`no_records`, `records_found`, `no_file`), its reference and time are kept: never a score, never pass or fail.
+     `POST /api/verification/credit/decline` records "did not agree"; it never blocks sending.
+3. **Deposit** (after the checks are sent): `POST /api/verification/deposit/pay` then `/deposit/confirm`. Collection
+   is Stripe Checkout in test mode when a test key is set (a live key is refused; confirmed by reading the session back
+   on `/app#deposit-return`), else a sandbox payment. The collected deposit goes to the **custodial scheme adapter**:
+   only the sandbox exists (simulated transfer, scheme reference `DPS-SBX-…`, placeholders for the protection
+   certificate and prescribed information; `DEPOSIT_LIVE` frozen false). Nothing is posted to the rent ledger or any
+   RentWatch balance (`tv_deposits` records it). The 30-day protection deadline is stored and shown. The amount is the
+   landlord's, capped at 5 weeks' rent (6 at £50,000 a year or more).
+4. **Tenancy agreement** (after the deposit): "Review and sign your tenancy agreement" opens it in an overlay; ticking
+   "I have read and agree to this tenancy agreement" signs it (`POST /api/verification/agreement/sign` with the hash
+   the tenant saw): the tenant's full name and the date and time appear as the signature. Each signature is a new,
+   never-updated row in `tv_agreements` with the terms hash, the document hash and the template version. The landlord's
+   details are hidden until approval. If the landlord changes the terms (`POST /api/verification/tenancies/:id/terms`:
+   rent, deposit before it is paid, start, due day), the signature no longer counts and the tenant is asked to sign
+   again. The template is `src/shared/tenancy-agreement.js`: a DRAFT (TODO-LEGAL) placeholder for Legal to replace.
+5. **Assessment and "report ready"**: when the checks are sent, the deposit protected and the current agreement
+   signed, a deterministic summary is built (`buildAssessment`: missing items, discrepancies, the affordability ratio,
+   the sources it used; `ASSESSMENT_SETTINGS.mode = 'deterministic'`, `externalAi` frozen false; `assertAdvisory`
+   refuses any approve, decline, rank, score or recommend wording), stored in `tv_assessments`, and the landlord is
+   emailed "Your tenant's report is ready" (also a banner and a portfolio tag).
+6. **Approve** (the report's Approve button; Request evidence or decline as before): blocked until Right to Rent is
+   recorded for every adult, the tenant has signed the current agreement and the deposit is protected. Approving needs
+   the landlord's address for service (prefilled from Settings), fills in the landlord's name, business, address and
+   contact and their signature, stores the final agreement (`tv_agreements`, kind `final`) and a PDF in the tenancy's
+   documents as the written terms (the landlord's Evidence tab and the tenant's Your documents), starts the tenancy
+   (rent account; the first charge on the due day) and records the terms evidence's reference and date (the landlord
+   still names who checks it and the review date).
+7. **Inventory**: after activation the landlord sees "Add the inventory report so your tenant can see the condition of
+   the home" (tenancy page and portfolio) until a check-in report is uploaded or a check-in inventory is completed; the
+   tenant sees it in their documents.
+
+Demo: a FICTIONAL tenancy at the landlord-report stage (22 Ash Grove, Avery Quinn: checks sent, deposit protected in
+the sandbox scheme, agreement signed; Right to Rent not yet recorded).
+
 ## Not built yet (before production)
 
 Malware scanning or server-side rendering of uploads; PDF sanitising; download watermarks; key rotation; emailing the

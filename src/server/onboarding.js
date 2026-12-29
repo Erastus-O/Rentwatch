@@ -5,10 +5,15 @@
 //   entered. Or "Sign up with Google" (src/server/google.js): the name is prefilled, the email is Google's; the code
 //   is skipped only when Google's verification counts (Gmail or Workspace addresses, Legal 29 Dec 2026); the Google
 //   account is linked when the account is created.
-// Phase 2 (for now, today's steps): properties and tenancies are saved on the same set-up (sealed at rest), then a
-//   Stripe subscription Checkout for that plan, one unit per tenancy (none for the free trial). Payment is confirmed
-//   from Stripe itself (the Checkout Session read back, or its webhook), never from the browser, and as soon as it is,
-//   the properties, the prefilled draft tenancies and the paid plan are attached to the account.
+// Phase 2 (Founder, 29 Dec 2026): plan, property, tenancy (the tenant's name and email, required, the monthly rent,
+//   the start date and the rent due day 1-28; where tenant verification runs, also "Verify this tenant before letting",
+//   on by default, the deposit, at most 5 weeks' rent or 6 where the annual rent is £50,000 or more, and whether a
+//   guarantor is needed), review, then a Stripe subscription Checkout for that plan, one unit per tenancy (none for the
+//   free trial). Payment is confirmed from Stripe itself (the Checkout Session read back, or its webhook), never from
+//   the browser, and as soon as it is, the properties, the tenancies and the paid plan are attached to the account and
+//   each tenant is emailed their invitation (code and link, the existing invitation email). A tenancy with verification
+//   is held for the tenant's checks, deposit and signature (src/server/verification-journey.js); one without (a tenant
+//   already living there) is a prefilled draft the landlord confirms in the app, as before.
 // The set-up is one row in onboarding_drafts, reached with its id and a random token the set-up page keeps.
 // Statuses: signup (code sent) → account (account exists) → draft (properties saved) → checkout → paid → claimed;
 //           google (Google profile taken, details not completed yet) → account, or → signup when a code is needed.
@@ -16,11 +21,12 @@
 // verify and resend their code.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { uid, bad, notFound, HttpError } from './repo.js';
-import { now, T0, addMonths, PLANS, TERMS_VERSION, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT } from '../shared/domain.js';
+import { now, T0, addMonths, PLANS, TERMS_VERSION, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, depositCap, gbp } from '../shared/domain.js';
 import { cleanLandlord } from '../shared/signup.js';
 import { cleanProperty } from './properties.js';
 import { hashPassword } from './auth.js';
-import { newTenancyDoc } from './commands.js';
+import { newTenancyDoc, issueInvite } from './commands.js';
+import { firstDueFor } from './verification-journey.js';
 import { ensureGoogleSchema, takeGoogleSignup } from './google.js';
 import { ensureLandlordColumns } from './settings.js';
 
@@ -43,8 +49,9 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const str = (v, n) => String(v ?? '').trim().slice(0, n);
 const KINDS = PROPERTY_KINDS.map(k => k[0]);
 
-// The draft's content, checked the same way the app checks properties and tenancies.
-export function cleanDraft(body) {
+// The draft's content, checked the same way the app checks properties and tenancies. opts.verification: tenant
+// verification runs (the tenancy step then has the verification, deposit and guarantor choices).
+export function cleanDraft(body, { verification = false } = {}) {
   const plan = body?.plan;
   if (!PLANS[plan]) throw bad('Choose the free trial, Basic or Premium.');
   const props = Array.isArray(body.properties) ? body.properties : [], tens = Array.isArray(body.tenancies) ? body.tenancies : [];
@@ -65,8 +72,10 @@ export function cleanDraft(body) {
     const name = str(t.name, 120);
     if (!prop) throw bad(`Choose the property for ${name || 'each tenancy'}.`);
     if (!name) throw bad('Every tenancy needs the tenant\u2019s name.');
-    const email = str(t.email, 200);
-    if (email && !EMAIL.test(email)) throw bad(`Check the email for ${name}.`);
+    // Required (phase 2): the tenant's invitation goes there when the set-up completes.
+    const email = str(t.email, 200).toLowerCase();
+    if (!email) throw bad(`Enter the email for ${name}. Their invitation goes there.`);
+    if (!EMAIL.test(email)) throw bad(`Check the email for ${name}.`);
     const rent = Math.round(Number(String(t.rent ?? '').toLowerCase().replace(/pcm|per\s*month|a\s*month|p\/m|\/\s*month|£|,|\s/g, '')) * 100);
     if (!(rent >= 100 && rent <= 10_000_00)) throw bad(`Check the monthly rent for ${name}.`);
     const dueDay = Number(t.dueDay);
@@ -75,12 +84,35 @@ export function cleanDraft(body) {
     if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) throw bad(`Check the tenancy start date for ${name}.`);
     const unit = str(t.unit, 60);
     if (multiUnit(prop.kind) && !unit) throw bad(`Enter the flat or room for ${name} at ${prop.address}.`);
-    return { propertyId: prop.id, name, email, rent, dueDay, start, unit };
+    // The deposit (Tenant Fees Act 2019): at most 5 weeks' rent, or 6 where the annual rent is £50,000 or more.
+    const cap = depositCap(rent), weeks = rent * 12 >= 5000000 ? 6 : 5;
+    let deposit = 0;
+    if (String(t.deposit ?? '').trim() !== '') {
+      deposit = Math.round(Number(String(t.deposit).replace(/[£,\s]/g, '')) * 100);
+      if (!(deposit >= 0)) throw bad(`Check the deposit for ${name}.`);
+    }
+    // "Verify this tenant before letting": on by default (unset means on for a tenancy that hasn't started yet). A tenant
+    // already living there is never verified: the landlord unticks it, and a past start date can't be verified.
+    let verify = false, guarantor = false;
+    if (verification) {
+      const future = !!start && start > T0();
+      verify = t.verify === undefined || t.verify === null || t.verify === '' ? future : t.verify === true || t.verify === 'true';
+      if (verify && !future) throw bad(`Verification is only for a tenancy that hasn\u2019t started. For ${name}, change the start date to a future date, or untick "Verify this tenant before letting" if they already live there.`);
+      if (verify && String(t.deposit ?? '').trim() === '') deposit = cap;
+      guarantor = verify && (t.guarantor === true || t.guarantor === 'true');
+    }
+    if (deposit > cap) throw bad(`The deposit for ${name} is above the legal cap of ${gbp(cap)} (${weeks} weeks\u2019 rent).`);
+    return { propertyId: prop.id, name, email, rent, dueDay, start, unit, deposit, verify, guarantor };
   });
-  return { plan, properties, tenancies };
+  // The scope the app's first setup step asks (England, assured periodic, one named tenant, monthly rent, the landlord
+  // or authorised): confirmed once at Review for the tenancies that skip the app's setup (verification).
+  if (tenancies.some(t => t.verify) && body.scope !== true) throw bad('Confirm at Review that each tenancy is in England, an assured periodic tenancy with one named adult tenant and monthly rent, and that you are the landlord or authorised to act for them.');
+  return { plan, properties, tenancies, scope: tenancies.some(t => t.verify) };
 }
+// A payment reference the tenant can use: the tenant's surname and a short random part.
+const refFor = name => (String(name).split(/\s+/).pop().replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 8) || 'RENT') + '-' + randomBytes(3).toString('hex').toUpperCase();
 
-export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, siteUrl = 'https://rentwatch.org.uk', appLink = h => `/app#${h}`, clock = now, demo = false, audit = () => {} }) {
+export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, siteUrl = 'https://rentwatch.org.uk', appLink = h => `/app#${h}`, appUrl = '', clock = now, demo = false, audit = () => {}, verification = false, identity = false }) {
   db.exec(SCHEMA);
   // Email-code columns, for tables made before they existed.
   for (const c of ['user_id TEXT', 'code_hash TEXT', 'code_expires BIGINT', 'code_attempts BIGINT NOT NULL DEFAULT 0', 'code_sends BIGINT NOT NULL DEFAULT 0', 'code_sent_at BIGINT', 'verified_at BIGINT'])
@@ -98,7 +130,9 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     return r;
   };
   const doc = r => JSON.parse(sealer.open(r.doc));
-  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price, verified: !!r.verified_at, account: !!r.user_id });
+  // What the set-up page may offer in phase 2.
+  const options = { verification: !!verification };
+  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price, verified: !!r.verified_at, account: !!r.user_id, options });
   const newRow = (status, plan, d, email) => {
     const id = 'onb_' + uid(), token = randomBytes(24).toString('base64url');
     db.run('INSERT INTO onboarding_drafts (id, token_hash, plan, doc, tenancies, status, email, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -169,7 +203,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       return acc;
     });
     audit(a.userId, 'user.google_signup', a.userId, 'landlord account created from the set-up page; email verified by Google (Gmail or Workspace), Google account linked');
-    return { ok: true, id: r.id, email: g.email, verified: true, account: true, google: true, name: a.name, signin };
+    return { ok: true, id: r.id, email: g.email, verified: true, account: true, google: true, name: a.name, signin, options };
   }
 
   /* ---------- phase 2 (interim): properties, tenancies and the plan, on the account ---------- */
@@ -180,9 +214,9 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     if (!r.user_id || ['signup', 'google', 'cancelled'].includes(r.status)) throw bad('Verify your email first.');
     if (r.status === 'checkout') { await status(id, token); r = load(id, token); }
     if (r.status === 'paid' || r.status === 'claimed') throw bad('This set-up is already finished. Sign in to RentWatch to make changes.');
-    const d = cleanDraft(body);
+    const d = cleanDraft(body, { verification });
     db.run(`UPDATE onboarding_drafts SET plan = ?, doc = ?, tenancies = ?, status = 'draft', updated_at = ? WHERE id = ?`, d.plan, sealer.seal(JSON.stringify(d)), d.tenancies.length, clock(), r.id);
-    return { ok: true, id: r.id, monthly: d.tenancies.length * PLANS[d.plan].price, tenancies: d.tenancies.length };
+    return { ok: true, id: r.id, monthly: d.tenancies.length * PLANS[d.plan].price, tenancies: d.tenancies.length, verifying: d.tenancies.filter(t => t.verify).length };
   }
 
   // A subscription Checkout for this many tenancies. The success page reads the result back from Stripe.
@@ -225,7 +259,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       if (s.status === 'complete' && ['paid', 'no_payment_required'].includes(s.payment_status)) { markPaid(r.id, s); r = load(id, token); }
     }
     if (r.status === 'paid') { attach(r.id); r = load(id, token); }
-    return { ...view(r), ...(r.status === 'claimed' && r.user_id ? { signin } : {}) };
+    return { ...view(r), ...(r.status === 'claimed' && r.user_id ? { signin, ...invitedView(r) } : {}) };
   }
   // Demo only: what Stripe would confirm.
   function demoPay(id, token) {
@@ -233,7 +267,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     const r = load(id, token);
     if (r.status !== 'checkout') throw bad('Start checkout first.');
     markPaid(r.id, { customer: 'cus_demo', subscription: 'sub_demo_' + uid(), customer_email: r.email });
-    return { ...view(load(id, token)), signin };
+    return { ...view(load(id, token)), signin, ...invitedView(r) };
   }
   // checkout.session.completed for an onboarding Checkout (webhook): marks the draft paid (and attaches it). Invoice
   // events for the subscription are ignored until it is attached; after that the subscription carries the organisation.
@@ -250,12 +284,33 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   // The free trial: no payment, attached at once. (A paid set-up is attached when Stripe confirms it.)
   function finish(id, token) {
     const r = load(id, token);
-    if (r.status === 'claimed') return { ...view(r), signin };
+    if (r.status === 'claimed') return { ...view(r), signin, ...invitedView(r) };
     if (!r.user_id || !['draft', 'checkout', 'paid'].includes(r.status)) throw bad('Add your properties and tenancies first.');
     if (r.plan !== 'trial' && r.status !== 'paid') throw new HttpError(402, 'Payment has not been confirmed yet.');
     attach(r.id);
-    return { ...view(load(id, token)), signin };
+    return { ...view(load(id, token)), signin, ...invitedView(r) };
   }
+
+  // One invitation per new tenancy, issued as the landlord (their email is verified: phase 1). Demo servers keep the codes
+  // for the final screen (no email is sent there).
+  const demoCodes = new Map();
+  function inviteAll(r) {
+    const user = db.get('SELECT * FROM users WHERE id = ?', r.user_id);
+    if (!user?.verified) return;
+    const codes = [];
+    for (const tid of r.created) {
+      try {
+        repo.mutate(tid, t => {
+          const res = issueInvite(t, { db, outbox, user, appUrl, verificationOn: true, fromSetup: true,
+            audit: text => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.name, text: `${text} (sent when the set-up was completed)` }) });
+          t.rev++;
+          codes.push({ name: t.tenant.name, email: t.tenant.email, address: t.address, postcode: t.postcode, code: res.code });
+        });
+      } catch (e) { audit(user.id, 'onboarding.invite_failed', tid, String(e.message || e).slice(0, 200)); }
+    }
+    if (demo) demoCodes.set(r.id, codes);
+  }
+  const invitedView = r => ({ invited: true, ...(demo && demoCodes.has(r.id) ? { demo: { invites: demoCodes.get(r.id) } } : {}) });
 
   // The properties and prefilled draft tenancies go into the account (the landlord confirms each tenancy's set-up in
   // the app), and a paid plan replaces the trial. Once only.
@@ -267,7 +322,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       const d = doc(r), orgId = r.org_id, ts = clock();
       if (!d.properties) return;
       const actor = db.get('SELECT name FROM users WHERE id = ?', r.user_id)?.name || 'Landlord';
-      const pidMap = {};
+      const pidMap = {}, created = [];
       for (const p of d.properties) {
         const pid = uid(); pidMap[p.id] = pid;
         db.run('INSERT INTO properties (id, org_id, doc, created_at, updated_at) VALUES (?,?,?,?,?)', pid, orgId, JSON.stringify(cleanProperty(p)), ts, ts);
@@ -275,16 +330,26 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       for (const t of d.tenancies) {
         const p = d.properties.find(x => x.id === t.propertyId);
         const tdoc = newTenancyDoc({ orgId, actorName: actor, propertyId: pidMap[t.propertyId] });
-        // Prefilled from onboarding; the landlord still confirms every setup step in the app.
-        Object.assign(tdoc, { unit: t.unit, address: t.unit ? `${t.unit}, ${p.address}` : p.address, postcode: p.postcode, rent: t.rent, dueDay: t.dueDay, start: t.start || tdoc.start, fromOnboarding: true });
-        Object.assign(tdoc.tenant, { name: t.name, email: t.email });
+        // Prefilled from onboarding; without verification the landlord still confirms every setup step in the app.
+        Object.assign(tdoc, { unit: t.unit, address: t.unit ? `${t.unit}, ${p.address}` : p.address, postcode: p.postcode, rent: t.rent, dueDay: t.dueDay, start: t.start || tdoc.start, fromOnboarding: true, deposit: t.deposit || 0 });
+        Object.assign(tdoc.tenant, { name: t.name, email: t.email, channel: 'email' });
+        // "Verify this tenant before letting": held for the tenant's checks, deposit and signature (the full journey). The
+        // tenancy starts when the landlord approves (src/server/verification-journey.js), so the setup the app would ask is
+        // filled here: the scope confirmed at Review, the first due date and a payment reference.
+        if (t.verify && verification) {
+          Object.assign(tdoc, { setupStep: 6, scope: { eng: true, type: true, single: true, monthly: true, auth: true }, firstDue: firstDueFor(tdoc.start, t.dueDay), ref: refFor(t.name), shortMonth: 'last' });
+          tdoc.verify = { required: true, stage: 'awaiting_tenant', since: ts, flow: 'full', adultCount: 1, stripeIdentity: true, ...(t.guarantor ? { requireGuarantor: true } : {}) };
+        }
         repo.create(tdoc);
+        created.push(tdoc.id);
       }
       billing.ensure(orgId);
       if (r.plan !== 'trial') billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end }); // the trial started with the account
       db.run(`UPDATE onboarding_drafts SET status = 'claimed', doc = ?, updated_at = ? WHERE id = ?`, sealer.seal('{}'), ts, r.id);
-      out = r;
+      out = { ...r, created, actor };
     });
+    // Set-up complete: each tenant is emailed their invitation (code and link), the existing invitation email.
+    if (out) inviteAll(out);
     // Future invoices for this subscription belong to the organisation.
     if (out && live && out.subscription) Promise.resolve().then(() => stripe.call('POST', `/subscriptions/${out.subscription}`, { metadata: { kind: 'subscription', org: out.org_id } })).catch(() => {});
     return !!out;
@@ -315,7 +380,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   }
   function verify(id, token, code) {
     const r = load(id, token);
-    if (r.verified_at) return { ok: true, verified: true, account: true, signin };
+    if (r.verified_at) return { ok: true, verified: true, account: true, signin, options };
     if (!awaitingCode(r)) throw bad('Enter your details first.');
     if (!r.code_hash || r.code_expires < clock()) throw bad('This code has expired. Ask for a new one.');
     if (r.code_attempts >= CODE_TRIES) throw new HttpError(429, 'Too many wrong codes. Ask for a new one.');
@@ -340,7 +405,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       return acc;
     });
     audit(a.userId, d.googleSub ? 'user.google_signup' : 'user.signup', a.userId, d.googleSub ? 'landlord account created from the set-up page; email verified with the emailed code, Google account linked' : 'landlord account created from the set-up page; email verified with the emailed code');
-    return { ok: true, verified: true, account: true, name: a.name, email: d.email, signin };
+    return { ok: true, verified: true, account: true, name: a.name, email: d.email, signin, options };
   }
 
   return { signup, google, setup, checkout, status, demoPay, stripeEvent, finish, resend, verify };

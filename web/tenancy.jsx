@@ -55,6 +55,9 @@ export function Tenancy() {
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
       <TransferBanner t={t} />
       <EndingBanner ctx={ctx} t={t} />
+      {t.inventoryDue && <Panel title="Add the inventory report" intro="Add the inventory report so your tenant can see the condition of the home. Upload the check-in inventory with its photos here, or book an inventory clerk under Inventories. Your tenant sees it in their account and documents.">
+        <DocumentBlock t={t} kind="checkin" canEdit />
+      </Panel>}
       {INSURANCE_ON && <InsuranceBanner t={t} />}
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],

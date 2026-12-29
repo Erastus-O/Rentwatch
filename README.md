@@ -23,8 +23,9 @@ Open http://localhost:3000 for the public website and http://localhost:3000/app 
 | Tenant | jordan.ellis@example.com | tenant-demo-2026 |
 | Tenant invite | code `MRGN-4567`, postcode `LS3 1HS` | (valid for 40 hours after seeding) |
 | Tenant mid-verification (Flat 1, 9 Cardigan Road) | riley.morgan@example.com | tenant-verify-2026 |
+| Tenant at the landlord-report stage of the full journey (22 Ash Grove) | avery.quinn@example.com | tenant-journey-2026 |
 
-New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code (or Sign up with Google), which creates the account; then plan, properties, tenancies and payment or the free trial (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
+New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code (or Sign up with Google), which creates the account; then plan, properties, tenancies (the tenant's email is required) and payment or the free trial, after which each tenant is emailed their invitation (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
 
 ```bash
 npm test
@@ -57,6 +58,12 @@ tenant completes checks and uploads evidence after creating their account, the l
 records each adult's Right to Rent check and decides with reasons, and the tenancy starts once the agreement is
 recorded as signed and the initial rent recorded. It runs only where the release area `verification` is not held back
 and `VERIFY_DOC_KEY` is set (`docs/tenant-verification.md`).
+
+Tenancies created by the landlord set-up follow the full tenant journey (Founder, 29 Dec 2026): the tenant's details
+when joining (the invitation's email read-only), the checks (including a credit check after consent, simulated), the
+deposit (sandbox custodial deposit scheme only), the tenancy agreement signed in RentWatch (DRAFT template,
+`src/shared/tenancy-agreement.js`), a deterministic assessment summary, and Approve, which starts the tenancy and puts
+the signed agreement in both sides' documents (`docs/tenant-verification.md`, "The full tenant journey").
 
 ## Sign in using Google
 

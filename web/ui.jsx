@@ -210,7 +210,7 @@ export function Dialog({ spec, onClose: close }) {
   };
   // Rendered on the page body above everything (sidebar, top bar), so the backdrop covers the whole screen.
   return createPortal(<div className="overlay-layer">
-    <Modal ref={ref} size="small" aria-label={spec.title} className="dlg">
+    <Modal ref={ref} size={spec.size || 'small'} aria-label={spec.title} className={'dlg' + (spec.className ? ' ' + spec.className : '')}>
       <form onSubmit={submit} className="dlg-form" noValidate>
         <ModalHeader title={spec.title} showSubtitle={false} showArtwork={false} closeButtonPosition="inline" onClose={onClose} />
         <ModalBody>

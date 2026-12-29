@@ -311,7 +311,7 @@ test('Google sign-up (Gmail): name prefilled, no code, account created with the 
     assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'user.google_signup' AND target = ?`, u.id));
     assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'user.google_signup_verified'`));
     // Phase 2 continues on the same set-up.
-    assert.equal((await br.post(`/api/v1/onboarding/${g.data.id}/setup`, { token: g.data.token, plan: 'trial', properties: [{ id: 'p', address: '1 Test Road, Leeds', postcode: 'LS6 2AB', kind: 'house' }], tenancies: [{ propertyId: 'p', name: 'Tess Tenant', rent: '900', dueDay: '1' }] })).status, 200);
+    assert.equal((await br.post(`/api/v1/onboarding/${g.data.id}/setup`, { token: g.data.token, plan: 'trial', properties: [{ id: 'p', address: '1 Test Road, Leeds', postcode: 'LS6 2AB', kind: 'house' }], tenancies: [{ propertyId: 'p', name: 'Tess Tenant', email: 'tess@example.com', rent: '900', dueDay: '1' }] })).status, 200);
     assert.equal((await br.post(`/api/v1/onboarding/${g.data.id}/finish`, { token: g.data.token })).data.status, 'claimed');
     // Signing in with Google now works, and the landlord's authenticator step still applies.
     const br2 = b();

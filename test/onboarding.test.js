@@ -26,7 +26,7 @@ const DRAFT = {
   properties: [{ id: 'p1', address: '12 Oak Road, Leeds', postcode: 'LS6 2AB', kind: 'house' }, { id: 'p2', address: '4 Mill Street, Leeds', postcode: 'ls14dy', kind: 'flats' }],
   tenancies: [
     { propertyId: 'p1', name: 'Priya Example', email: 'priya@example.com', rent: '950', dueDay: '1', start: '2026-09-01' },
-    { propertyId: 'p2', unit: 'Flat 1', name: 'Tom Example', email: '', rent: '725.50', dueDay: '15', start: '' },
+    { propertyId: 'p2', unit: 'Flat 1', name: 'Tom Example', email: 'tom@example.com', rent: '725.50', dueDay: '15', start: '' },
     { propertyId: 'p2', unit: 'Flat 2', name: 'Ada Example', email: 'ada@example.com', rent: '740', dueDay: '15', start: '2026-07-01' },
   ],
 };
@@ -39,11 +39,13 @@ after(() => env.close());
 const PW = 'a long password';
 const LANDLORD = { firstName: ' Lee ', lastName: 'Landlord', business: 'Lee Lets Ltd', email: 'Lee@Landlord.example', phone: '07700 900123', registration: ' PRS-123 456 ', password: PW, confirm: PW, adult: true, terms: true, privacy: true };
 const codeFor = (email, nth = -1) => env.app.deps.db.all(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND recipient = ? ORDER BY created_at`, email).map(m => m.subject.slice(0, 6)).at(nth);
+// The code sent for one set-up (two set-ups can share an email and a timestamp under the fixed test clock).
+const codeForDraft = id => env.app.deps.db.all(`SELECT subject FROM outbox WHERE kind = 'verifyCode' AND dedupe_key LIKE ? ORDER BY created_at`, `verify-code:${id}:%`).map(m => m.subject.slice(0, 6)).at(-1);
 // Phase 1 for a landlord: details, then the emailed code. Returns the set-up (id, token) and the new user.
 async function account(c, over = {}) {
   const s = await c.post('/api/v1/onboarding/signup', { ...LANDLORD, ...over });
   assert.equal(s.status, 200, JSON.stringify(s.data));
-  const v = await c.post(`/api/v1/onboarding/${s.data.id}/verify`, { token: s.data.token, code: codeFor(s.data.email) });
+  const v = await c.post(`/api/v1/onboarding/${s.data.id}/verify`, { token: s.data.token, code: codeForDraft(s.data.id) });
   assert.equal(v.status, 200, JSON.stringify(v.data));
   return { id: s.data.id, token: s.data.token, user: env.app.deps.db.get('SELECT * FROM users WHERE email = ?', s.data.email) };
 }
@@ -152,7 +154,7 @@ test('phase 1: an email that already has an account creates nothing and offers s
   const s = await c.post('/api/v1/onboarding/signup', { ...LANDLORD, email: 'race@landlord.example' });
   const first = await account(env.client(), { email: 'race@landlord.example' });
   assert.ok(first.user);
-  const v = await c.post(`/api/v1/onboarding/${s.data.id}/verify`, { token: s.data.token, code: codeFor('race@landlord.example', 0) });
+  const v = await c.post(`/api/v1/onboarding/${s.data.id}/verify`, { token: s.data.token, code: codeForDraft(s.data.id) });
   assert.equal(v.status, 409);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM users WHERE email = ?', 'race@landlord.example').n, 1);
 });
