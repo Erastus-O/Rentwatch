@@ -10,12 +10,16 @@ import {
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
   NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, DEDUCTIONS, INVENTORY_DEDUCTIONS, DEPOSIT_REPAY_DAYS, depositCanStart, depositSummary, triggerMessage,
 } from '../shared/domain.js';
+import { randomBytes } from 'node:crypto';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
 import { notifyOwner } from './settings.js';
 import { towards } from './receipts.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+// A payment reference for bank transfers, made when the landlord leaves it blank (Founder, 29 Dec 2026: optional):
+// the tenant's surname and a short random part, as Get started does.
+const refFor = name => (String(name || '').split(/\s+/).pop().replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 8) || 'RENT') + '-' + randomBytes(3).toString('hex').toUpperCase();
 const need = (v, msg, max) => { const s = str(v, max); if (!s) throw bad(msg); return s; };
 const date = (v, msg) => { const s = str(v, 10); if (!isISODate(s)) throw bad(msg); return s; };
 const optDate = (v, msg) => { const s = str(v, 10); if (s && !isISODate(s)) throw bad(msg); return s; };
@@ -109,7 +113,7 @@ export function setupStep(t, body, ctx) {
     const rent = money(d.rent, 'Enter the monthly rent.');
     const first = date(d.firstDue, 'Enter the first rent due date.');
     if (first < t.start) throw bad('The first due date must be on or after the start date.');
-    const ref = need(d.ref, 'Enter the payment reference the tenant uses.', 40);
+    const ref = str(d.ref, 40) || t.ref || refFor(t.tenant?.name);
     const deposit = money(d.deposit, 'Enter a valid deposit amount.', { min: 0, optional: true });
     // Tenant Fees Act 2019: 5 weeks' rent, or 6 where the annual rent is £50,000 or more.
     const cap = Math.floor(rent * 12 / 52 * (rent * 12 >= 5000000 ? 6 : 5));
@@ -672,7 +676,7 @@ export function transferTenancy(aid, body, { db, repo, outbox, actor }) {
   const firstDue = date(body.firstDue, 'Enter the first rent due date for the new home.');
   if (firstDue < move) throw bad('The first rent due date must be on or after the move date.');
   if (firstDue > addDays(move, 31)) throw bad('The first rent should fall due within a month of the move.');
-  const ref = need(body.ref, 'Enter the payment reference for the new home.', 40);
+  const ref = str(body.ref, 40) || A.ref || refFor(A.tenant?.name);
   const depositWay = oneOf(body.deposit, ['carry', 'separate'], 'Choose what happens to the deposit.');
   const deposit = depositWay === 'carry' ? A.deposit : money(body.depositAmount, 'Enter the deposit for the new home, or 0.', { min: 0, optional: true });
   const cap = Math.floor(rent * 12 / 52 * 5);

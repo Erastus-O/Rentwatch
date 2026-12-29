@@ -282,7 +282,7 @@ function stepFields(s, t, u, props = [], verification = false, stripeIdentity = 
   if (s === 3) return [
     { name: 'rent', label: 'Monthly rent (£)', type: 'number', required: true, value: money(t.rent), attrs: { min: 1, step: '0.01' } },
     { name: 'firstDue', label: 'First rent due date', type: 'date', required: true, value: t.firstDue || t.start },
-    { name: 'ref', label: 'Payment reference', required: true, value: t.ref || '' },
+    { name: 'ref', label: 'Payment reference (optional)', value: t.ref || '', help: 'The reference your tenant uses for bank transfers, so you can match them on your statement. Leave it blank and RentWatch makes one, such as SMITH-3FA2C1.' },
     { name: 'deposit', label: 'Deposit (£)', type: 'number', value: money(t.deposit), attrs: { min: 0, step: '0.01' } },
     { name: 'shortMonth', label: 'If the due day is the 29th to 31st, in shorter months rent is due on', type: 'select', full: true, options: [['last', 'the last day of that month'], ['next', 'the 1st of the next month']], value: t.shortMonth },
   ];

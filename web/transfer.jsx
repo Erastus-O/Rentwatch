@@ -58,7 +58,7 @@ export function TransferFlow({ t, done }) {
           <Field f={{ name: 'moveDate', label: 'Move date', type: 'date', required: true, attrs: { max: T0(), min: addDays(T0(), -14) }, help: 'Transfer on the day of the move, or up to 14 days after.' }} value={v.moveDate} onChange={x => up({ moveDate: x, firstDue: v.firstDue < x ? x : v.firstDue })} />
           <Field f={{ name: 'rent', label: 'Rent a month for the new home (£)', required: true }} value={v.rent} onChange={x => up({ rent: x })} />
           <Field f={{ name: 'firstDue', label: 'First rent due', type: 'date', required: true, attrs: { min: v.moveDate }, help: 'Rent for the new home from this date. No rent falls due on this tenancy from the move date.' }} value={v.firstDue} onChange={x => up({ firstDue: x })} />
-          <Field f={{ name: 'ref', label: 'Payment reference for the new home', required: true }} value={v.ref} onChange={x => up({ ref: x })} />
+          <Field f={{ name: 'ref', label: 'Payment reference for the new home (optional)', help: 'Leave it blank to keep the current reference.' }} value={v.ref} onChange={x => up({ ref: x })} />
         </div>
       </Panel>
 
