@@ -6,7 +6,7 @@ import {
   EVID, PLANS, PLAN_FEATURES, planOf, planCost, TRIAL_DAYS, TRIAL_LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
   PROPERTY_KINDS, kindLabel, multiUnit, portfolioAnalytics,
 } from '../src/shared/domain.js';
-import { api, tPath } from './core.js';
+import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
 import { DocumentBlock } from './documents.jsx';
@@ -98,6 +98,19 @@ export function startAddTenant(ctx, preselect) {
       options: props.map(p => [p.id, `${p.name || p.address}, ${p.postcode}`]) }],
     extra: () => <Note>Not listed? Cancel, choose <b>Add property</b> on the Portfolio page, then add the tenant to it.</Note>,
     submit: async v => { setTimeout(() => add(v.propertyId), 0); },
+  });
+}
+
+// Delete a tenancy that never started (the server decides: t.deletable, and checks again on the request).
+// after(): where to go once it is gone (the set-up and verification pages leave the deleted tenancy).
+export function deleteTenancyDialog(ctx, t, after) {
+  const d = t.deletable;
+  if (!d) return;
+  if (!d.ok) return ctx.openDialog({ title: 'This tenancy can\u2019t be deleted', ok: 'Close', cancel: false, k: 'nodel' + t.id, intro: <p>{d.reason}</p>, submit: async () => {} });
+  ctx.openDialog({
+    title: 'Delete this tenancy?', ok: 'Delete tenancy', danger: true, k: 'del' + t.id,
+    intro: <p>{t.address || 'This new tenancy'} and its set-up will be removed.{d.joined ? ` ${t.tenant.name || 'Your tenant'} has joined RentWatch: their account will be closed and they\u2019ll be told.` : ''} This can{'\u2019'}t be undone.</p>,
+    submit: () => ctx.run(async () => { await api('DELETE', tPath(t), { rev: t.rev }, { 'Idempotency-Key': newKey() }); after?.(); }, 'Tenancy deleted'),
   });
 }
 
@@ -358,7 +371,10 @@ function SetupStep({ t, s }) {
     <>
       <div className="top">
         <div><h1>{t.address || 'New tenancy'}</h1><Note>Your progress is saved after each step.</Note></div>
-        <Btn kind="tertiary" onClick={() => go('portfolio', { step: null })}>Save and exit</Btn>
+        <Row className="tight">
+          {t.deletable?.ok && <Btn kind="tertiary" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, () => go(ctx.ui.back || 'portfolio', { step: null, tid: null }))}>Delete tenancy</Btn>}
+          <Btn kind="tertiary" onClick={() => go('portfolio', { step: null })}>Save and exit</Btn>
+        </Row>
       </div>
       <ProgressStepped className="progress" totalSteps={STEPS.length} currentStep={s + 1} showLabel label={`Step ${s + 1} of ${STEPS.length}: ${STEPS[s]}`} showPercentage={false} aria-label="Setup progress" />
       <ol className="stepnames" aria-hidden="true">{STEPS.map((n, i) => <li key={n} className={i < s ? 'done' : i === s ? 'now' : ''}>{n}</li>)}</ol>

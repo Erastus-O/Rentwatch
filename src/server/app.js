@@ -32,6 +32,7 @@ import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import { makeAlerts } from './alerts.js';
+import { makeTenancyDelete } from './tenancy-delete.js';
 import * as C from './commands.js';
 import { seed, DEMO } from './seed.js';
 import { makeGoogle, googleConfig, GOOGLE_ERRORS } from './google.js';
@@ -146,6 +147,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const verification = verifyOn
     ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
       payments, settings, journeyAdapters: verificationJourney || {} }) : null;
+  // Deleting a tenancy that never started (src/server/tenancy-delete.js).
+  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification });
   // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
   if (verification) payments.setHooks({ firstRentAllowed: t => verification.journey.firstRentAllowed(t), firstRentPaid: t => verification.journey.onRentPaid(t) });
   // Landlord set-up (website /start). Phase 2 offers "Verify this tenant before letting" (on by default) where the
@@ -203,7 +206,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const ucForOwner = t => ucAccess(t) === 'shared' ? { ...t.uc, access: 'shared' } : { access: ucAccess(t) };
   // Full journey: from "Approve and sign", before or at move-in (the start date), until a check-in report is there.
   const inventoryDue = (t, docs) => !!(t.inventoryPrompt && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
-  const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs) }; };
+  const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs), deletable: tenancyDelete.preview(t) }; };
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
@@ -555,6 +558,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const t = repo.load(params.id);
     return user.role === 'owner' ? ownerView(t) : tenantView(t);
   });
+  // Delete a tenancy that never started (owner only; the expected revision guards against a race). Checked again here,
+  // whatever the browser shows. Stripe is asked to redact any identity session once the deletion is committed.
+  route('DELETE', '/api/tenancies/:id', async ({ user, params, body }) => {
+    ownerOnly(user);
+    access(user, params.id);
+    const out = db.tx(() => tenancyDelete.remove(user, params.id, body?.rev));
+    if (out.pendingRedaction.length && verification) await verification.redactDeleted(out.pendingRedaction).catch(e => log('error', e));
+    await sendNow();
+    return { ok: true, ...out.result };
+  }, { idempotent: true, async: true, bodyLimit: 1024 });
   route('GET', '/api/tenancies/:id/statement.csv', ({ user, params, res }) => {
     access(user, params.id, ['owner', 'tenant']);
     const t = repo.load(params.id);

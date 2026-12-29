@@ -14,7 +14,7 @@ import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Tag, Gate, Banner, KeyVals, DataTable, Details, Fields, useValues, trim } from './ui.jsx';
 import { readFile, DocumentBlock } from './documents.jsx';
-import { inviteDialog } from './owner.jsx';
+import { inviteDialog, deleteTenancyDialog } from './owner.jsx';
 
 const statusTag = s => { const [l, c] = V.REPORT_STATUS[s] || [s === 'submitted' ? 'Complete' : s === 'not_started' ? 'Not started' : s, s === 'submitted' ? 't-info' : 't-mute']; return <Tag c={c}>{l}</Tag>; };
 const stageTag = s => { const [l, c] = V.STAGES[s] || [s, 't-mute']; return <Tag c={c}>{l}</Tag>; };
@@ -673,6 +673,7 @@ export function LandlordVerification({ t }) {
         </div>
         <Row className="tight">
           {!s.tenantJoined && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
+          {t.deletable?.ok && <Btn kind="tertiary" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, () => go(ui.back || 'portfolio', { tid: null }))}>Delete tenancy</Btn>}
         </Row>
       </div>
       {j ? <Gate tone="info" title="Verification before letting">Your tenant completes their checks and signs the tenancy agreement. You review the evidence and decide. If you approve and sign, your tenant pays the deposit (to the custodial deposit scheme) and the first month’s rent (to your account), and the rent account opens. The tenancy starts on its start date. Right to Rent applies to every adult who will live here.</Gate>

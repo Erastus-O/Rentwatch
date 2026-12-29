@@ -964,6 +964,48 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     return { ran: true, deleted: out };
   }
 
+  /* ---------- a draft tenancy deleted by the landlord (src/server/tenancy-delete.js) ---------- */
+  // Money or the landlord's signature keeps the tenancy: 'deposit' (paid or protected) or 'signed' (executed agreement).
+  function deletionBlock(t) {
+    if (db.get(`SELECT id FROM tv_deposits WHERE tenancy_id = ? AND (status = 'protected' OR paid_at IS NOT NULL) LIMIT 1`, t.id)) return 'deposit';
+    if (db.get(`SELECT id FROM tv_agreements WHERE tenancy_id = ? AND (kind = 'final' OR landlord_signed_at IS NOT NULL) LIMIT 1`, t.id)) return 'signed';
+    return null;
+  }
+  // In the caller's transaction: every verification record of the tenancy goes (answers, sealed documents, reports,
+  // decisions, Right to Rent records, messages, access log, unsigned or tenant-signed agreements, deposit starts,
+  // summaries). A Stripe Identity session not yet asked to be redacted stays, marked withdrawn, until redactDeleted
+  // has asked Stripe (the redaction sweep retries one that fails). The deletion log keeps counts only.
+  function purgeTenancy(tid) {
+    const ts = clock();
+    db.run('UPDATE tv_identity SET withdrawn_at = COALESCE(withdrawn_at, ?), updated_at = ? WHERE tenancy_id = ? AND session_id IS NOT NULL AND redaction_requested_at IS NULL', ts, ts, tid);
+    const pending = db.all('SELECT id FROM tv_identity WHERE tenancy_id = ? AND session_id IS NOT NULL AND redaction_requested_at IS NULL', tid).map(r => r.id);
+    let removed = Number(db.run('DELETE FROM tv_identity WHERE tenancy_id = ? AND (session_id IS NULL OR redaction_requested_at IS NOT NULL)', tid).changes);
+    const items = [['tv_documents', 'documents'], ['tv_checks', 'answers'], ['tv_reports', 'reports'], ['tv_decisions', 'decisions'], ['tv_rtr', 'Right to Rent records'], ['tv_messages', 'messages'],
+      ['tv_access', 'access log'], ['tv_staff_grants', 'staff access grants'], ['tv_agreements', 'agreement signatures'], ['tv_deposits', 'deposit records'], ['tv_assessments', 'summaries'], ['tv_deliveries', 'document deliveries']];
+    for (const [tb, item] of items) {
+      const n = Number(db.run(`DELETE FROM ${tb} WHERE tenancy_id = ?`, tid).changes);
+      if (n) { removed += n; db.run('INSERT INTO tv_deletions (id, tenancy_id, item, count, rule, at) VALUES (?,?,?,?,?,?)', uid(), tid, item, n, 'tenancyDeletedByLandlord', ts); }
+    }
+    return { removed, pending };
+  }
+  // After the commit: ask Stripe to redact each identity session left by purgeTenancy, then drop its record.
+  async function redactDeleted(ids = []) {
+    if (!identity || !ids.length) return { requested: 0 };
+    let requested = 0;
+    for (const id of ids) {
+      const r = db.get('SELECT * FROM tv_identity WHERE id = ?', id);
+      if (!r) continue;
+      const rec = idRow(r);
+      if (['created', 'requires_input'].includes(rec.status)) { try { await identity.cancel(rec.sessionId); } catch { /* finished or expired */ } }
+      if (await requestRedaction(rec)) {
+        db.run('DELETE FROM tv_identity WHERE id = ?', id);
+        db.run('INSERT INTO tv_deletions (id, tenancy_id, item, count, rule, at) VALUES (?,?,?,?,?,?)', uid(), rec.tenancyId, 'identity check records', 1, 'tenancyDeletedByLandlord', clock());
+        requested++;
+      }
+    }
+    return { requested };
+  }
+
   /* ---------- demo ---------- */
   function wipe() { for (const tb of TABLES) db.exec(`DELETE FROM ${tb}`); }
   async function seed({ properties }) {
@@ -1045,7 +1087,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
 
   return { on: true, journey: J, onJoined: (t, d) => J.onJoined(t, d), identityOn: !!identity, identityStart, identityRefresh, identityEvent, identityAnotherWay, redactionSweep, forOwnerLoad: forOwner, tenantState, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
     ownerAnswers, ownerDocument, review, recordRtr, adults, recordReference, decide, lapse, reopen, reviewOutcome, landlordMessage, agreement, initialRent,
-    staffOpen, staffRequest, staffDocument, remindFollowUps, retentionSweep, wipe, seed, currentReport };
+    staffOpen, staffRequest, staffDocument, remindFollowUps, retentionSweep, deletionBlock, purgeTenancy, redactDeleted, wipe, seed, currentReport };
 }
 
 // Routes. Registered only when the module exists (the area is released and a document key is set).

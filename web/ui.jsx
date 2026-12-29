@@ -179,7 +179,7 @@ export function Fields({ fields, values, set, cols = 1 }) {
 export const trim = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
 
 /* ---------- dialog ---------- */
-// spec: { title, intro, fields, ok, submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
+// spec: { title, intro, fields, ok, danger (a destructive main button), submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
 export function Dialog({ spec, onClose: close }) {
   const onClose = () => { spec.onDismiss?.(); close(); };
   const [values, set] = useValues(spec.fields || []);
@@ -227,7 +227,7 @@ export function Dialog({ spec, onClose: close }) {
           </div>
         </ModalBody>
         <ModalFooter
-          primaryAction={<Btn kind="primary" type="submit" disabled={busy}>{spec.ok || 'Save'}</Btn>}
+          primaryAction={<Btn kind={spec.danger ? 'destructive' : 'primary'} type="submit" disabled={busy}>{spec.ok || 'Save'}</Btn>}
           showSecondaryAction={spec.cancel !== false}
           secondaryAction={<Btn kind="tertiary" onClick={onClose}>Cancel</Btn>}
           showTertiaryAction={false}

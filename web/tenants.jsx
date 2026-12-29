@@ -8,7 +8,7 @@ import { gbp, bal, urgency, tags, nextAction, evBad, curPlan, legalStage, portfo
 import { useApp } from './App.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES } from '../src/shared/verification.js';
 import { Btn, Row, Tag, Note, Panel, DataTable, Field } from './ui.jsx';
-import { startAddTenant } from './owner.jsx';
+import { startAddTenant, deleteTenancyDialog } from './owner.jsx';
 
 const STATUS = [['active', 'Active'], ['setup', 'Being set up'], ['ended', 'Ended or referred']];
 const MONTH = [['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Not paid']];
@@ -111,10 +111,9 @@ export function Tenants() {
     <>
       <div className="top">
         <div><h1>Tenants</h1><Note>Every tenant across your properties. Search, filter and sort to find who needs attention.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => startAddTenant(ctx)} disabled={blocked || (!!ctx.org.limit && active >= ctx.org.limit)}>Add tenant</Btn>
       </div>
 
-      <div className="tf-bar">
+      <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.tq || ''} placeholder="Search by name, email, address or reference" aria-label="Search tenants"
             onChange={e => setUI({ tq: e.target.value })} showClear={!!ui.tq} onClear={() => setUI({ tq: '' })} />
@@ -126,6 +125,7 @@ export function Tenants() {
           </span>
           {open && <FilterPanel id="tenant-filter" f={f} set={set} props={props} onClose={close} />}
         </div>
+        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" className="tf-add" onClick={() => startAddTenant(ctx)} disabled={blocked || (!!ctx.org.limit && active >= ctx.org.limit)}>Add tenant</Btn>
       </div>
 
       {chips.length > 0 && (
@@ -154,7 +154,10 @@ export function Tenants() {
                 st.length ? <span className="an-stack"><Tag c={st[0][1]}>{st[0][0]}</Tag>{st.length > 1 && <span className="note-i">+{st.length - 1} more</span>}</span> : <span className="note-i">Nothing to flag</span>,
                 draft ? '—' : <Tag c={acc[1]}>{acc[0]}</Tag>,
                 draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
-                <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => openTenant(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.tenant.name || t.address}`}>{draft ? 'Resume' : 'View'}</Btn>,
+                <span className="tf-acts">
+                  <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => openTenant(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.tenant.name || t.address}`}>{draft ? 'Resume' : 'View'}</Btn>
+                  {draft && t.deletable && <Btn kind="tertiary" size="xs" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t)} aria-label={`Delete the tenancy at ${t.address || 'a new home'}`}>Delete</Btn>}
+                </span>,
               ],
             };
           })} />

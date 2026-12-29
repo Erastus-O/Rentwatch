@@ -317,6 +317,18 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tf-bar { position: relative; display: flex; gap: var(--nok-space-3); align-items: center; flex-wrap: wrap; margin-top: var(--nok-space-5); }
 .tf-search { flex: 1 1 320px; max-width: 520px; }
 .tf-wrap { position: static; }
+/* Tenants: Add tenant sits beside Filter; on phones the search takes the full width, then Filter and Add tenant share a row. */
+@media (max-width: 640px) {
+  .tf-bar-add .tf-search { flex-basis: 100%; max-width: none; }
+  .tf-bar-add .tf-wrap, .tf-bar-add .tf-add { flex: 1 1 0; min-width: 0; }
+  .tf-bar-add .tf-trigger { display: block; }
+  .tf-bar-add .tf-trigger > button, .tf-bar-add .tf-add { width: 100%; justify-content: center; }
+}
+/* A quiet destructive action (Delete on a tenancy that never started). */
+.btn-danger, .btn-danger svg { color: var(--nok-color-text-error) !important; }
+.btn-danger:hover { background: var(--nok-color-background-error) !important; }
+.tf-acts { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; white-space: nowrap; } /* Resume, then Delete below: the column keeps its width */
+@media (max-width: 760px) { .tf-acts { flex-direction: row; gap: 8px; } } /* table rows become cards: side by side */
 .tf-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; width: min(760px, 100%); }
 .tf-pop > * { width: 100% !important; max-width: none !important; }
 .tf-body { display: flex; flex-direction: column; gap: var(--nok-space-4); padding: 4px; }
