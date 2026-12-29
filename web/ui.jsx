@@ -53,8 +53,8 @@ export const Banner = ({ tone = 'block', children, title }) => <Gate tone={tone}
 export function Figs({ items }) {
   return (
     <div className="figs">
-      {items.filter(Boolean).map(([value, label, alert], i) => (
-        <Kpi key={i} className={alert ? 'kpi-alert' : ''} label={label} value={String(value)} showIcon={false}
+      {items.filter(Boolean).map(([value, label, alert, sub], i) => (
+        <Kpi key={i} className={alert ? 'kpi-alert' : ''} label={label} value={String(value)} showIcon={false} showSubtitle={!!sub} subtitle={sub} subtitlePosition="below"
           style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
       ))}
     </div>

@@ -33,6 +33,7 @@ import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import { makeAlerts } from './alerts.js';
 import { makeTenancyDelete } from './tenancy-delete.js';
+import { makeDashboard } from './dashboard.js';
 import * as C from './commands.js';
 import { seed, DEMO } from './seed.js';
 import { makeGoogle, googleConfig, GOOGLE_ERRORS } from './google.js';
@@ -96,9 +97,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Stripe processes every payment once configured; without a secret key the simulated provider stands in.
   const stripe = makeStripe(stripeOpts || {});
   const billing = makeBilling(db, { secret: webhookSecret, stripe });
-  const market = makeMarket(db, { outbox });
-  const properties = makeProperties(db, repo);
   const settings = makeSettings(db, { demo, stripe });
+  const market = makeMarket(db, { outbox, availabilityOf: settings.availabilityOf });
+  const properties = makeProperties(db, repo);
   const receipts = makeReceipts(db);
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts, stripe });
   const wallet = makeWallet(db, repo, { demo, settings, outbox, stripe });
@@ -149,6 +150,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       payments, settings, journeyAdapters: verificationJourney || {} }) : null;
   // Deleting a tenancy that isn't active and has no payment record (src/server/tenancy-delete.js).
   const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification });
+  // The landlord dashboard (src/server/dashboard.js). inventoryDue is defined with the views below.
+  const dashboard = makeDashboard({ db, repo, wallet, settings, tenancyDelete, inventoryDue: t => inventoryDue(t, documents.list(t.id)) });
   // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
   if (verification) payments.setHooks({ firstRentAllowed: t => verification.journey.firstRentAllowed(t), firstRentPaid: t => verification.journey.onRentPaid(t) });
   // Landlord set-up (website /start). Phase 2 offers "Verify this tenant before letting" (on by default) where the
@@ -572,6 +575,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     return { ok: true, ...out.result };
   }, { idempotent: true, async: true, bodyLimit: 4096 });
   // The landlord's Activity log (Settings): their organisation's activity entries, newest first.
+  route('GET', '/api/dashboard', ({ user }) => { ownerOnly(user); return dashboard.get(user); });
   route('GET', '/api/activity', ({ user, url }) => { ownerOnly(user); return tenancyDelete.activity(user, { offset: url.searchParams.get('offset'), limit: url.searchParams.get('limit') }); });
   route('GET', '/api/tenancies/:id/statement.csv', ({ user, params, res }) => {
     access(user, params.id, ['owner', 'tenant']);
@@ -858,6 +862,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
   route('POST', '/api/settings/payments/disconnect', ({ user }) => { ownerOnly(user); settings.disconnectPayout(user); return { ok: true }; });
   route('PUT', '/api/settings/notifications', ({ user, body }) => { ownerOnly(user); settings.updateNotifications(user, body); return { ok: true }; });
+  // Viewing availability (Settings): the days and times renters can book viewings of adverts without times of their own.
+  route('PUT', '/api/settings/viewings', ({ user, body }) => { ownerOnly(user); return { ok: true, viewings: settings.updateViewings(user, body) }; });
   // Changing the password signs out every other device; this one gets a fresh session.
   route('POST', '/api/account/password', async ({ user, body, res }) => {
     const u = db.get('SELECT pw_hash FROM users WHERE id = ?', user.id);

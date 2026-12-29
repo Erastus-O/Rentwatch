@@ -2,15 +2,16 @@
 import { useState, useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
-import { fT, gbp, PAY_FEES } from '../src/shared/domain.js';
+import { fT, gbp, PAY_FEES, T0, fD } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Panel, Note, Fields, useValues, trim, KeyVals, DataTable } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Panel, Note, Fields, Field, useValues, trim, KeyVals, DataTable } from './ui.jsx';
+import { WEEKDAYS as VIEW_DAYS, VIEW_LENGTHS, NOTICE_HOURS, HORIZON_DAYS, normaliseAvailability, hasAvailability, availabilityText } from '../src/shared/availability.js';
 import { Billing, Guide, CompleteDetails } from './owner.jsx';
 import { REG_NOTICE } from './site/registration.js';
 import { RegNotice } from './site/RegNotice.jsx';
 
-const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['security', 'Security'], ['subscription', 'Subscription'], ['activity', 'Activity log'], ['guide', 'Landlord guide']];
+const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['viewings', 'Viewing availability'], ['security', 'Security'], ['subscription', 'Subscription'], ['activity', 'Activity log'], ['guide', 'Landlord guide']];
 
 // A settings form: fields, a save button, an error line. Saving refreshes the app's state.
 function SettingsForm({ fields, save, label = 'Save changes', done = 'Saved', cols = 1, after, resetOnSave = false }) {
@@ -163,11 +164,72 @@ function Notifications() {
           { name: 'paymentFailed', label: "A tenant's payment fails", type: 'checkbox', value: n.paymentFailed },
           { name: 'shortfall', label: 'Rent falls short after the due date', type: 'checkbox', value: n.shortfall },
           { name: 'enquiry', label: 'Someone enquires about a home you advertise', type: 'checkbox', value: n.enquiry },
+          { name: 'viewing', label: 'A renter books a viewing', type: 'checkbox', value: n.viewing },
           { name: 'inventory', label: 'A tenant responds to an inventory booking or report', type: 'checkbox', value: n.inventory },
           { name: 'invitations', label: 'A tenant accepts your invitation', type: 'checkbox', value: n.invitations },
         ]}
         save={v => api('PUT', '/api/settings/notifications', v)} done="Notification choices saved" />
     </Panel>
+  );
+}
+
+// Viewing availability (Founder, 29 Dec 2026): the days and times renters can book a viewing, the length of each viewing,
+// the notice needed and the dates the landlord is away. Adverts with viewing times of their own keep those.
+function Viewings() {
+  const { S, run, openDialog } = useApp();
+  const a = normaliseAvailability(S.settings.viewings);
+  const [v, setV] = useState(() => ({ days: a.days, length: String(a.length), notice: String(a.notice) }));
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const setDay = (k, patch) => { setErr(''); setV(o => ({ ...o, days: { ...o.days, [k]: { ...o.days[k], ...patch } } })); };
+  const save = (away = a.away) => run(() => api('PUT', '/api/settings/viewings', { days: v.days, length: Number(v.length), notice: Number(v.notice), away }), 'Viewing availability saved');
+  const submit = async e => { e.preventDefault(); setBusy(true); setErr(''); const r = await save(); setBusy(false); if (r) setErr(r); };
+  const addAway = () => openDialog({
+    title: 'Add dates you are away', ok: 'Add dates',
+    intro: <Note>Renters can't book a viewing on these dates. Viewings already booked stay booked: cancel them from the advert's Bookings if you need to.</Note>,
+    fields: [
+      { name: 'from', label: 'From', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
+      { name: 'to', label: 'To (the last day away)', type: 'date', required: true, value: T0(), attrs: { min: T0() } },
+      { name: 'note', label: 'Note (optional, only you see it)', value: '', attrs: { maxLength: 80 } },
+    ],
+    submit: x => save([...a.away, { from: x.from, to: x.to || x.from, note: x.note }]),
+  });
+  const removeAway = i => save(a.away.filter((_, j) => j !== i));
+  const set = hasAvailability(a);
+  return (
+    <>
+      <Panel title="When you can show homes" intro={`Choose the days and times you're free for viewings. Renters booking from the RentWatch website or the tenant app pick from these, up to ${HORIZON_DAYS / 7} weeks ahead. An advert with viewing times of its own (on its Bookings tab) uses those instead.`}>
+        <Gate tone={set ? 'ok' : 'info'} title={set ? 'Renters can book these times' : 'No availability set yet'}>{set ? availabilityText(a) + '.' : 'Until you switch on at least one day, renters can only book times you open on each advert, as now.'}</Gate>
+        <form onSubmit={submit} noValidate className="set-form">
+          <div className="avail-days" role="group" aria-label="Days and times">
+            {VIEW_DAYS.map(([k, label]) => {
+              const d = v.days[k];
+              return (
+                <div key={k} className={'avail-day' + (d.on ? ' on' : '')}>
+                  <div className="avail-check"><Field f={{ type: 'checkbox', label }} value={d.on} onChange={on => setDay(k, { on })} /></div>
+                  <Field f={{ type: 'time', label: 'From', disabled: !d.on, attrs: { step: 900, min: '07:00', max: '21:00', 'aria-label': `${label} from` } }} value={d.from} onChange={from => setDay(k, { from })} />
+                  <Field f={{ type: 'time', label: 'To', disabled: !d.on, attrs: { step: 900, min: '07:00', max: '21:00', 'aria-label': `${label} to` } }} value={d.to} onChange={to => setDay(k, { to })} />
+                </div>
+              );
+            })}
+          </div>
+          <div className="grid2">
+            <div><Field f={{ type: 'select', label: 'Each viewing lasts', options: VIEW_LENGTHS.map(m => [String(m), `${m} minutes`]) }} value={v.length} onChange={length => { setErr(''); setV(o => ({ ...o, length })); }} /></div>
+            <div><Field f={{ type: 'select', label: 'Minimum notice before a viewing', options: NOTICE_HOURS.map(([h, l]) => [String(h), l]) }} value={v.notice} onChange={notice => { setErr(''); setV(o => ({ ...o, notice })); }} /></div>
+          </div>
+          <Note>Times are between 07:00 and 21:00, London time. Each window is split into back-to-back viewings; a time already booked on any of your adverts isn't offered again.</Note>
+          <p className="err" role="alert">{err}</p>
+          <Row><Btn kind="primary" type="submit" disabled={busy}>Save availability</Btn></Row>
+        </form>
+      </Panel>
+      <Panel title="Dates you're away" intro="No viewings are offered on these dates, whatever the day.">
+        <DataTable label="Dates you're away" empty="No dates added."
+          cols={[{ label: 'From', grow: 1 }, { label: 'To', grow: 1 }, { label: 'Note', grow: 1.6 }, { label: '', grow: 0.8 }]}
+          rows={a.away.map((x, i) => ({ key: x.from + i, cells: [fD(x.from), fD(x.to || x.from), x.note || <span className="note-i">—</span>,
+            <Btn kind="tertiary" size="xs" onClick={() => removeAway(i)} aria-label={`Remove dates away from ${fD(x.from)}`}>Remove</Btn>] }))} />
+        <Row><Btn kind="secondary" size="sm" icon="Plus" iconPosition="left" onClick={addAway}>Add dates away</Btn></Row>
+      </Panel>
+    </>
   );
 }
 
@@ -222,10 +284,10 @@ export function Settings() {
   const { ui, setUI } = useApp();
   const tab = ui.view === 'billing' ? 'subscription' : ui.view === 'guide' ? 'guide' : (ui.stab || 'profile');
   const i = Math.max(0, TABS.findIndex(([k]) => k === tab));
-  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, security: Security, subscription: () => <Billing embedded />, activity: ActivityLog, guide: Guide }[TABS[i][0]];
+  const Body = { profile: Profile, business: Business, payments: Payments, notifications: Notifications, viewings: Viewings, security: Security, subscription: () => <Billing embedded />, activity: ActivityLog, guide: Guide }[TABS[i][0]];
   return (
     <>
-      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, your account, the activity log and the landlord guide.</Note></div></div>
+      <div className="top"><div><h1>Settings</h1><Note>Your profile, business details, how tenants pay rent, when renters can book viewings, your account, the activity log and the landlord guide.</Note></div></div>
       <CompleteDetails />
       <div className="tabs">
         <TabGroup activeIndex={i} onActiveIndexChange={n => setUI({ view: 'settings', stab: TABS[n][0] })} role="tablist" aria-label="Settings sections">

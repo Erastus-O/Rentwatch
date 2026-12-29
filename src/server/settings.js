@@ -3,9 +3,10 @@
 // set-up, Founder 29 Dec 2026), which are columns: the owner's phone (users.phone), the business name
 // (orgs.business_name; orgs.name stays the trading name shown everywhere) and the landlord database registration
 // number (orgs.prs_registration). Those columns are the record; the document keeps a copy for older readers.
-import { now } from '../shared/domain.js';
+import { now, T0 } from '../shared/domain.js';
 import { bad, HttpError } from './repo.js';
 import { cleanPhone, REG_MAX } from '../shared/signup.js';
+import { DEFAULT_AVAILABILITY, normaliseAvailability, cleanAvailability } from '../shared/availability.js';
 
 // Added to the users and orgs tables at start (ALTER TABLE in try/catch); written out here for the generated
 // Postgres schema.
@@ -25,7 +26,9 @@ export const DEFAULT_SETTINGS = {
   // Rent payments go through the landlord's own Stripe account (see stripe.js). The landlord chooses the payment
   // methods tenants are offered, how often Stripe pays out to their bank, and the text on the tenant's statement.
   payments: { payout: null, stripe: null, methods: { bank: true, card: true, bacs: false }, payoutSchedule: { interval: 'daily', weekday: 'monday', monthDay: 1 }, descriptor: '', reminders: { enabled: true, days: 3 }, receipts: true },
-  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, inventory: true, invitations: true },
+  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, viewing: true, inventory: true, invitations: true },
+  // Viewing availability (Founder, 29 Dec 2026): the days and times renters can book viewings (src/shared/availability.js).
+  viewings: DEFAULT_AVAILABILITY,
 };
 
 export const PAYOUT_LABEL = { daily: 'Every working day', weekly: 'Once a week', monthly: 'Once a month', manual: 'Only when I withdraw' };
@@ -46,6 +49,7 @@ export function makeSettings(db, { demo, stripe }) {
       business: { ...D.business, ...s.business, prsRegistration: over(c.prs_registration, s.business?.prsRegistration ?? D.business.prsRegistration), businessName: c.business_name || '' },
       payments: { ...D.payments, ...s.payments, methods: { ...D.payments.methods, ...s.payments?.methods }, payoutSchedule: { ...D.payments.payoutSchedule, ...s.payments?.payoutSchedule }, reminders: { ...D.payments.reminders, ...s.payments?.reminders } },
       notifications: { ...D.notifications, ...s.notifications },
+      viewings: normaliseAvailability(s.viewings),
     };
   }
   // "Complete your details" (Founder, 29 Dec 2026): a Google sign-up has only a name and email, so the app prompts for
@@ -173,6 +177,17 @@ export function makeSettings(db, { demo, stripe }) {
     save(user.org_id, s);
   }
 
+  // Viewing availability: validated here, then used for every advert that has no viewing times of its own.
+  function updateViewings(user, body) {
+    let v;
+    try { v = cleanAvailability(body, T0()); } catch (e) { throw bad(e.message); }
+    const s = get(user.org_id);
+    s.viewings = { ...v, updatedAt: now() };
+    save(user.org_id, s);
+    return s.viewings;
+  }
+  const availabilityOf = orgId => get(orgId).viewings;
+
   // What a tenant needs to know about paying this landlord.
   function payConfig(orgId) {
     const p = get(orgId).payments;
@@ -181,7 +196,7 @@ export function makeSettings(db, { demo, stripe }) {
     return { enabled: ready && methods.length > 0, methods };
   }
 
-  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, payConfig, live };
+  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, updateViewings, availabilityOf, payConfig, live };
 }
 
 // Emails the landlord about an event, only if their notification setting for it is on.

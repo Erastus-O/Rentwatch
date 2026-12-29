@@ -3,13 +3,16 @@
 import { now, T0, addDays, pence, isISODate, gbp, fD, londonStamp, viewingSlots, blockSlots, slotText, VIEW_SLOT_MINS, listingProblems, PROPERTY_TYPES, FURNISHING, EPC_BANDS, TAX_BANDS, AMENITIES, AMENITY_EXTRAS, amenitiesOf } from '../shared/domain.js';
 import { uid, bad, notFound, conflict, HttpError } from './repo.js';
 import { notifyOwner } from './settings.js';
+import { generatedSlots, hasAvailability } from '../shared/availability.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const PHOTO_MAX = 1_000_000; // characters of data URL, about 750 KB of image
 const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export const MAX_PHOTOS = 12;
 
-export function makeMarket(db, { outbox } = {}) {
+// availabilityOf(orgId): the landlord's viewing availability from Settings (settings.availabilityOf); without it only the
+// times opened on each advert are offered, as before.
+export function makeMarket(db, { outbox, availabilityOf = () => null } = {}) {
   const rowToListing = (r, { withOrg = false } = {}) => {
     const photos = db.all('SELECT id FROM listing_photos WHERE listing_id = ? ORDER BY pos, created_at', r.id).map(p => p.id);
     const l = { ...JSON.parse(r.doc), id: r.id, status: r.status, photos, photo: photos.length > 0, photoV: r.updated_at, created: r.created_at, published: r.published_at, updated: r.updated_at };
@@ -169,6 +172,8 @@ export function makeMarket(db, { outbox } = {}) {
       ...rowToListing(r),
       enquiries: db.all('SELECT * FROM enquiries WHERE listing_id = ? ORDER BY created_at DESC', r.id).map(rowToEnquiry),
       bookings: bookingsFor(r.id),
+      // Where renters' viewing times come from for this advert, and how many are free now (live adverts only).
+      ...(() => { const { source, slots } = slotsFor(r); return { slotSource: source, freeSlots: r.status === 'live' ? slots.filter(x => !x.taken).length : 0 }; })(),
     }));
   }
 
@@ -275,11 +280,22 @@ export function makeMarket(db, { outbox } = {}) {
     saveDoc(id, doc);
     return { ok: true };
   }
+  // Where an advert's viewing slots come from. Times opened on the advert itself win ('listing'); an advert without any
+  // future ones uses the landlord's viewing availability from Settings ('default'), minus their dates away, minus
+  // anything booked across all their adverts, never sooner than their minimum notice; with neither there are none.
+  const orgBooked = orgId => db.all(`SELECT start_at, mins FROM viewing_bookings WHERE org_id = ? AND status = 'booked' AND start_at >= ?`, orgId, T0()).map(b => ({ start: b.start_at, mins: b.mins }));
+  function slotsFor(r) {
+    const own = viewingSlots(docOf(r).availability, takenStarts(r.id));
+    if (own.length) return { source: 'listing', slots: own };
+    const av = availabilityOf(r.org_id);
+    if (!hasAvailability(av)) return { source: 'none', slots: [] };
+    return { source: 'default', slots: generatedSlots(av, orgBooked(r.org_id)) };
+  }
   // Free slots for renters: live adverts only, future slots that aren't taken.
   function freeSlots(listingId) {
     const r = db.get(`SELECT * FROM listings WHERE id = ? AND status = 'live'`, listingId);
     if (!r) throw notFound();
-    return viewingSlots(docOf(r).availability, takenStarts(listingId)).filter(s => !s.taken).map(({ start, mins }) => ({ start, mins }));
+    return slotsFor(r).slots.filter(s => !s.taken).map(({ start, mins }) => ({ start, mins }));
   }
   // A renter books a slot, from the website (no account) or the tenant app. Both sides are emailed.
   function bookViewing(listingId, body, user = null) {
@@ -292,19 +308,26 @@ export function makeMarket(db, { outbox } = {}) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw bad('Enter a valid email, so the landlord can confirm.');
     if (!tenant && !body.consent) throw bad('Agree to your details being passed to the landlord.');
     const start = str(body.start, 16);
-    const slot = viewingSlots(docOf(r).availability, takenStarts(listingId)).find(s => s.start === start);
-    if (!slot) throw bad('Choose one of the viewing times shown.');
-    if (slot.taken) throw conflict('Someone has just booked that time. Choose another.');
-    if (db.get(`SELECT id FROM viewing_bookings WHERE listing_id = ? AND email = ? AND status = 'booked' AND start_at > ?`, listingId, mail, londonStamp()))
-      throw conflict('You already have a viewing booked for this home. The landlord has your details.');
-    const id = uid(), title = docOf(r).title, area = docOf(r).area;
-    try {
-      db.run(`INSERT INTO viewing_bookings (id, listing_id, org_id, start_at, mins, name, email, phone, note, user_id, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'booked', ?, ?)`,
-        id, listingId, r.org_id, start, slot.mins, name, mail, phone, note, tenant?.id || null, tenant ? 'app' : 'website', now(), now());
-    } catch { throw conflict('Someone has just booked that time. Choose another.'); }
-    email(mail, `Viewing booked: ${title}`, `Your viewing of "${title}" (${area}) is booked for ${slotText(start, slot.mins)}. The landlord will confirm the address by email. If you can't make it, reply to the landlord to cancel.`, 'viewing:' + id, r.org_id);
-    notifyOwner(db, outbox, r.org_id, 'enquiry', { subject: `Viewing booked: ${title}, ${slotText(start, slot.mins)}`, body: `${name} booked a viewing. Open RentWatch to see the details.`, dedupe: 'viewing-owner:' + id });
-    return { id, start, mins: slot.mins };
+    // One transaction, holding the landlord's row: two renters (or two servers) can't both take the same time. The
+    // free slots are worked out again inside it, from what is booked now.
+    return db.tx(() => {
+      db.run('UPDATE orgs SET name = name WHERE id = ?', r.org_id);
+      const { source, slots } = slotsFor(r);
+      const slot = slots.find(s => s.start === start);
+      if (!slot) throw bad('Choose one of the viewing times shown.');
+      if (slot.taken) throw conflict(source === 'default' && start < londonStamp(now() + (availabilityOf(r.org_id)?.notice || 0) * 36e5) ? 'That time is too soon for the landlord. Choose a later one.' : 'Someone has just booked that time. Choose another.');
+      if (db.get(`SELECT id FROM viewing_bookings WHERE listing_id = ? AND email = ? AND status = 'booked' AND start_at > ?`, listingId, mail, londonStamp()))
+        throw conflict('You already have a viewing booked for this home. The landlord has your details.');
+      const id = uid(), title = docOf(r).title, area = docOf(r).area;
+      try {
+        db.run(`INSERT INTO viewing_bookings (id, listing_id, org_id, start_at, mins, name, email, phone, note, user_id, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'booked', ?, ?)`,
+          id, listingId, r.org_id, start, slot.mins, name, mail, phone, note, tenant?.id || null, tenant ? 'app' : 'website', now(), now());
+      } catch (e) { if (/UNIQUE/i.test(e.message)) throw conflict('Someone has just booked that time. Choose another.'); throw e; }
+      email(mail, `Viewing booked: ${title}`, `Your viewing of "${title}" (${area}) is booked for ${slotText(start, slot.mins)}. The landlord will confirm the address by email. If you can't make it, reply to the landlord to cancel.`, 'viewing:' + id, r.org_id);
+      // The landlord's notification choice "A renter books a viewing" (Settings, Notifications).
+      notifyOwner(db, outbox, r.org_id, 'viewing', { subject: `Viewing booked: ${title}, ${slotText(start, slot.mins)}`, body: `${name} booked a viewing of "${title}" for ${slotText(start, slot.mins)}. Open RentWatch to see the details.`, dedupe: 'viewing-owner:' + id });
+      return { id, start, mins: slot.mins };
+    });
   }
   // The landlord cancels a viewing (the renter is emailed) or records how it went.
   function updateBooking(user, bid, body) {

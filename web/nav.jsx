@@ -13,7 +13,7 @@ import { bal } from '../src/shared/domain.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
+  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['portfolio', 'Portfolio', 'Building2'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
@@ -46,8 +46,8 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {(S.lettings ? [...PAGES.slice(0, 5), LETTINGS_OWNER, ...PAGES.slice(5)] : PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={page === k || (k === 'portfolio' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
+            {(S.lettings ? [...PAGES.slice(0, 6), LETTINGS_OWNER, ...PAGES.slice(6)] : PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={page === k || (k === 'dashboard' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
               badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null })} />)}
           </SidebarGroup>
         ) : (

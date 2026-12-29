@@ -17,6 +17,7 @@ import { Marketplace } from './market.jsx';
 import { Inventories } from './inventory.jsx';
 import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
+import { Dashboard } from './dashboard.jsx';
 import { Tenants } from './tenants.jsx';
 import { TenantLettings, LandlordLettings } from './lettings.jsx';
 import { TenantVerification } from './verification.jsx';
@@ -28,7 +29,7 @@ export const useApp = () => useContext(Ctx);
 // otherwise their hashes fall back.
 const NAV = [...PAGES, ...TENANT_PAGES, ['lettings'], ['applications']];
 const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
-const DEFAULT_UI = { view: 'portfolio', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
+const DEFAULT_UI = { view: 'dashboard', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
 
 export function App() {
   const [S, setS] = useState(undefined);          // undefined: loading; null: signed out
@@ -147,7 +148,7 @@ export function App() {
   else if (S.user.role === 'tenant' && S.tenancy?.locked) body = <TenantVerification />;
   else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.lettings && (ui.view === 'applications' || !S.tenancy) ? <TenantLettings /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
   else {
-    const View = { portfolio: Portfolio, ...(S.lettings ? { lettings: LandlordLettings } : {}), tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Portfolio;
+    const View = { dashboard: Dashboard, portfolio: Portfolio, ...(S.lettings ? { lettings: LandlordLettings } : {}), tenants: Tenants, analytics: Analytics, marketplace: Marketplace, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Dashboard;
     body = <><OwnerBanners /><View /></>;
   }
   const signedIn = !!S;

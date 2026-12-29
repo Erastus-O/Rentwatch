@@ -164,7 +164,7 @@ export function Access() {
       onSubmit={async (v, raw) => {
         const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
         if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; A_.method = r.method || 'email'; A_.enrol = r.enrol || null; to('mfa'); return; }
-        setUI({ view: 'portfolio', preview: false }); await refresh();
+        setUI({ view: 'dashboard', preview: false }); await refresh();
       }}>
     </Form>
   );
@@ -176,7 +176,7 @@ export function Access() {
       fields={[{ name: 'code', label: '6-digit code', required: true, attrs: { inputMode: 'numeric', autoComplete: 'one-time-code' } }]}
       onSubmit={async v => {
         await api('POST', '/api/auth/mfa', { pending: A_.pending, code: v.code });
-        A_.pending = A_.mfaCode = A_.enrol = null; setUI({ view: 'portfolio', preview: false }); await refresh();
+        A_.pending = A_.mfaCode = A_.enrol = null; setUI({ view: 'dashboard', preview: false }); await refresh();
       }}>
       <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
@@ -309,7 +309,7 @@ export function Access() {
   const resetDemo = () => openDialog({
     title: 'Reset the demo?', ok: 'Reset',
     intro: <p>This deletes everything on this demo server and restores the fictional Leeds account.</p>,
-    submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'portfolio' }); toast('Demo reset'); } catch (e) { return e.message; } },
+    submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'dashboard' }); toast('Demo reset'); } catch (e) { return e.message; } },
   });
 
   // The other way in, under an "or" divider: what the social sign-in buttons are in other products.
