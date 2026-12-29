@@ -129,16 +129,21 @@ export function makeSettings(db, { demo, stripe }) {
   // (identity checks and bank details never pass through RentWatch); RentWatch learns the result from Stripe's
   // account.updated event. The demo simulates that page and keeps the last digits only.
   async function connectStripe(user, { email, name }) {
+    const { acct, stripe: st } = await ensureStripeAccount(user.org_id, { email, name });
+    const link = st.detailsSubmitted ? await stripe.dashboardLink(acct) : await stripe.onboardingLink(acct);
+    return { url: link.url, account: acct };
+  }
+  // The organisation's Stripe Connect account: created once, then reused (Settings and the website set-up).
+  async function ensureStripeAccount(orgId, { email, name }) {
     if (!live) throw new HttpError(503, 'Stripe is not configured on this server.');
-    const s = get(user.org_id);
+    const s = get(orgId);
     let acct = s.payments.stripe?.account;
     if (!acct) {
       acct = (await stripe.createAccount({ email, name })).id;
       s.payments.stripe = { account: acct, status: 'pending', chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false, pmc: null, createdAt: now() };
-      save(user.org_id, s);
+      save(orgId, s);
     }
-    const link = s.payments.stripe.detailsSubmitted ? await stripe.dashboardLink(acct) : await stripe.onboardingLink(acct);
-    return { url: link.url, account: acct };
+    return { acct, stripe: s.payments.stripe };
   }
   // Stripe's account.updated event: whether the landlord can take payments and be paid out, and their bank's last digits.
   function stripeAccountUpdated(acct) {
@@ -196,7 +201,7 @@ export function makeSettings(db, { demo, stripe }) {
     return { enabled: ready && methods.length > 0, methods };
   }
 
-  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, updateViewings, availabilityOf, payConfig, live };
+  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, ensureStripeAccount, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, updateViewings, availabilityOf, payConfig, live };
 }
 
 // Emails the landlord about an event, only if their notification setting for it is on.

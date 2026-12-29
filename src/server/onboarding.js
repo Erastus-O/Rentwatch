@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS onboarding_drafts (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, plan TEXT NOT NULL, doc TEXT NOT NULL, tenancies INTEGER NOT NULL,
   status TEXT NOT NULL, session TEXT, customer TEXT, subscription TEXT, email TEXT, period_end TEXT, org_id TEXT,
   user_id TEXT, code_hash TEXT, code_expires INTEGER, code_attempts INTEGER NOT NULL DEFAULT 0, code_sends INTEGER NOT NULL DEFAULT 0, code_sent_at INTEGER, verified_at INTEGER,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  pay_status TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 `;
 const MAX_TENANCIES = 200, DRAFT_DAYS = 7, GOOGLE_MS = 30 * 60e3, CODE_MS = 15 * 60e3, CODE_TRIES = 5, CODE_SENDS = 5, RESEND_GAP = 60e3, SIGNUPS_PER_EMAIL_HOUR = 5;
@@ -116,10 +116,10 @@ export function cleanDraft(body, { verification = false } = {}) {
 // A payment reference the tenant can use: the tenant's surname and a short random part.
 const refFor = name => (String(name).split(/\s+/).pop().replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 8) || 'RENT') + '-' + randomBytes(3).toString('hex').toUpperCase();
 
-export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, siteUrl = 'https://rentwatch.org.uk', appLink = h => `/app#${h}`, appUrl = '', clock = now, demo = false, audit = () => {}, verification = false, identity = false }) {
+export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, settings = null, rentPayments = () => false, siteUrl = 'https://rentwatch.org.uk', appLink = h => `/app#${h}`, appUrl = '', clock = now, demo = false, audit = () => {}, verification = false, identity = false }) {
   db.exec(SCHEMA);
   // Email-code columns, for tables made before they existed.
-  for (const c of ['user_id TEXT', 'code_hash TEXT', 'code_expires BIGINT', 'code_attempts BIGINT NOT NULL DEFAULT 0', 'code_sends BIGINT NOT NULL DEFAULT 0', 'code_sent_at BIGINT', 'verified_at BIGINT'])
+  for (const c of ['user_id TEXT', 'code_hash TEXT', 'code_expires BIGINT', 'code_attempts BIGINT NOT NULL DEFAULT 0', 'code_sends BIGINT NOT NULL DEFAULT 0', 'code_sent_at BIGINT', 'verified_at BIGINT', 'pay_status TEXT'])
     try { db.exec(`ALTER TABLE onboarding_drafts ADD COLUMN ${c}`); } catch { /* already there */ }
   ensureGoogleSchema(db); // sign-up handles from Google, and users.google_sub
   ensureLandlordColumns(db); // users.phone, orgs.business_name, orgs.prs_registration
@@ -134,9 +134,11 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     return r;
   };
   const doc = r => JSON.parse(sealer.open(r.doc));
-  // What the set-up page may offer in phase 2.
-  const options = { verification: !!verification };
-  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price, verified: !!r.verified_at, account: !!r.user_id, options });
+  // What the set-up page may offer in phase 2. rentPayments: the "Rent payments" step, only where rent collection is
+  // switched on for this server (see app.js); read on every call, so pausing the switch hides the step at once.
+  const rentOn = () => !!settings && !!rentPayments();
+  const opts = () => ({ verification: !!verification, rentPayments: rentOn() });
+  const view = r => ({ id: r.id, status: r.status, plan: r.plan, tenancies: r.tenancies, email: r.email || null, monthly: r.tenancies * PLANS[r.plan].price, verified: !!r.verified_at, account: !!r.user_id, options: opts() });
   const newRow = (status, plan, d, email) => {
     const id = 'onb_' + uid(), token = randomBytes(24).toString('base64url');
     db.run('INSERT INTO onboarding_drafts (id, token_hash, plan, doc, tenancies, status, email, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -200,7 +202,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       return { ...row, ...acc };
     });
     audit(r.userId, 'user.google_signup', r.userId, 'landlord account created from the set-up page with Sign up with Google; email verified by Google (no emailed code), Google account linked, terms accepted');
-    return { ok: true, id: r.id, token: r.token, email: p.email, firstName, lastName, name: r.name, verified: true, account: true, google: true, signin, options };
+    return { ok: true, id: r.id, token: r.token, email: p.email, firstName, lastName, name: r.name, verified: true, account: true, google: true, signin, options: opts() };
   }
 
   /* ---------- phase 2 (interim): properties, tenancies and the plan, on the account ---------- */
@@ -357,6 +359,81 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     return !!out;
   }
 
+  /* ---------- rent payments (Founder, 29 Dec 2026) ---------- */
+  // The last set-up step: how the landlord gets paid rent. The landlord's own Stripe Connect account, set up on Stripe's
+  // hosted pages (identity and bank details never pass through RentWatch); the same account and configuration as
+  // Settings, Rent payments (src/server/settings.js). Only where rent collection runs (rentOn); never required to
+  // finish. Reached with the set-up's id and token, which name the account: the organisation comes from the set-up row,
+  // never from the request. Open for DRAFT_DAYS from the start of the set-up; after that, Settings.
+  const payRow = (id, token) => {
+    if (!rentOn()) throw notFound();
+    const r = load(id, token);
+    if (!r.user_id || !r.org_id || !r.verified_at) throw bad('Verify your email first.');
+    if (r.created_at < clock() - DRAFT_DAYS * 864e5) throw new HttpError(410, 'Set up rent payments in RentWatch: Settings, Rent payments.');
+    const user = db.get('SELECT id, org_id, email, role FROM users WHERE id = ? AND org_id = ?', r.user_id, r.org_id);
+    if (!user || user.role !== 'owner') throw notFound();
+    return { r, user };
+  };
+  // What the page shows: never more of the bank account than its last digits.
+  const payView = (r, orgId) => {
+    const p = settings.get(orgId).payments, st = p.stripe;
+    const connected = live ? !!st?.chargesEnabled : !!p.payout;
+    const state = connected ? 'connected' : st?.account ? (st.detailsSubmitted ? 'more' : 'pending') : 'none';
+    return { ok: true, state, connected, payoutsEnabled: live ? !!st?.payoutsEnabled : !!p.payout, requirements: (st?.requirements || []).length,
+      last4: p.payout?.last4 || null, methods: p.methods, live, demo: !live && demo, outcome: r.pay_status || null };
+  };
+  const recordPay = (r, outcome, detail) => {
+    if (r.pay_status === outcome) return;
+    db.run('UPDATE onboarding_drafts SET pay_status = ?, updated_at = ? WHERE id = ?', outcome, clock(), r.id);
+    audit(r.user_id, `onboarding.rent_payments_${outcome}`, r.org_id, detail);
+  };
+  // The state, read back from Stripe when the landlord returns from Stripe's pages (the account.updated event may
+  // not have arrived yet). Connected is recorded (and audited) once.
+  async function payments(id, token, { refresh = false } = {}) {
+    const { r } = payRow(id, token);
+    const acct = settings.get(r.org_id).payments.stripe?.account;
+    if (refresh && live && acct) settings.stripeAccountUpdated(await stripe.getAccount(acct));
+    const v = payView(r, r.org_id);
+    if (v.connected) recordPay(r, 'connected', live ? 'Stripe account connected from the set-up page (charges enabled)' : 'demo payout account connected from the set-up page');
+    return v;
+  }
+  // The payment methods tenants are offered: the same choice and check as Settings (at least one on); the rest of the
+  // configuration keeps its current values.
+  async function payMethods(id, token, body) {
+    const { r, user } = payRow(id, token);
+    const p = settings.get(r.org_id).payments;
+    await settings.updatePayments(user, { bank: body?.bank, card: body?.card, bacs: body?.bacs, reminders: p.reminders.enabled, reminderDays: p.reminders.days,
+      payoutInterval: p.payoutSchedule.interval, payoutWeekday: p.payoutSchedule.weekday, payoutMonthDay: p.payoutSchedule.monthDay, descriptor: p.descriptor });
+    return payView(r, r.org_id);
+  }
+  // "Set up with Stripe": creates the organisation's Connect account (or reuses it) and returns Stripe's hosted
+  // onboarding link, which comes back to /start?d=ID&connect=return (or refresh, when the link has expired).
+  async function payConnect(id, token) {
+    const { r, user } = payRow(id, token);
+    if (!live) throw demo ? bad('Use the demo form.') : new HttpError(503, 'Stripe is not configured on this server.');
+    if (payView(r, r.org_id).connected) return payView(r, r.org_id);
+    const org = db.get('SELECT name FROM orgs WHERE id = ?', r.org_id);
+    const { acct } = await settings.ensureStripeAccount(r.org_id, { email: user.email, name: org?.name });
+    const back = `${siteUrl}/start?d=${encodeURIComponent(r.id)}&connect=`;
+    const link = await stripe.onboardingLink(acct, { returnUrl: back + 'return', refreshUrl: back + 'refresh' });
+    audit(r.user_id, 'onboarding.rent_payments_started', r.org_id, 'sent to Stripe’s hosted onboarding from the set-up page');
+    return { ...payView(r, r.org_id), url: link.url };
+  }
+  // Demo servers only: Stripe's page simulated (name, sort code, account number checked; only the last digits kept).
+  function payDemo(id, token, body) {
+    if (live || !demo) throw notFound();
+    const { r, user } = payRow(id, token);
+    settings.connectPayout(user, body || {});
+    recordPay(r, 'connected', 'demo payout account connected from the set-up page');
+    return payView(load(id, token), r.org_id);
+  }
+  // "Set up later": nothing changes; the app shows its not-set-up prompts (dashboard, Settings).
+  function paySkip(id, token) {
+    const { r } = payRow(id, token);
+    if (!payView(r, r.org_id).connected) recordPay(r, 'skipped', 'rent payments left for later from the set-up page');
+    return payView(load(id, token), r.org_id);
+  }
+
   /* ---------- the email code ---------- */
 
   // A fresh 6-digit code replaces any earlier one. Stored hashed; expires in 15 minutes.
@@ -382,7 +459,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
   }
   function verify(id, token, code) {
     const r = load(id, token);
-    if (r.verified_at) return { ok: true, verified: true, account: true, signin, options };
+    if (r.verified_at) return { ok: true, verified: true, account: true, signin, options: opts() };
     if (!awaitingCode(r)) throw bad('Enter your details first.');
     if (!r.code_hash || r.code_expires < clock()) throw bad('This code has expired. Ask for a new one.');
     if (r.code_attempts >= CODE_TRIES) throw new HttpError(429, 'Too many wrong codes. Ask for a new one.');
@@ -407,8 +484,8 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
       return acc;
     });
     audit(a.userId, d.googleSub ? 'user.google_signup' : 'user.signup', a.userId, d.googleSub ? 'landlord account created from the set-up page; email verified with the emailed code, Google account linked' : 'landlord account created from the set-up page; email verified with the emailed code');
-    return { ok: true, verified: true, account: true, name: a.name, email: d.email, signin, options };
+    return { ok: true, verified: true, account: true, name: a.name, email: d.email, signin, options: opts() };
   }
 
-  return { signup, google, setup, checkout, status, demoPay, stripeEvent, finish, resend, verify };
+  return { signup, google, setup, checkout, status, demoPay, stripeEvent, finish, resend, verify, payments, payMethods, payConnect, payDemo, paySkip };
 }

@@ -9,6 +9,9 @@
 // default, the deposit and whether a guarantor is needed), review, then payment (a real Stripe Checkout in test mode
 // during the pilot, confirmed by the server from Stripe) or the free trial. When the set-up completes, each tenant is
 // emailed their invitation. The server is src/server/onboarding.js.
+// Then "Rent payments" (Founder, 29 Dec 2026), after the payment (after Review for the free trial), only where the
+// server runs rent collection (options.rentPayments): the landlord's own Stripe account for rent, set up on Stripe's
+// hosted pages, or "Set up later". It never blocks the set-up: the account is complete before this step.
 // In the self-contained website preview nothing leaves the page: the code is shown on screen, and the Google button
 // simulates a fictional Google account creating the account and jumping to the plan.
 import { useEffect, useRef, useState } from 'react';
@@ -30,14 +33,16 @@ import { readSheet, excelDate } from './sheet.js';
 
 // Query values come from the page address (/start?plan=…, back from Stripe ?d=…&paid=1) or an old #start?… link.
 const query = hash => new URLSearchParams([typeof location !== 'undefined' ? location.search.slice(1) : '', hash.split('?')[1] || ''].filter(Boolean).join('&'));
-const STEPS = ['Your details', 'Verify email', 'Plan', 'Property', 'Tenancies', 'Review', 'Payment'];
-const FIRST_PHASE2 = 2, DONE = STEPS.length; // DONE: the final screen, after the steps
+const ALL_STEPS = ['Your details', 'Verify email', 'Plan', 'Property', 'Tenancies', 'Review', 'Payment', 'Rent payments'];
+// Without rent collection on the server the last step isn't there at all.
+const stepsFor = rentOn => (rentOn ? ALL_STEPS : ALL_STEPS.slice(0, 7));
+const FIRST_PHASE2 = 2, PAY = 6, RENT = 7, DONE = 8; // DONE: the final screen, after the steps
 const HOME = () => (PREVIEW ? 'index.html' : '/');
 const PREVIEW_CODE = '123456';
 const PLANS = { trial: { name: 'Free trial', price: 0, note: `${TRIAL_DAYS} days free, up to ${TRIAL_LIMIT} tenancies, no card` }, basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
 const TRIAL_FULL = `The free trial covers up to ${TRIAL_LIMIT} tenancies. Choose Basic or Premium to add more.`;
 const KEY = 'rw_onboarding_v2', BIND_KEY = 'rw_google_bind';
-const fresh = plan => ({ v: 2, step: 0, plan: PLANS[plan] ? plan : 'basic', me: {}, google: null, server: null, properties: [blankProperty()], tenancies: [] });
+const fresh = plan => ({ v: 3, step: 0, plan: PLANS[plan] ? plan : 'basic', me: {}, google: null, server: null, properties: [blankProperty()], tenancies: [] });
 // Google sign-up starts on the app's address (where Google sends the landlord back to), with a random bind value this
 // page keeps, so only this browser can take the result.
 // On rentwatch.org.uk the app goes with the page's own host (staging stays on staging); elsewhere (localhost) the
@@ -119,12 +124,19 @@ export function fromRows(rows) {
   return { properties, tenancies };
 }
 
-function Progress({ step, trial }) {
-  const pct = Math.round((step / (STEPS.length - 1)) * 100);
+// After the set-up is paid for (or the trial started): rent payments where the server runs them, else the end.
+const afterPay = options => (options?.rentPayments ? RENT : DONE);
+
+function Progress({ step, trial, rentOn }) {
+  // [label, step number]. With rent payments the free trial has no Payment step (it goes from Review to Rent payments);
+  // without them it keeps "Payment (free)" as before.
+  const steps = stepsFor(rentOn).map((s, n) => [trial && s === 'Payment' ? 'Payment (free)' : s, n]).filter(([, n]) => !(trial && rentOn && n === PAY));
+  const at = Math.max(0, steps.findIndex(([, n]) => n >= step));
+  const pct = Math.round((at / (steps.length - 1)) * 100);
   return (
     <div className="ob-progress">
-      <div className="ob-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}><span style={{ width: pct + '%' }} /></div>
-      <ol className="ob-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b className="ob-step-l">{trial && s === 'Payment' ? 'Payment (free)' : s}</b></li>)}</ol>
+      <div className="ob-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Step ${at + 1} of ${steps.length}: ${steps[at][0]}`}><span style={{ width: pct + '%' }} /></div>
+      <ol className={'ob-steps' + (steps.length > 7 ? ' ob-steps-8' : '')}>{steps.map(([s], i) => <li key={s} className={i < at ? 'done' : i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}><span>{i < at ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b className="ob-step-l">{s}</b></li>)}</ol>
     </div>
   );
 }
@@ -167,7 +179,7 @@ export function OnboardPage({ hash = '' }) {
 
 export default function Onboard({ hash }) {
   const initialPlan = query(hash).get('plan');
-  const saved = (() => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } })();
+  const saved = (() => { try { const x = JSON.parse(sessionStorage.getItem(KEY) || 'null'); return x && x.v === 2 && x.step === 7 ? { ...x, v: 3, step: DONE } : x; } catch { return null; } })(); // v2: step 7 was the final screen
   const [d, setD] = useState(() => saved || fresh(initialPlan));
   // Passwords stay in memory only: never in the browser's session storage.
   const [pw, setPw] = useState({ password: '', confirm: '' });
@@ -275,7 +287,7 @@ export default function Onboard({ hash }) {
     setGErr(''); setErr('');
     try { sessionStorage.setItem(GOOGLE_ACCEPT_KEY, '1'); } catch { /* */ }
     if (PREVIEW) { // the preview has no server: a fictional Google account "creates" the account and goes to the plan
-      setD(x => ({ ...x, step: FIRST_PHASE2, google: { email: PREVIEW_GOOGLE.email, preview: true }, email: PREVIEW_GOOGLE.email, name: PREVIEW_GOOGLE.firstName, verified: true, options: { verification: true } }));
+      setD(x => ({ ...x, step: FIRST_PHASE2, google: { email: PREVIEW_GOOGLE.email, preview: true }, email: PREVIEW_GOOGLE.email, name: PREVIEW_GOOGLE.firstName, verified: true, options: { verification: true, rentPayments: true } }));
       setNote(`Preview: a fictional Google account (${PREVIEW_GOOGLE.firstName} ${PREVIEW_GOOGLE.lastName}, ${PREVIEW_GOOGLE.email}) signed up, so there was no email code. Nothing was sent to Google and no account was created.`);
       return;
     }
@@ -287,7 +299,7 @@ export default function Onboard({ hash }) {
     e.preventDefault(); setErr('');
     let l;
     try { l = cleanLandlord({ ...d.me, ...pw }); } catch (x) { return setErr(x.message); }
-    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: 1, options: { verification: true } })); setPw({ password: '', confirm: '' }); return; }
+    if (PREVIEW) { setD(x => ({ ...x, email: l.email, name: l.firstName, code: '', step: 1, options: { verification: true, rentPayments: true } })); setPw({ password: '', confirm: '' }); return; }
     setBusy(true);
     try {
       const r = await api('/signup', { ...d.me, ...pw, email: l.email, plan: d.plan });
@@ -325,9 +337,9 @@ export default function Onboard({ hash }) {
   const startTrial = async () => {
     if (busy) return;
     setErr('');
-    if (PREVIEW) { setD(x => ({ ...x, step: DONE })); return; }
+    if (PREVIEW) { setD(x => ({ ...x, step: afterPay(x.options) })); return; }
     setBusy(true);
-    try { await saveSetup(); const r = await api(`/${d.server.id}/finish`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, step: DONE })); }
+    try { await saveSetup(); const r = await api(`/${d.server.id}/finish`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, options: r.options || x.options, step: afterPay(r.options || x.options) })); }
     catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -339,7 +351,7 @@ export default function Onboard({ hash }) {
       await saveSetup();
       const c = await api(`/${d.server.id}/checkout`, { token: d.server.token });
       if (c.url) { location.href = c.url; return; }
-      if (c.demo) { const r = await api(`/${d.server.id}/demo-pay`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, step: DONE })); }
+      if (c.demo) { const r = await api(`/${d.server.id}/demo-pay`, { token: d.server.token }); setD(x => ({ ...x, signin: r.signin, invites: r.demo?.invites || null, options: r.options || x.options, step: afterPay(r.options || x.options) })); }
     } catch (x) { setErr(x.message); }
     setBusy(false);
   };
@@ -349,6 +361,7 @@ export default function Onboard({ hash }) {
   useEffect(() => {
     const id = back.get('d');
     if (!id || !d.server || d.server.id !== id) return;
+    if (back.get('connect')) return; // back from Stripe's account pages: handled below
     if (back.get('cancelled')) { setD(x => ({ ...x, step: 6 })); setNote('Payment was cancelled. Nothing was charged; you can try again.'); return; }
     if (!back.get('paid')) return;
     let stop = false, tries = 0;
@@ -357,13 +370,83 @@ export default function Onboard({ hash }) {
       if (stop) return;
       try {
         const r = await api(`/${id}/status`, { token: d.server.token });
-        if (r.status === 'claimed') { setNote(''); setD(x => ({ ...x, signin: r.signin, step: DONE })); return; }
+        if (r.status === 'claimed') { setNote(''); setD(x => ({ ...x, signin: r.signin, options: r.options || x.options, step: afterPay(r.options || x.options) })); return; }
       } catch (x) { setErr(x.message); return; }
       if (++tries < 20) setTimeout(check, 2000); else setNote('Stripe hasn\u2019t confirmed the payment yet. Refresh this page in a minute; you won\u2019t be charged twice.');
     };
     check();
     return () => { stop = true; };
   }, [hash]);
+  /* ---------- rent payments: the landlord's Stripe account for rent (only where the server runs rent collection) ---------- */
+
+  const rentOn = !!d.options?.rentPayments;
+  const [pm, setPm] = useState(null); // the server's view: state, last4, methods (never more of the bank account)
+  // The demo's bank form stays in memory only, never in the browser's session storage.
+  const [bank, setBank] = useState(null);
+  const methods = d.methods || pm?.methods || { bank: true, card: true, bacs: false };
+  const setMethod = (k, v) => setD(x => ({ ...x, methods: { ...methods, [k]: v } }));
+  const checkMethods = () => (methods.bank || methods.card || methods.bacs ? '' : 'Keep at least one payment method on.');
+  const payApi = (path, body) => api(`/${d.server.id}/payments${path}`, { token: d.server.token, ...body });
+  const saveMethods = () => (PREVIEW ? null : payApi('/methods', methods));
+  // On the step: the current state from the server (or, back from Stripe, read back from Stripe).
+  useEffect(() => {
+    if (d.step !== RENT || PREVIEW || !d.server) return;
+    const id = back.get('d'), c = back.get('connect');
+    const from = id === d.server.id && c ? c : '';
+    (async () => {
+      try {
+        const r = await payApi('', { refresh: !!from });
+        setPm(r);
+        if (from === 'refresh' && !r.connected) setNote('The Stripe link expired. Choose Continue to Stripe to carry on.');
+        if (from) try { history.replaceState(null, '', location.pathname); } catch { /* */ }
+      } catch (x) { if (x.status === 404) setD(y => ({ ...y, step: DONE })); else setErr(x.message); }
+    })();
+  }, [d.step, hash]);
+  // Back from Stripe's account pages (/start?d=…&connect=return|refresh): straight to this step.
+  useEffect(() => { const id = back.get('d'); if (id && d.server?.id === id && back.get('connect') && d.step !== RENT) setD(x => ({ ...x, step: RENT })); }, [hash]);
+  const connectStripe = async () => {
+    if (busy) return;
+    const e = checkMethods(); if (e) return setErr(e);
+    setErr('');
+    if (PREVIEW || pm?.demo) { setBank({ holder: '', sortCode: '', account: '' }); return; }
+    setBusy(true);
+    try {
+      if (!pm) { const cur = await payApi(''); setPm(cur); if (cur.demo) { setBank({ holder: '', sortCode: '', account: '' }); setBusy(false); return; } }
+      await saveMethods();
+      const r = await payApi('/connect');
+      if (r.url) { location.href = r.url; return; }
+      setPm(r);
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  // Demo and preview: Stripe's page simulated. Only the last digits are kept.
+  const demoConnect = async e => {
+    e.preventDefault(); if (busy) return; setErr('');
+    const holder = bank.holder.trim(), sort = bank.sortCode.replace(/[-\s]/g, ''), acc = bank.account.replace(/\s/g, '');
+    if (!holder) return setErr('Enter the name on the account.');
+    if (!/^\d{6}$/.test(sort)) return setErr('Enter the 6-digit sort code.');
+    if (!/^\d{8}$/.test(acc)) return setErr('Enter the 8-digit account number.');
+    if (PREVIEW) { setPm({ state: 'connected', connected: true, last4: acc.slice(-4), demo: true, methods }); setBank(null); return; }
+    setBusy(true);
+    try { await saveMethods(); setPm(await payApi('/demo-connect', { holder, sortCode: sort, account: acc })); setBank(null); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const rentDone = async () => {
+    if (busy) return;
+    const e = checkMethods(); if (e) return setErr(e);
+    setBusy(true); setErr('');
+    try { if (!PREVIEW) await saveMethods(); setD(x => ({ ...x, rent: 'connected', step: DONE })); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const rentLater = async () => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try { if (!PREVIEW) await payApi('/skip'); } catch { /* never blocks finishing */ }
+    setBank(null); setD(x => ({ ...x, rent: 'later', step: DONE })); setBusy(false);
+  };
+
   const restart = () => { try { sessionStorage.removeItem(KEY); } catch { /* */ } setD(fresh(d.plan)); setPw({ password: '', confirm: '' }); setErr(''); setNote(''); };
   const signinHref = PREVIEW ? appLink('signin') : (d.signin || appLink('signin'));
   const phase1 = d.step < FIRST_PHASE2;
@@ -374,10 +457,10 @@ export default function Onboard({ hash }) {
       <header className="ob-head">
         <p className="ob-kicker">Getting started · {phase1 ? 'Your details' : `${plan.name} plan`}</p>
         <h1>{phase1 ? 'Create your landlord account' : 'Set up your rent accounts'}</h1>
-        <p className="rs-muted">{phase1 ? 'First your details and your email. Then add your properties and tenancies, and choose how to pay.' : 'Add your properties and tenancies. You only pay once you\u2019ve seen the total for your tenancies.'}</p>
+        <p className="rs-muted">{phase1 ? 'First your details and your email. Then add your properties and tenancies, and choose how to pay.' : d.step === RENT ? 'Your account and tenancies are ready. Last step: how your tenants pay you rent.' : 'Add your properties and tenancies. You only pay once you\u2019ve seen the total for your tenancies.'}</p>
         {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Website preview: nothing is charged, no account is created and nothing you type leaves this page.</p>}
       </header>
-      {d.step < DONE && <Progress step={d.step} trial={trial} />}
+      {d.step < DONE && <Progress step={d.step} trial={trial} rentOn={rentOn} />}
       <section className="ob-card" aria-labelledby="ob-title">
         {d.step === 0 && <>
           <h2 id="ob-title">Your details</h2>
@@ -511,11 +594,45 @@ export default function Onboard({ hash }) {
           {PREVIEW ? <>
             <p>Payment is taken by our secure payment provider, Stripe, on the next page. We never see or store your card details.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> In this preview there is no checkout: confirming below simulates a successful payment. Nothing is charged.</p>
-            {Msg()}{Nav({ onNext: () => go(DONE), nextLabel: "Confirm payment (preview)" })}
+            {Msg()}{Nav({ onNext: () => go(afterPay(d.options)), nextLabel: "Confirm payment (preview)" })}
           </> : <>
             <p>You pay on Stripe's secure checkout page; your card details never reach RentWatch. The receipt goes to {d.email || 'your account email'}.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: payments run in Stripe's test mode, so no real money is taken. Use the test card 4242 4242 4242 4242 with any future date and any 3 digits.</p>
             {Msg()}{Nav({ onNext: pay, nextLabel: busy ? 'Opening secure checkout…' : `Pay ${gbp(monthly)} a month with Stripe` })}
+          </>}
+        </>}
+
+        {d.step === RENT && <>
+          <h2 id="ob-title">Rent payments</h2>
+          <p className="ob-lead">Your tenants pay their rent in RentWatch, and the money goes straight to your own account through Stripe, our regulated payment provider.<br />You enter your identity and bank details on Stripe&rsquo;s secure pages, never in RentWatch.</p>
+          {pm?.connected ? <div className="ob-paystate ok" role="status"><Icon name="CircleCheck" size="md" aria-hidden="true" /><div><b>Connected</b><span>Tenants can pay their rent in RentWatch.{pm.last4 ? ` Paid out to the account ending ${pm.last4}.` : ''}{pm.live && !pm.payoutsEnabled ? ' Stripe needs a few more details before it can pay out to your bank.' : ''}{pm.demo || PREVIEW ? ' (Demo: nothing real was connected.)' : ''}</span></div></div>
+            : pm?.state === 'more' || pm?.state === 'pending' ? <div className="ob-paystate wait" role="status"><Icon name="Clock" size="md" aria-hidden="true" /><div><b>{pm.state === 'more' ? 'Stripe needs more information' : 'Not finished on Stripe yet'}</b><span>{pm.requirements ? `Stripe still needs ${pm.requirements} detail${pm.requirements > 1 ? 's' : ''} from you. ` : ''}Tenants can pay in RentWatch once Stripe has switched on payments for your account.</span></div></div> : null}
+          {pm?.live && !pm.connected && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: Stripe runs in test mode, so no real money moves. On Stripe&rsquo;s pages use its test details, never your real bank account.</p>}
+          {!pm?.connected && !bank && <fieldset className="ob-methods">
+            <legend>How tenants can pay you</legend>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.bank} onChange={e => setMethod('bank', e.target.checked)} /> <span>Pay by bank: tenants approve the payment in their banking app. Arrives fastest, lowest fee.</span></label>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.card} onChange={e => setMethod('card', e.target.checked)} /> <span>Debit or credit card, including Apple Pay and Google Pay</span></label>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.bacs} onChange={e => setMethod('bacs', e.target.checked)} /> <span>Direct Debit (Bacs): tenants set up a mandate once. Takes about 3 working days to confirm.</span></label>
+            <p className="ob-hint">Stripe&rsquo;s fees are yours, never the tenant&rsquo;s. Change these, and your payout schedule, any time in Settings, Rent payments.</p>
+          </fieldset>}
+          {bank && <form className="pt-form ob-bank" onSubmit={demoConnect} noValidate>
+            <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> {PREVIEW ? 'Preview' : 'Demo'}: in the live service you do this on Stripe&rsquo;s secure pages, and RentWatch only keeps the last four digits. Use made-up numbers here.</p>
+            <Input label="Name on the account" autoComplete="off" maxLength={120} value={bank.holder} onChange={e => setBank(b => ({ ...b, holder: e.target.value }))} />
+            <div className="ob-pair">
+              <Input label="Sort code" inputMode="numeric" autoComplete="off" placeholder="00-00-00" maxLength={8} value={bank.sortCode} onChange={e => setBank(b => ({ ...b, sortCode: e.target.value }))} />
+              <Input label="Account number" inputMode="numeric" autoComplete="off" maxLength={8} value={bank.account} onChange={e => setBank(b => ({ ...b, account: e.target.value }))} />
+            </div>
+            {Msg()}
+            <div className="ob-nav"><Button variant="tertiary" type="button" onClick={() => { setBank(null); setErr(''); }}>Cancel</Button><Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Connect account'}</Button></div>
+          </form>}
+          {!bank && <>
+            {Msg()}
+            <div className="ob-nav">
+              {pm?.connected ? <span /> : <Button variant="tertiary" onClick={rentLater} disabled={busy}>Set up later</Button>}
+              {pm?.connected ? <Button className="ob-primary" onClick={rentDone} disabled={busy}>Continue</Button>
+                : <Button className="ob-primary" {...(pm?.live ? { icon: 'ExternalLink', iconPosition: 'right' } : {})} onClick={connectStripe} disabled={busy}>{busy ? 'Opening Stripe…' : pm?.state === 'more' || pm?.state === 'pending' ? 'Continue to Stripe again' : 'Set up with Stripe'}</Button>}
+            </div>
+            {!pm?.connected && <p className="ob-hint ob-center">Set up later and your account is ready as it is: tenants can&rsquo;t pay in RentWatch until you connect Stripe in Settings, Rent payments.</p>}
           </>}
         </>}
 
@@ -524,13 +641,15 @@ export default function Onboard({ hash }) {
           <h2 id="ob-title">You're all set{d.name ? `, ${d.name}` : ''}</h2>
           <p>{trial ? `Your ${TRIAL_DAYS}-day free trial has started` : `Your ${plan.name} plan is active`} and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
           <p>We&rsquo;ve emailed {count === 1 ? 'your tenant their invitation' : 'each tenant their invitation'}, with a code and a link to join.{anyVerify ? ' Tenants you are verifying complete their checks, pay the deposit and sign the agreement; we email you when their report is ready.' : ''}</p>
+          {d.rent === 'connected' && <p>Rent payments are set up: your tenants can pay their rent in RentWatch.</p>}
+          {d.rent === 'later' && <p>Rent payments aren&rsquo;t set up yet. Connect Stripe any time in Settings, Rent payments.</p>}
           <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you&rsquo;ll set up an authenticator app.{d.tenancies.some(t => !verifying(t, verifyOn)) ? ' Then finish the set-up of any tenancy you aren\u2019t verifying.' : ''}</p>
           {d.invites?.length > 0 && <div className="ob-preview" role="note"><b>Demo server: no email is sent.</b> Invitation codes: {d.invites.map(i => `${i.name} ${i.code} (postcode ${i.postcode})`).join('; ')}.</div>}
           {PREVIEW && <p className="ob-preview">Preview only: no account was created, nothing was charged and no invitation was sent.</p>}
           <div className="ob-nav">{PREVIEW ? <Button variant="tertiary" onClick={restart}>Start again</Button> : <span />}<a className="iv-btn" href={signinHref} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
         </div>}
       </section>
-      {d.step >= FIRST_PHASE2 && d.step < DONE && !PREVIEW && <p className="ob-later rs-muted">Your account is ready. If you leave now, sign in to RentWatch any time and add your properties and tenancies there.</p>}
+      {d.step >= FIRST_PHASE2 && d.step < RENT && !PREVIEW && <p className="ob-later rs-muted">Your account is ready. If you leave now, sign in to RentWatch any time and add your properties and tenancies there.</p>}
     </div>
   );
 }

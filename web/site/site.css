@@ -718,3 +718,21 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-card button[role="combobox"], .ob-card .ob-row button.flex { white-space: nowrap; }
 .ob-card button[role="combobox"] > span, .ob-card .ob-row button.flex > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) { .ob-row:not(.ob-ten) { grid-template-columns: 1fr; } }
+
+/* Rent payments, the last set-up step (Founder, 29 Dec 2026). */
+.ob-lead { margin: 0; line-height: 1.6; }
+.ob-methods { border: 1px solid var(--nok-color-border-default); border-radius: 14px; padding: 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ob-methods legend { font-weight: 600; font-size: 14px; padding: 0 4px; }
+.ob-methods .ob-hint { margin: 0; }
+.ob-paystate { display: flex; gap: 12px; align-items: flex-start; border-radius: 14px; padding: 12px 14px; }
+.ob-paystate div { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.ob-paystate b { font-size: 15px; font-weight: 600; }
+.ob-paystate.ok { background: var(--nok-color-background-success); color: var(--nok-color-text-success); }
+.ob-paystate.wait { background: var(--nok-color-background-warning); color: var(--nok-color-text-warning); }
+.ob-paystate span { color: var(--nok-color-text-primary); }
+.ob-bank { display: flex; flex-direction: column; gap: 12px; }
+.ob-center { text-align: center; margin: 0; }
+/* Eight steps with Rent payments: slightly tighter, so the progress still fits on one line in the card. */
+.ob-steps.ob-steps-8 { gap: 6px; }
+.ob-steps.ob-steps-8 li { gap: 4px; font-size: 12px; }
+.ob-steps.ob-steps-8 li span { width: 20px; height: 20px; font-size: 11px; }

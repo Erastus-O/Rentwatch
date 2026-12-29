@@ -158,7 +158,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // verification area runs: here, or on the website project when the area isn't held back (the website has no document
   // key; the app that serves the tenant does).
   const setupVerification = verificationOpt !== false && !heldBack(process.env.RW_HOLD_BACK).has('verification') && (!!verification || process.env.RW_SURFACE === 'site');
-  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl, audit: (...a) => ops.audit(...a), appLink: hash => `${appUrl}/app#${hash}`, appUrl, verification: setupVerification, identity: !!verification?.identityOn });
+  // The set-up's "Rent payments" step (Founder, 29 Dec 2026) only where rent collection runs: with Stripe (a test key;
+  // never a live one) and the operations switch rent_collection on, or simulated on a demo server without Stripe. The
+  // switch is off by default and on production, so production's set-up is unchanged.
+  const stripeLiveKey = /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '');
+  const setupRentPayments = () => (stripe.enabled ? !stripeLiveKey && ops.isOn('rent_collection') : !!demo);
+  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, settings, rentPayments: setupRentPayments, demo, siteUrl, audit: (...a) => ops.audit(...a), appLink: hash => `${appUrl}/app#${hash}`, appUrl, verification: setupVerification, identity: !!verification?.identityOn });
   // Stripe Identity events come through the signed platform webhook and the Stripe inbox; only a server running the
   // adapter processes them (others leave them in the inbox).
   if (verification?.identityOn) collections.setIdentityHandler(ev => verification.identityEvent(ev));
@@ -721,6 +726,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/v1/onboarding/:id/status', ({ params, body }) => onboarding.status(params.id, body.token), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/demo-pay', ({ params, body }) => onboarding.demoPay(params.id, body.token), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/finish', ({ params, body }) => onboarding.finish(params.id, body.token), { auth: false, bodyLimit: 4096 });
+  // The "Rent payments" step: the landlord's Stripe account for rent (only where rent collection runs; 404 otherwise).
+  route('POST', '/api/v1/onboarding/:id/payments', ({ params, body }) => onboarding.payments(params.id, body.token, { refresh: body.refresh === true }), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/methods', ({ params, body }) => onboarding.payMethods(params.id, body.token, body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/connect', ({ params, body }) => onboarding.payConnect(params.id, body.token), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/demo-connect', ({ params, body }) => onboarding.payDemo(params.id, body.token, body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/skip', ({ params, body }) => onboarding.paySkip(params.id, body.token), { auth: false, bodyLimit: 2048 });
   // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
   const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const iroute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, u: inv.context(cookies(args.req).rw_inv) }), { auth: false, bodyLimit: 8192, ...opts });
