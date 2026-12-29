@@ -702,8 +702,8 @@ export function LandlordVerification({ t }) {
       {j && <JourneyLandlord j={j} t={t} openDialog={openDialog} />}
 
       <Panel title="Right to Rent">
-        <Note>{s.rtrNotice}</Note>
-        {s.identity && <Note>{s.identity.notRightToRent}</Note>}
+        {/* The explanation folds up (Founder, 29 Dec 2026); the wording is unchanged (Legal). */}
+        <Details summary="About Right to Rent checks"><Note>{s.rtrNotice}</Note>{s.identity && <Note>{s.identity.notRightToRent}</Note>}</Details>
         {s.rightToRent.length ? <Tbl label="Right to Rent records" cols={[{ h: 'Adult' }, { h: 'Route' }, { h: 'Result' }, { h: 'Checked' }, { h: 'Follow-up (only you see this)' }]} rows={s.rightToRent.map(r => [r.person, V.rtrMethodLabel(r.method), V.rtrResultLabel(r.result), `${fD(r.checkedOn)} by ${r.by}`, r.followUp ? fD(r.followUp) : '—'])} /> : <p>No check recorded yet.</p>}
         {!['released'].includes(s.stage) && <Row><Btn onClick={rtr}>Record a check</Btn></Row>}
       </Panel>
