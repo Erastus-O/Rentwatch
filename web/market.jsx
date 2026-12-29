@@ -63,11 +63,12 @@ export function Marketplace() {
 
   return (
     <>
+      {/* The Premium notice sits above the title (Founder, 29 Dec 2026). */}
+      {!premium && <PremiumGate what="Listing homes" go={go} />}
       <div className="top">
         <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where renters can ask a question or book a viewing in the times you open.</Note></div>
         <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
-      {!premium && <PremiumGate what="Listing homes" go={go} />}
       <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
         [L.filter(l => l.status === 'draft').length, 'Drafts'],
