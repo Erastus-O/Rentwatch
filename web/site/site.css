@@ -710,3 +710,5 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-regfold[open] > summary.ob-regsum { margin-bottom: 8px; }
 .ob-regfold > summary.ob-regsum:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; border-radius: 6px; }
 .ob-regshort { margin: 0 0 8px; }
+.ob-google-accept { margin: 8px 0 0; font-size: 12px; color: var(--nok-color-text-secondary); text-align: center; } .ob-google-accept a { color: var(--nok-color-text-brand); }
+.obp .ob-primary:disabled { opacity: .45 !important; cursor: not-allowed; }

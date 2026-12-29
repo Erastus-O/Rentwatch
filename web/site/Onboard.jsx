@@ -50,7 +50,9 @@ const randomBind = () => { const a = new Uint8Array(24); crypto.getRandomValues(
 const PRIVACY_URL = 'https://rentwatch.org.uk/#privacy';
 // Legal's wording (29 Dec 2026).
 const GOOGLE_SIGNUP_NOTE = 'Google tells us your name, email address and Google account ID. We create your account straight away; you can add the rest of your details in Settings.';
-const TICK_FIRST = 'Tick the box above first.';
+// Choosing Sign up with Google is the acceptance (Founder, 29 Dec 2026): the tick box only covers Continue. A Google
+// account doesn't prove age (they open from 13 in the UK), so the line under the button says what clicking confirms.
+const GOOGLE_ACCEPT_KEY = 'rw_onboard_google_terms';
 const EXISTS_MSG = 'You already have a RentWatch account with this email. Sign in instead.';
 const GOOGLE_SIGNUP_ERRORS = {
   unverified: 'Google hasn\u2019t verified that email address. Fill in the form instead.',
@@ -59,7 +61,7 @@ const GOOGLE_SIGNUP_ERRORS = {
   limited: 'Too many attempts. Try again in a minute.',
   off: 'Sign up with Google isn\u2019t available right now. Fill in the form instead.',
   failed: 'Sign up with Google didn\u2019t work. Try again, or fill in the form.',
-  terms: 'Tick \u201cI\u2019m 18 or over, I accept the terms and I have read the privacy notice\u201d, then choose Sign up with Google again.',
+  terms: 'Choose Sign up with Google again to confirm you\u2019re 18 or over and accept the terms.',
 };
 const PREVIEW_GOOGLE = { firstName: 'Sam', lastName: 'Newcomer', email: 'sam.newcomer@example.com' }; // FICTIONAL
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -254,7 +256,8 @@ export default function Onboard({ hash }) {
     (async () => {
       setBusy(true);
       try {
-        if (!d.me.terms) { setGErr('terms'); setBusy(false); return; }
+        let accepted = false; try { accepted = sessionStorage.getItem(GOOGLE_ACCEPT_KEY) === '1'; sessionStorage.removeItem(GOOGLE_ACCEPT_KEY); } catch { /* */ }
+        if (!accepted) { setGErr('terms'); setBusy(false); return; }
         const g = await api('/google', { handle, bind, plan: d.plan, terms: true });
         setD(x => ({ ...x, step: FIRST_PHASE2, server: { id: g.id, token: g.token }, google: { email: g.email }, email: g.email, name: g.firstName, verified: true, options: g.options || {}, me: { terms: true } }));
         setNote(`Your account is ready. You signed up with Google as ${g.email}. Add your business name, phone and registration number later in Settings.`);
@@ -266,7 +269,7 @@ export default function Onboard({ hash }) {
   const googleStart = e => {
     e.preventDefault();
     setGErr(''); setErr('');
-    if (!d.me.terms) return setErr(TICK_FIRST);
+    try { sessionStorage.setItem(GOOGLE_ACCEPT_KEY, '1'); } catch { /* */ }
     if (PREVIEW) { // the preview has no server: a fictional Google account "creates" the account and goes to the plan
       setD(x => ({ ...x, step: FIRST_PHASE2, google: { email: PREVIEW_GOOGLE.email, preview: true }, email: PREVIEW_GOOGLE.email, name: PREVIEW_GOOGLE.firstName, verified: true, options: { verification: true } }));
       setNote(`Preview: a fictional Google account (${PREVIEW_GOOGLE.firstName} ${PREVIEW_GOOGLE.lastName}, ${PREVIEW_GOOGLE.email}) signed up, so there was no email code. Nothing was sent to Google and no account was created.`);
@@ -392,16 +395,16 @@ export default function Onboard({ hash }) {
               <label className="ob-check"><input type="checkbox" checked={!!d.me.noRegistration} onChange={e => setMe('noRegistration', e.target.checked)} /> {REG_NOTICE.notYet}</label>
               {showRegNotice(d.me) && RegNotice()}
             </div>
-            {/* One terms box for both ways to sign up: above Continue and Sign up with Google (Founder, 29 Dec 2026). */}
+            {/* The tick box covers Continue (manual sign-up) and enables it (Founder, 29 Dec 2026). */}
             <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.me.terms} onChange={e => { setErr(''); setD(x => ({ ...x, me: { ...x.me, terms: e.target.checked, adult: e.target.checked, privacy: e.target.checked } })); }} /> <span>I'm 18 or over, I accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and I have read the <a href={HOME() + '#privacy'} target="_blank" rel="noopener">privacy notice</a>.</span></label>
             {Msg()}
-            <Button className="ob-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Continue'}</Button>
+            <Button className="ob-primary" type="submit" disabled={busy || !d.me.terms}>{busy ? 'Please wait…' : 'Continue'}</Button>
           </form>
           {/* Sign up with Google sits below Continue and needs the terms box above (Founder, 29 Dec 2026). No form
               field is needed: the account is created from Google and the rest is added in Settings. */}
           <p className="ob-or" aria-hidden="true">or</p>
-          <button type="button" className="ob-google" onClick={googleStart} disabled={busy || !d.me.terms} aria-describedby={d.me.terms ? 'ob-gnote' : 'ob-gtick ob-gnote'}><GoogleG /><span>Sign up with Google</span></button>
-          {!d.me.terms && <p className="ob-hint ob-gtick" id="ob-gtick">{TICK_FIRST}</p>}
+          <button type="button" className="ob-google" onClick={googleStart} disabled={busy} aria-describedby="ob-gaccept ob-gnote"><GoogleG /><span>Sign up with Google</span></button>
+          <p className="ob-google-accept" id="ob-gaccept">By choosing Sign up with Google, you confirm you&rsquo;re 18 or over, accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and have read the <a href={PRIVACY_URL} target="_blank" rel="noopener">privacy notice</a>.</p>
           <p className="ob-google-note" id="ob-gnote">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account (FICTIONAL) creates the account; nothing is sent to Google.' : ''}</p>
         </>}
 
