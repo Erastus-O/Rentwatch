@@ -736,3 +736,12 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .tbl [role=row] > .col-sticky, .tbl-hrow > .col-sticky { position: sticky; right: 0; z-index: 1; background: var(--nok-color-background-surface); box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .12); }
 .tbl [role=row].row-draft > .col-sticky { background: var(--nok-color-background-warning); }
 @media (max-width: 760px) { .tbl [role=row] > .col-sticky { position: static; box-shadow: none; background: transparent; } }
+/* Row "more" menu (Founder, 29 Dec 2026) */
+.row-more { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); color: var(--nok-color-text-primary); cursor: pointer; }
+.row-more:hover, .row-more[aria-expanded=true] { background: var(--nok-color-background-sunken); }
+.row-more:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
+.row-menu { z-index: 80; background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 12px; box-shadow: var(--rw-shadow-raised); padding: 4px; }
+.row-menu-item.danger [role=menuitem], .row-menu-item.danger [role=menuitem] * { color: var(--nok-color-text-error); }
+.row-menu-item.off [role=menuitem], .row-menu-item.off [role=menuitem] * { color: var(--nok-color-text-tertiary) !important; cursor: not-allowed; }
+.row-menu-item [role=menuitem] { border-radius: 8px; cursor: pointer; }
+.row-menu-item [role=menuitem]:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: -2px; }

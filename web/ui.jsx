@@ -19,6 +19,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { ModalHeader } from '@nokgridcore/ui/modal-header';
 import { ModalBody } from '@nokgridcore/ui/modal-body';
 import { ModalFooter } from '@nokgridcore/ui/modal-footer';
+import { MenuItem } from '@nokgridcore/ui/menu-item';
 
 /* ---------- buttons ---------- */
 // kind: primary (main action), secondary (normal), tertiary (quiet), link (inline, small)
@@ -243,5 +244,47 @@ export function PremiumGate({ what, go }) {
     <Gate tone="info"><b>{what} is part of Premium.</b> Premium also covers the processing fee on rent. Switch in Settings, Subscription; existing adverts and bookings stay visible.{' '}
       <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>See plans</Btn>
     </Gate>
+  );
+}
+
+/* ---------- a row's "more" menu (Founder, 29 Dec 2026): a ⋯ button that opens its actions ---------- */
+// items: [{ label, icon, onSelect, disabled, hint (shown on hover), danger }]. The menu is placed on the page (not inside the table,
+// which may scroll or clip), closes on Escape, a click outside or a choice, and returns focus to the button.
+export function RowMenu({ label = 'Actions', items }) {
+  const [at, setAt] = useState(null);
+  const btn = useRef(null), menu = useRef(null);
+  const close = (refocus = true) => { setAt(null); if (refocus) btn.current?.focus(); };
+  const toggle = () => {
+    if (at) return close();
+    const r = btn.current.getBoundingClientRect(), w = 200;
+    const below = innerHeight - r.bottom > items.length * 44 + 24;
+    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, r.right - w)), top: below ? r.bottom + 6 : null, bottom: below ? null : innerHeight - r.top + 6, width: w });
+  };
+  useEffect(() => {
+    if (!at) return;
+    const away = e => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) close(false); };
+    const key = e => { if (e.key === 'Escape') close(); };
+    const gone = () => close(false);
+    setTimeout(() => menu.current?.querySelector('[role=menuitem]:not([aria-disabled=true])')?.focus(), 0);
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', key); addEventListener('scroll', gone, true); addEventListener('resize', gone);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); removeEventListener('scroll', gone, true); removeEventListener('resize', gone); };
+  }, [at]);
+  return (
+    <>
+      <button type="button" ref={btn} className="row-more" aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={toggle}>
+        <Icon name="MoreHorizontal" size="sm" aria-hidden="true" />
+      </button>
+      {at && createPortal(
+        <div ref={menu} className="row-menu" role="menu" aria-label={label} style={{ position: 'fixed', left: at.left, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', width: at.width }}
+          onKeyDown={e => { if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); const all = [...menu.current.querySelectorAll('[role=menuitem]:not([aria-disabled=true])')]; const i = all.indexOf(document.activeElement); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus(); }}>
+          {items.map(it => (
+            <div key={it.label} className={'row-menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' off' : '')} title={it.disabled ? it.hint : undefined}>
+              <MenuItem role="menuitem" tabIndex={it.disabled ? -1 : 0} aria-disabled={it.disabled || undefined} size="sm" showLabel showLeadingIcon={!!it.icon} icon={it.icon} label={it.label} state={it.disabled ? 'disabled' : 'default'}
+                onClick={() => { if (it.disabled) return; close(false); it.onSelect(); }}
+                onKeyDown={e => { if (!it.disabled && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); close(false); it.onSelect(); } }} />
+            </div>
+          ))}
+        </div>, document.body)}
+    </>
   );
 }
