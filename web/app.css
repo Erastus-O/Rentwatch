@@ -839,3 +839,6 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
   .bk-cal-head h2 { order: -1; flex-basis: 100%; text-align: left; }
 }
 @media (max-width: 760px) { .tbl .bk-nowrap { white-space: normal; overflow-wrap: anywhere; } } /* stacked rows on phones: long emails wrap */
+/* Sidebar items sit inside the sidebar, clear of its edge line (Founder, 29 Dec 2026) */
+.side .sidebar .flex.flex-col > a, .side .sidebar .flex.flex-col > [role=menuitem],
+.nav-drawer .sidebar .flex.flex-col > a, .nav-drawer .sidebar .flex.flex-col > [role=menuitem] { width: calc(100% - 16px) !important; margin-inline: 8px; }
