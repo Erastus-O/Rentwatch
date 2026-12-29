@@ -6,7 +6,7 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { isPremium, T0, fD, fT, gbp, invLabel, currentInventory, INV_TYPES, INV_PRICES, INV_DESC, INV_PAY } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, PremiumGate } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, PremiumGate, StepProgress } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
 import { RepairList, RepairFlow, RepairDetail } from './repairs.jsx';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
@@ -194,9 +194,9 @@ function BookFlow({ homes, done, pre }) {
         <div>
           <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={done}>Back</Btn>
           <h1>Book an inventory</h1>
-          <ol className="stepnames" aria-label="Steps">{stepNames.map((s, k) => <li key={s} className={k < at ? 'done' : k === at ? 'now' : ''} aria-current={k === at ? 'step' : undefined}>{k + 1}. {s}</li>)}</ol>
         </div>
       </div>
+      <StepProgress steps={stepNames} at={at} label="Booking progress" />
 
       {b.step === 0 && (
         <Panel title="What type of inventory?">

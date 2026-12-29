@@ -10,7 +10,7 @@ import {
 } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, StepProgress } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC, viewDocument } from './documents.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
@@ -257,8 +257,8 @@ export function RepairFlow({ homes, done, pre }) {
       <div className="top"><div>
         <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={done}>Back</Btn>
         <h1>{rep ? 'Book the reported repair' : 'Book a repair'}</h1>
-        <ol className="stepnames" aria-label="Steps">{STEPS.map((s, k) => <li key={s} className={k < b.step ? 'done' : k === b.step ? 'now' : ''} aria-current={k === b.step ? 'step' : undefined}>{k + 1}. {s}</li>)}</ol>
       </div></div>
+      <StepProgress steps={STEPS} at={b.step} label="Booking progress" />
 
       {b.step === 0 && (
         <Panel title="What needs fixing?">

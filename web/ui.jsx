@@ -289,3 +289,20 @@ export function RowMenu({ label = 'Actions', items, children, className = 'row-m
     </>
   );
 }
+
+/* ---------- step progress (Founder, 29 Dec 2026): the same look as Get started on the website ---------- */
+// One bar, then each step with a numbered circle (a tick once done, plum for the current step). No "Step 4 of 7" line:
+// the bar's label says it for screen readers.
+export function StepProgress({ steps, at, label = 'Progress' }) {
+  const pct = steps.length > 1 ? Math.round((at / (steps.length - 1)) * 100) : 100;
+  return (
+    <div className="sp">
+      <div className="sp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${label}: step ${at + 1} of ${steps.length}, ${steps[at]}`}><span style={{ width: pct + '%' }} /></div>
+      <ol className="sp-steps">{steps.map((s, i) => (
+        <li key={s} className={i < at ? 'done' : i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>
+          <span className="sp-dot">{i < at ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b>{s}</b>
+        </li>))}
+      </ol>
+    </div>
+  );
+}

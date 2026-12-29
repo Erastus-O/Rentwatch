@@ -1,7 +1,6 @@
 // Landlord screens: portfolio, setup wizard, evidence overview, billing and guide.
 import { useEffect, useState } from 'react';
 import { Chip } from '@nokgridcore/ui/chip';
-import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import { Tooltip } from '@nokgridcore/ui/tooltip';
 import {
   EVID, PLANS, PLAN_FEATURES, planOf, planCost, TRIAL_DAYS, TRIAL_LIMIT, T0, gbp, fD, fT, bal, evStatus, evTag, urgency, tags, nextAction,
@@ -9,7 +8,7 @@ import {
 } from '../src/shared/domain.js';
 import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim, StepProgress } from './ui.jsx';
 import { DocumentBlock } from './documents.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES, IDENTITY_LANDLORD_SWITCH } from '../src/shared/verification.js';
 
@@ -401,8 +400,7 @@ function SetupStep({ t, s }) {
           <Btn kind="tertiary" onClick={() => go('portfolio', { step: null })}>Save and exit</Btn>
         </Row>
       </div>
-      <ProgressStepped className="progress" totalSteps={STEPS.length} currentStep={s + 1} showLabel label={`Step ${s + 1} of ${STEPS.length}: ${STEPS[s]}`} showPercentage={false} aria-label="Setup progress" />
-      <ol className="stepnames" aria-hidden="true">{STEPS.map((n, i) => <li key={n} className={i < s ? 'done' : i === s ? 'now' : ''}>{n}</li>)}</ol>
+      <StepProgress steps={STEPS} at={s} label="Setup progress" />
       <form className="panel" onSubmit={submit} noValidate>
         {body}
         <p className="err" role="alert">{err}</p>

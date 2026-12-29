@@ -842,3 +842,16 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 /* Sidebar items sit inside the sidebar, clear of its edge line (Founder, 29 Dec 2026) */
 .side .sidebar .flex.flex-col > a, .side .sidebar .flex.flex-col > [role=menuitem],
 .nav-drawer .sidebar .flex.flex-col > a, .nav-drawer .sidebar .flex.flex-col > [role=menuitem] { width: calc(100% - 16px) !important; margin-inline: 8px; }
+/* Step progress, matching Get started (Founder, 29 Dec 2026) */
+.sp { margin: 0 0 var(--nok-space-4); }
+.sp-bar { height: 8px; background: var(--nok-color-background-sunken); border-radius: 999px; overflow: hidden; }
+.sp-bar span { display: block; height: 100%; background: var(--rw-pink); border-radius: 999px; transition: width .3s ease; }
+.sp-steps { list-style: none; display: flex; justify-content: space-between; gap: 10px; padding: 0; margin: 12px 0 0; }
+.sp-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--nok-color-text-secondary); white-space: nowrap; min-width: 0; }
+.sp-steps li b { font-weight: 400; }
+.sp-dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--nok-color-background-sunken); font-size: 12px; flex: none; }
+.sp-steps li.on { color: var(--nok-color-text-primary); }
+.sp-steps li.on b { font-weight: 600; }
+.sp-steps li.on .sp-dot { background: var(--rw-primary); color: var(--nok-color-text-white); }
+.sp-steps li.done .sp-dot { background: var(--rw-pink-tint-2); color: var(--nok-color-text-brand); }
+@media (max-width: 760px) { .sp-steps li:not(.on) b { display: none; } .sp-steps { justify-content: flex-start; } }
