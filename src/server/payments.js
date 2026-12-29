@@ -19,16 +19,20 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
   const row = r => { const d = r.status === 'succeeded' && disputeOf(r.id); return { id: r.id, tenancyId: r.tenancy_id, amount: r.amount, method: r.method, status: d === 'open' ? 'disputed' : d === 'lost' ? 'reversed' : r.status, failure: r.failure || '', t: r.created_at, updated: r.updated_at }; };
   const forTenancy = tid => db.all('SELECT * FROM payments WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 50', tid).map(row);
 
-  function create(user, tid, body) {
+  // opts.firstRent: the first month's rent of a full-journey tenancy (src/server/verification-journey.js), paid after
+  // both signatures and before the rent account opens: exactly one month's rent, to the landlord's own account.
+  function create(user, tid, body, opts = {}) {
     if (user.role !== 'tenant' || user.tenancy_id !== tid) throw notFound();
     const t = repo.load(tid);
-    if (!t || t.status !== 'active') throw bad('Payments are only possible on an active tenancy.');
+    const first = !!(opts.firstRent && hooks.firstRentAllowed?.(t));
+    if (!t || (t.status !== 'active' && !first)) throw bad('Payments are only possible on an active tenancy.');
     const cfg = settings.payConfig(t.orgId);
     if (!cfg.enabled) throw bad("Your landlord hasn't switched on payments in RentWatch yet. Pay the way you usually do.");
     if (!cfg.methods.includes(body.method)) throw bad('Choose one of the payment methods offered.');
     const amount = pence(body.amount);
     if (!Number.isFinite(amount) || amount < MIN_PAYMENT) throw bad(`Enter an amount of at least ${gbp(MIN_PAYMENT)}.`);
-    if (amount > maxPayment(t)) throw bad(`The most you can pay at once is ${gbp(maxPayment(t))}: what you owe plus one month's rent.`);
+    if (first && amount !== t.rent) throw bad(`The first payment is one month\u2019s rent: ${gbp(t.rent)}.`);
+    if (!first && amount > maxPayment(t)) throw bad(`The most you can pay at once is ${gbp(maxPayment(t))}: what you owe plus one month's rent.`);
     if (!live && !demo) throw new HttpError(503, "Online payments aren't switched on in this build yet.");
     const start = () => db.tx(() => {
       const open = db.get(`SELECT * FROM payments WHERE tenancy_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1`, tid);
@@ -81,7 +85,8 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
       }
       let entryId = null, status = 'succeeded', note = '';
       repo.mutate(p.tenancy_id, t => {
-        if (t.status !== 'active') { status = 'failed'; note = 'The tenancy is no longer active, so the payment must be refunded.'; return; }
+        const first = t.status !== 'active' && !!hooks.firstRentAllowed?.(t);
+        if (t.status !== 'active' && !first) { status = 'failed'; note = 'The tenancy is no longer active, so the payment must be refunded.'; return; }
         const toward = towards(t, p.amount);
         const e = repo.addEntry(t, { type: 'receipt', p: -p.amount, d: T0(), ref: t.ref, src: 'Paid in RentWatch (' + payLabel(p.method).toLowerCase() + ')', sourceEvent: 'pay:' + id }, 'RentWatch');
         if (!e) return;
@@ -89,6 +94,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
         repo.audit({ orgId: t.orgId, tid: t.id, actor: t.tenant.name, text: `Paid ${gbp(p.amount)} in RentWatch by ${payLabel(p.method).toLowerCase()}. Balance now ${gbp(Math.max(0, bal(t)))}${bal(t) < 0 ? ` with ${gbp(-bal(t))} in credit` : ''}.`, vis: 'shared', rev: t.rev });
         if (t.legal?.reviewer) repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text: 'Account changed during legal review. Reviewer alerted; earlier approvals lapse.', rev: t.rev });
         repo.sync(t, { now: 'short' }); // a part payment of rent due counts as a shortfall at once
+        if (first) hooks.firstRentPaid?.(t); // the deposit too? then the rent account opens
         // Every payment gets a numbered receipt: in the tenant's notifications, by email, and as a PDF.
         const say = (text, vis = 'shared') => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch', text, vis, rev: t.rev });
         receipts?.issue(t, { amount: p.amount, method: payLabel(p.method), paidOn: T0(), paymentId: id, entryId: e.id, toward },

@@ -59,11 +59,12 @@ records each adult's Right to Rent check and decides with reasons, and the tenan
 recorded as signed and the initial rent recorded. It runs only where the release area `verification` is not held back
 and `VERIFY_DOC_KEY` is set (`docs/tenant-verification.md`).
 
-Tenancies created by the landlord set-up follow the full tenant journey (Founder, 29 Dec 2026): the tenant's details
-when joining (the invitation's email read-only), the checks (including a credit check after consent, simulated), the
-deposit (sandbox custodial deposit scheme only), the tenancy agreement signed in RentWatch (DRAFT template,
-`src/shared/tenancy-agreement.js`), a deterministic assessment summary, and Approve, which starts the tenancy and puts
-the signed agreement in both sides' documents (`docs/tenant-verification.md`, "The full tenant journey").
+Tenancies created by the landlord set-up follow the full tenant journey (Founder, 29 Dec 2026, reworked on Legal's
+memo): the tenant's details when joining (the invitation's email read-only), the checks (including an optional soft
+credit search after consent, simulated), the tenancy agreement signed by a tick (Legal's DRAFT template, with the
+landlord's address for service from the start), the RentWatch summary, the landlord's "Approve and sign", then the
+deposit (sandbox custodial scheme only) and the first month's rent (to the landlord's own account), after which the
+rent account opens (`docs/tenant-verification.md`, "The full tenant journey").
 
 ## Sign in using Google
 

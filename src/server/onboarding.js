@@ -107,7 +107,11 @@ export function cleanDraft(body, { verification = false } = {}) {
   // The scope the app's first setup step asks (England, assured periodic, one named tenant, monthly rent, the landlord
   // or authorised): confirmed once at Review for the tenancies that skip the app's setup (verification).
   if (tenancies.some(t => t.verify) && body.scope !== true) throw bad('Confirm at Review that each tenancy is in England, an assured periodic tenancy with one named adult tenant and monthly rent, and that you are the landlord or authorised to act for them.');
-  return { plan, properties, tenancies, scope: tenancies.some(t => t.verify) };
+  // The landlord's address for service (s.48 Landlord and Tenant Act 1987): in the agreement the tenant signs, so it is
+  // needed before the invitation goes (Founder decision on Legal's point J2). Kept in Settings, Business details.
+  const serviceAddress = str(String(body.serviceAddress ?? '').replace(/\s+/g, ' '), 300);
+  if (tenancies.some(t => t.verify) && serviceAddress.length < 10) throw bad('Enter your address for service: an address in England or Wales where your tenants can send you notices. It appears in the tenancy agreement.');
+  return { plan, properties, tenancies, scope: tenancies.some(t => t.verify), serviceAddress };
 }
 // A payment reference the tenant can use: the tenant's surname and a short random part.
 const refFor = name => (String(name).split(/\s+/).pop().replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 8) || 'RENT') + '-' + randomBytes(3).toString('hex').toUpperCase();
@@ -342,6 +346,11 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
         }
         repo.create(tdoc);
         created.push(tdoc.id);
+      }
+      // The address for service goes into Settings before any invitation is sent (it is in the agreement).
+      if (d.serviceAddress) {
+        const sr = db.get('SELECT doc FROM org_settings WHERE org_id = ?', orgId), sd = sr ? JSON.parse(sr.doc) : {};
+        db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify({ ...sd, business: { ...(sd.business || {}), noticeAddress: d.serviceAddress } }), ts);
       }
       billing.ensure(orgId);
       if (r.plan !== 'trial') billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end }); // the trial started with the account

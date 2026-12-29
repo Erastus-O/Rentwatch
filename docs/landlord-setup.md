@@ -59,7 +59,7 @@ payment), `POST /:id/checkout` (Stripe subscription Checkout, test mode; receipt
   start date that isn't after today can't be verified, and an unset choice is on only for a future start), the
   **deposit** (empty means the cap; at most 5 weeks' rent, or 6 where the annual rent is £50,000 or more:
   `depositCap` in `src/shared/domain.js`, enforced by the page and the server) and **Ask for a guarantor**.
-- **Review:** when any tenancy is verified, one box confirms the scope the app's first setup step asks (England, assured
+- **Review:** when any tenancy is verified, the landlord gives their **address for service** in England or Wales (it is in the agreement the tenant signs; saved in Settings, Business details, before the invitations go), and one box confirms the scope the app's first setup step asks (England, assured
   periodic, one named adult tenant, monthly rent, the landlord or authorised), because those tenancies skip the app's
   setup.
 - **On completion** (payment confirmed, or the free trial), once: the properties, tenancies and paid plan are attached,

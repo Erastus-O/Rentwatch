@@ -34,6 +34,8 @@ export const STAGES = {
   declined: ['Declined', 't-mute'],
   lapsed: ['Lapsed (no reply to a request)', 't-mute'],
   approved: ['Approved: record the signed agreement', 't-info'],
+  // Full journey: both have signed; the tenant pays the deposit (to the scheme) and the first rent (to the landlord).
+  agreed: ['Signed by both: waiting for the deposit and first rent', 't-info'],
   signed: ['Agreement signed: record the initial rent', 't-info'],
   released: ['Tenancy started', 't-ok'],
 };
@@ -99,7 +101,7 @@ export const MAX_TV_BYTES = 3 * 1024 * 1024;
 export const EVIDENCE_TYPES = {
   right_to_rent: [['rtr_copy', 'Copy of my document, for my landlord to compare with the original']],
   identity: [['passport', 'Passport'], ['driving_licence', 'Photocard driving licence'], ['national_id', 'National identity card'], ['other_photo_id', 'Other photo identity document']],
-  address: [['council_tax', 'Council tax bill'], ['utility_bill', 'Utility bill'], ['tenancy_agreement', 'Tenancy agreement'], ['other', 'Other document (cover up anything not needed)'], ['address_bank_statement', 'Bank statement (cover up the transactions: only your name, address and the date are needed)']],
+  address: [['council_tax', 'Council tax bill'], ['utility_bill', 'Utility bill'], ['tenancy_agreement', 'Tenancy agreement'], ['other', 'Other document (cover up anything not needed)'], ['address_bank_statement', 'Bank statement (cover up the transactions and account numbers)']],
   employment: [['contract', 'Contract or offer letter'], ['employer_letter', 'Letter from my employer']],
   income: [['payslip', 'Payslip (up to 3 recent)'], ['p60', 'P60'], ['tax_return', 'Tax return or tax calculation (SA302)'], ['accounts', 'Accounts'], ['pension', 'Pension statement'], ['benefit_letter', 'Benefit or award letter'], ['student_finance', 'Student finance letter'], ['bank_statement', 'Other evidence: bank statement (redacted, up to 3 months)']],
   credit: [['credit_summary', 'Credit report summary page']],
@@ -129,40 +131,60 @@ export const STEP_NOTICES = {
 // The full journey's notices where they differ (Founder 29 Dec 2026). Legal reviews the wording before release.
 export const STEP_NOTICES_FULL = {
   ...STEP_NOTICES,
-  start: 'Your landlord has asked you to complete some checks before your tenancy starts. Your landlord sees what you upload and our summary, and decides whether to go ahead. RentWatch does not decide and never charges you. After your checks you pay the deposit, which goes to an approved deposit protection scheme, and sign the tenancy agreement.',
+  start: 'Your landlord has asked you to complete some checks before your tenancy starts. Your landlord sees what you upload and the RentWatch summary, and decides whether to go ahead. RentWatch does not decide and never charges you. After your checks you read and sign the tenancy agreement. Once your landlord approves and signs too, you pay the deposit (it goes to an approved deposit protection scheme) and your first month\u2019s rent (it goes to your landlord).',
   identity: 'Confirm who you are: with Stripe, our identity check provider, or by uploading an identity document for your landlord to look at. Both are free and treated the same.',
   right_to_rent: 'Your landlord must check the right to rent of every adult who will live in the home, in the same way. Give your share code, or upload your document for your landlord to compare with the original. RentWatch does not check Right to Rent: your landlord makes the Home Office check and records it. We do not ask your nationality.',
-  address: 'Upload one recent document showing your name and current address: a utility bill, a council tax bill or a bank statement. On a bank statement you can cover up the transactions: only your name, address and the date are needed.',
-  employment: 'Tell us about your current work. If you are not working at the moment, say so: it is not a reason on its own to refuse you.',
-  income: 'Your annual gross income: what you earn in a year before tax, from all sources (including benefits, pensions and student finance). You can add a payslip or letter if you want to, covering up anything not needed.',
+  // Legal's short notices (memo 29 Dec 2026, section 5.7).
+  address: 'Upload one recent document showing your name and current address: a utility bill, a council tax bill or a bank statement, dated in the last 3 months. If you use a bank statement, cover up the transactions and account numbers. We only need your name, address, the bank\u2019s name and the date. Only your landlord sees it. We delete it 6 months after the decision if you do not move in, or 60 days after your first rent is recorded if you do.',
+  employment: 'Tell us about your work. Your employer, your job and how long you have worked there, or that you are self-employed, retired, studying or not working. You can upload a contract, an offer letter or a recent payslip. We will not contact your employer unless you agree. Only your landlord sees this.',
+  income: 'Your yearly income before tax. Include all regular income: wages, self-employment, pensions, benefits, student finance and any other support. You do not need to say what type of benefit you get: the amount, who pays it and how often are enough. We compare your income with the rent to give your landlord a reference figure. It is not a pass or fail, and your landlord must consider your circumstances.',
   guarantor: 'A guarantor agrees to pay the rent if you cannot. Only add someone who has agreed. Your landlord may contact them. Only your landlord sees their details.',
-  submit: 'Check your evidence is genuine and your own. After you send it, you pay the deposit and sign the tenancy agreement. You can still add or correct evidence until your landlord decides.',
+  submit: 'Check your evidence is genuine and your own. After you send it, you read and sign the tenancy agreement. You can still add or correct evidence until your landlord decides.',
 };
 export const notices = o => (isFull(o) ? STEP_NOTICES_FULL : STEP_NOTICES);
 
-/* ---------------- credit risk check (full journey; Founder 29 Dec 2026) ----------------
-   Consent first: a separate, unticked box with the notice. Then a check through the credit provider adapter
-   (src/server/credit-check.js). In test mode the provider is SIMULATED: no credit reference agency is contacted
-   (LIVE.credit_provider_live stays false). RentWatch keeps only the outcome summary below: never a score, and never a
-   pass or fail word to the landlord. Not agreeing is recorded and never blocks sending the checks.
-   TODO-LEGAL: Legal is writing the final wording; everything in CREDIT_CHECK is a placeholder for review. */
-export const CREDIT_NOTICE_VERSION = 'RW-TV-CREDIT-2026-12-29-DRAFT';
+/* ---------------- credit risk check (full journey; Founder 29 Dec 2026; Legal memo 29 Dec 2026, section 5) ----------------
+   Optional, consent first (a separate, unticked box with Legal's wording), a SOFT search only. Then the credit provider
+   adapter (src/server/credit-check.js). In test mode the provider is SIMULATED: no search is made and nothing is sent to
+   a credit reference agency (LIVE.credit_provider_live stays false). The tenant sees the result first and can add an
+   explanation; the landlord sees it only once the tenant shares it, and then only facts: name linked to the current
+   address, public records in the last 6 years (type, date, amount, satisfied or not), limited UK credit history. Never a
+   score, band, colour, risk level, pass or fail. Not agreeing is recorded neutrally and never blocks sending. */
+export const CREDIT_NOTICE_VERSION = 'RW-TV-CREDIT-2026-12-29-v0.1';
+export const CREDIT_AGENCY = 'the credit reference agency (simulated in test mode)';
 export const CREDIT_CHECK = Object.freeze({
-  title: 'Credit risk check',
-  notice: 'Your landlord has asked for a credit check. If you agree, RentWatch asks a credit reference agency for a summary of your credit file: county court judgments, insolvencies and defaults. It does not affect your credit score in a way other lenders see. Your landlord sees a short summary only, never a score. Not having a UK credit history is not a reason to refuse you. You can say no: your landlord is told only that you did not agree, and you can still send your checks.',
-  consent: 'I agree to a credit check about me for this tenancy application, as described above.',
-  decline: 'I don\u2019t agree to a credit check',
-  testMode: 'Test mode: no credit reference agency is contacted. The result is simulated and is not about you.',
-  draft: 'Draft wording (TODO-LEGAL): Legal is finalising this notice.',
+  title: 'Credit check (optional)',
+  intro: `Your landlord would like a credit check. If you agree, RentWatch will ask ${CREDIT_AGENCY} to search your credit file using your name, date of birth and your addresses for the last 3 years.`,
+  points: [
+    'It is a soft search. It leaves a record on your credit file that only you can see. It does not affect your credit score, and lenders cannot see it.',
+    'What we look at: whether your name is linked to your addresses, and public records in the last 6 years, such as county court judgments, bankruptcy, debt relief orders and individual voluntary arrangements.',
+    'What your landlord sees: a short list of those facts. Not a credit score, and not a pass or fail.',
+    'You see it first. You can add an explanation before your landlord sees it. If something is wrong, you can ask the agency to correct it, free of charge.',
+    'You do not have to agree. You can upload your own credit report instead, offer a guarantor, or simply say no. RentWatch\u2019s terms require your landlord to consider your application either way. Not having a UK credit history is not a reason to refuse you.',
+    'We keep the result for 30 days after your landlord\u2019s decision. The agency keeps a record of the search: see its privacy notice. How we use your information: rentwatch.org.uk/#privacy',
+  ],
+  consent: `I agree to RentWatch carrying out a soft credit search with ${CREDIT_AGENCY} for this application. I can withdraw before the search is made.`,
+  agree: 'Agree and continue', decline: 'No thanks, show me the other options',
+  simulated: 'Simulated check: no search was made and no information was sent to a credit reference agency.',
+  share: 'Share with my landlord', explainLabel: 'Your explanation (optional): anything your landlord should know about this result',
 });
-// Outcome summaries (the only thing kept). Neutral facts for the landlord; no score, rank, pass or fail.
-export const CREDIT_OUTCOMES = Object.freeze({
-  no_records: 'No county court judgments, insolvencies or defaults were found.',
-  records_found: 'One or more records were found (for example a default or a county court judgment). Ask your tenant about them: a past record is not on its own a reason to refuse.',
-  no_file: 'No UK credit history was found. This is common (for example for people new to the UK or renting for the first time) and is not a reason to refuse.',
-});
-export const creditLandlordLine = a => a?.declined ? 'Credit risk check: your tenant did not agree to a credit check.'
-  : a?.result ? `Credit risk check${a.result.simulated ? ' (simulated, test mode)' : ''}: ${CREDIT_OUTCOMES[a.result.outcome] || 'completed.'}` : 'Credit risk check: not yet answered.';
+const money = p => '\u00a3' + (Number(p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+// The facts from a result (the only thing shown). result: { nameLinked, records: [{ type, date, amount, satisfied }], limitedHistory, simulated }.
+export function creditFacts(result) {
+  if (!result) return [];
+  const f = [`Name linked to current address: ${result.nameLinked ? 'yes' : 'not found'}`];
+  f.push(result.records?.length ? `Public records in the last 6 years: ${result.records.map(r => `${r.type}, ${r.date}, ${money(r.amount)}, ${r.satisfied ? 'satisfied' : 'not satisfied'}`).join('; ')}` : 'Public records in the last 6 years: none found');
+  if (result.limitedHistory) f.push('Limited UK credit history. This is not a reason to refuse.');
+  return f;
+}
+// What the landlord sees: nothing until the tenant shares; the facts with the tenant's explanation; or a neutral decline.
+export function creditLandlordLine(a) {
+  if (a?.declined) return 'Credit check: your tenant chose not to have a credit check.';
+  if (a?.result && a.sharedAt) return `Credit check (soft search${a.result.simulated ? ', simulated in test mode' : ''}, ${new Date(a.result.checkedAt).toISOString().slice(0, 10)}): ${creditFacts(a.result).join('. ')}.${a.explanation ? ` Your tenant\u2019s explanation: ${a.explanation}` : ''}`;
+  return 'Credit check: not shared yet.';
+}
+// Kept for older callers: outcome keys of the sandbox.
+export const CREDIT_OUTCOMES = Object.freeze({ no_records: 'none found', records_found: 'records found', no_file: 'limited history' });
 
 // The report shows each check as one of these. Right to Rent has its own words (section 6.2: never "verified").
 export const REPORT_STATUS = {
@@ -302,7 +324,7 @@ export function missingFor(kind, a = {}, docCount = 0, opts = {}) {
     switch (kind) {
       case 'address': need(a.currentAddress, 'Your current address'); need(a.evidence, 'How you will show your address'); if (a.evidence === 'explain') need(a.explanation, 'An explanation'); break;
       case 'income': need(a.annualGross > 0 || a.noIncome, 'Your annual gross income, or tick that you have no regular income'); if (a.noIncome) need(a.note, 'A short note (for example savings or a guarantor)'); break;
-      case 'credit': need(a.declined || (a.consentAt && a.result), 'Your answer about the credit check'); break;
+      case 'credit': need(a.declined || (a.consentAt && a.result && a.sharedAt), a.result ? 'Share the result with your landlord (you can add an explanation first)' : 'Your answer about the credit check'); break;
       case 'guarantor':
         if (!guarantorNeeded(opts.condition, opts)) need(a.provide, 'Whether you have a guarantor');
         if (a.provide === 'yes' || guarantorNeeded(opts.condition, opts)) { need(a.name, 'The guarantor\u2019s name'); need(EMAIL_OK(a.email), 'The guarantor\u2019s email'); need(a.relationship, 'How you know them'); need(a.consent, 'Confirmation that the guarantor agrees'); }

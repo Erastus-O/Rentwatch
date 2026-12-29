@@ -65,7 +65,8 @@ const STATIC = {
 const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
-const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/password$|verification\/)/;
+// (Full journey: finishing or cancelling the tenant's own first-rent payment, which they start under /api/verification/.)
+const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/password$|verification\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
 // A tenant invited when the landlord's set-up finished (website /start, phase 2), whose tenancy the landlord hasn't
 // confirmed yet (no verification): they see only that their landlord is finishing the set-up.
 const setupWaiting = t => !!(t && t.status === 'draft' && t.fromOnboarding && !t.lettings && !t.verify?.required);
@@ -144,7 +145,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const identity = verifyOn && idCfg.on ? makeStripeIdentity({ secretKey: identityOpt.secretKey ?? stripeOpts?.secretKey ?? process.env.STRIPE_SECRET_KEY, fetchImpl: identityOpt.fetchImpl, apiBase: identityOpt.apiBase, returnUrl: `${appUrl}/app#verify-return` }) : null;
   const verification = verifyOn
     ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
-      stripe, stripeKey: stripeOpts?.secretKey || '', appUrl, journeyAdapters: verificationJourney || {} }) : null;
+      payments, settings, journeyAdapters: verificationJourney || {} }) : null;
+  // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
+  if (verification) payments.setHooks({ firstRentAllowed: t => verification.journey.firstRentAllowed(t), firstRentPaid: t => verification.journey.onRentPaid(t) });
   // Landlord set-up (website /start). Phase 2 offers "Verify this tenant before letting" (on by default) where the
   // verification area runs: here, or on the website project when the area isn't held back (the website has no document
   // key; the app that serves the tenant does).
@@ -198,8 +201,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }
   // The landlord only sees the tenant's Universal Credit while the tenant gives them access.
   const ucForOwner = t => ucAccess(t) === 'shared' ? { ...t.uc, access: 'shared' } : { access: ucAccess(t) };
-  // After a full-journey tenancy starts, the landlord is asked for the inventory report until a check-in report is there.
-  const inventoryDue = (t, docs) => !!(t.inventoryPrompt && t.status === 'active' && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
+  // Full journey: from "Approve and sign", before or at move-in (the start date), until a check-in report is there.
+  const inventoryDue = (t, docs) => !!(t.inventoryPrompt && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
   const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs) }; };
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
@@ -642,7 +645,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
 
   // Landlord settings
   route('PUT', '/api/settings/profile', ({ user, body }) => { ownerOnly(user); settings.updateProfile(user, body); return { ok: true }; });
-  route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); return { ok: true }; });
+  route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); verification?.journey.landlordDetailsChanged(user.org_id); return { ok: true }; });
   route('PUT', '/api/settings/payments', async ({ user, body }) => { ownerOnly(user); await settings.updatePayments(user, body); return { ok: true }; });
   // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
   route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });
@@ -852,7 +855,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   });
 
   // Documents (check-in and check-out reports)
-  route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); return { ok: true, document: documents.upload(user, params.id, body) }; },
+  route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); const document = documents.upload(user, params.id, body); if (body.kind === 'checkin' && verification) verification.journey.onInventoryUploaded(repo.load(params.id)); return { ok: true, document }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
   route('POST', '/api/tenancies/:id/tenant/repairs/:rid/photos', ({ user, params, body }) => { access(user, params.id, ['tenant']); return { ok: true, document: documents.addRepairPhoto(user, params.id, params.rid, body) }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });

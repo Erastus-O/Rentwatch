@@ -177,11 +177,11 @@ export const PROVIDERS = Object.freeze({
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
-const FINAL = ['approved', 'signed', 'released'];
+const FINAL = ['approved', 'agreed', 'signed', 'released'];
 const STEPUP_MS = 15 * 60e3;
 const GRANT_MAX_HOURS = 24;
 
-export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey, demo = false, clock = now, appLink = h => `/app#${h}`, ctxFor, identity = null, identitySettings = V.IDENTITY_SETTINGS, stripe = null, stripeKey = '', appUrl = '', journeyAdapters = {} }) {
+export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey, demo = false, clock = now, appLink = h => `/app#${h}`, ctxFor, identity = null, identitySettings = V.IDENTITY_SETTINGS, stripe = null, stripeKey = '', appUrl = '', journeyAdapters = {}, payments = null, settings = null }) {
   const S = makeDocSealer(docKey);
   db.exec(SCHEMA);
   // A staff member opening verification documents needs a second person's approval, for a limited time (C11).
@@ -271,7 +271,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   const auditT = (t, actor, text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor, text, vis, rev: t.rev });
   // The full tenant journey (src/server/verification-journey.js): deposit, agreement, credit check, assessment, activation.
   const J = makeJourney(db, { S, repo, outbox, clock, demo, forTenant, forOwner, rowsOf, currentReport, refreshReport: t => refreshReport(t), reportInputs: t => reportInputs(t), tellTenant, tellLandlord, auditT, message, ctxFor,
-    stripe, stripeKey, appUrl, ...journeyAdapters });
+    payments, settings, billing, ...journeyAdapters });
 
   /* ---------- views ---------- */
   function checksView(t, rows, docs, { tenant }) {
@@ -358,6 +358,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     const type = String(body.type || '');
     if (!(V.EVIDENCE_TYPES[kind] || []).some(([k]) => k === type)) throw bad('Choose what kind of document this is.');
     if (type === 'bank_statement' && kind === 'income' && !body.redacted) throw bad('Cover up account numbers and spending first, and tick that the statement is redacted. Up to 3 months only.');
+    if (type === 'address_bank_statement' && !body.redacted) throw bad('Cover up the transactions and account numbers first, and tick that you have covered up information that isn\u2019t needed.');
     const raw = String(body.data || '').replace(/^data:[^,]*,/, '');
     if (!raw || !/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw bad('The file could not be read. Try again.');
     let buf = Buffer.from(raw, 'base64');
@@ -718,7 +719,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     });
   }
 
-  function decide(user, tid, body) {
+  function decide(user, tid, body, meta = {}) {
     const outcome = String(body.outcome || '');
     if (!['APPROVE', 'REQUEST_EVIDENCE', 'CONDITIONAL', 'DECLINE'].includes(outcome)) throw bad('Choose a decision.');
     const allowed = V.reasonsFor(outcome).map(r => r[0]);
@@ -737,7 +738,8 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       if (Number(body.reportVersion) !== report.version) throw conflict(`The report has changed since you opened it (now version ${report.version}). Review the current version, then decide.`, { stale: true, currentVersion: report.version });
       if (outcome === 'DECLINE' && reasons.includes('D5') && !t.verify.condition) throw bad('No condition was set, so "condition not met" can’t be a reason.');
       const full = J.isFull(t);
-      if (outcome === 'APPROVE') { const b = V.approvalBlockers(report.content, full ? J.blockersExtra(t) : {}); if (b.length) throw new HttpError(422, b.join(' ')); }
+      if (outcome === 'APPROVE') { const b = full ? J.approveBlockers(t, report) : V.approvalBlockers(report.content); if (b.length) throw new HttpError(422, b.join(' ')); }
+      if (outcome === 'APPROVE' && full && body.confirm !== true) throw bad('Tick the box to confirm you have reviewed the evidence, recorded Right to Rent and approve and sign.');
       const deadline = ['REQUEST_EVIDENCE', 'CONDITIONAL'].includes(outcome) ? (isDate(body.deadline) && body.deadline > T0() ? body.deadline : addDays(T0(), 14)) : null;
       if (outcome === 'REQUEST_EVIDENCE' || (outcome === 'CONDITIONAL' && reasons[0] === 'evidence_by_date')) {
         const shown = new Set(report.content.checks.map(c => c.kind));
@@ -748,14 +750,15 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
           else db.run(`INSERT INTO tv_checks (id, tenancy_id, kind, state, answers, review, review_note, review_by, review_at, updated_at, created_at) VALUES (?,?,?, 'draft', ?, 'requested', ?,?,?,?,?)`, uid(), t.id, k, S.seal({}), explanation, user.name, clock(), clock(), clock());
         }
       }
+      const decisionId = uid();
       db.run('INSERT INTO tv_decisions (id, tenancy_id, report_version, outcome, reasons, explanation, detail, by_name, by_user, at) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        uid(), t.id, report.version, outcome, JSON.stringify(reasons), S.seal(explanation), alternatives || checks.length ? S.seal({ alternatives, checks, deadline }) : null, user.name, user.id, clock());
+        decisionId, t.id, report.version, outcome, JSON.stringify(reasons), S.seal(explanation), alternatives || checks.length ? S.seal({ alternatives, checks, deadline }) : null, user.name, user.id, clock());
       const said = `${reasons.map(V.reasonLabel).join('; ')}. ${explanation}`;
       let activation = null;
       if (outcome === 'APPROVE' && full) {
-        // Full journey: approval fills in the landlord's details, stores the signed agreement and starts the tenancy.
-        t.verify.stage = 'approved';
-        activation = J.activate(t, user, body);
+        // Full journey: "Approve and sign" adds the landlord's signature and stores the executed agreement; the tenant
+        // then pays the deposit and the first rent (src/server/verification-journey.js).
+        activation = J.approve(t, user, body, { decisionId, reportVersion: report.version, ip: meta.ip, userAgent: meta.userAgent });
       } else if (outcome === 'APPROVE') {
         t.verify.stage = 'approved';
         tellTenant(t, 'Your landlord has approved your verification', 'Next, your landlord arranges the tenancy agreement with you and records it as signed, then records your first rent. Your rent account opens after that.', `approve:${t.id}:${report.version}`);
@@ -774,7 +777,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       }
       auditT(t, user.name, `Verification decision on report version ${report.version}: ${V.OUTCOMES.find(o => o[0] === outcome)[1]} (${reasons.join(', ')}).`);
       t.rev++;
-      return { ok: true, stage: t.verify.stage, reportVersion: report.version, ...(activation ? { activated: true, agreement: { documentId: activation.documentId, hash: activation.hash } } : {}) };
+      return { ok: true, stage: t.verify.stage, reportVersion: report.version, ...(activation ? { agreed: true, agreement: { documentId: activation.documentId, hash: activation.hash } } : {}) };
     });
   }
 
@@ -998,8 +1001,8 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     });
     await seedJourney(owner, properties);
   }
-  // A fictional full-journey tenancy (landlord set-up) at the landlord-report stage: checks sent, deposit protected in the
-  // sandbox scheme, agreement signed. The landlord still records Right to Rent, then approves.
+  // A fictional full-journey tenancy (landlord set-up) at the landlord-report stage: checks sent and the agreement signed.
+  // The landlord still records Right to Rent, then approves and signs; the deposit and first rent come after that.
   async function seedJourney(owner, properties) {
     const P = DEMO_JOURNEY, name = `${P.firstName} ${P.lastName}`;
     const hash = await hashPassword(P.password);
@@ -1026,14 +1029,17 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       doc('address', 'utility_bill', 'utility-bill-november.pdf', ['Utility bill (fictional)', `${name}, 5 Example Court, Leeds`]);
       put('employment', { status: 'employed', employer: 'Fictional Design Studio Ltd', jobTitle: 'Designer', since: '2021-09-01', note: '' });
       put('income', V.cleanAnswers('income', { annualGross: '42000' }));
-      put('credit', { consentAt: ts - 2 * 864e5, consentVersion: V.CREDIT_NOTICE_VERSION, declined: false, result: { ref: 'crd_sbx_demo', outcome: 'no_records', simulated: true, checkedAt: ts - 2 * 864e5 } });
+      put('credit', { consentAt: ts - 2 * 864e5, consentVersion: V.CREDIT_NOTICE_VERSION, declined: false, sharedAt: ts - 2 * 864e5 + 6e5, explanation: '', result: { ref: 'crd_sbx_demo', search: 'soft', simulated: true, checkedAt: ts - 2 * 864e5, nameLinked: true, records: [], limitedHistory: false } });
       put('guarantor', V.cleanAnswers('guarantor', { provide: 'no' }));
       const tt = repo.load(t.id);
       refreshReport(tt);
       repo.save(tt, t.rev);
       repo.audit({ orgId: owner.org_id, tid: t.id, actor: owner.name, text: 'Set-up completed on the website; invitation sent (FICTIONAL demo).' });
     });
-    J.demoComplete(repo.load(tid));
+    // The demo landlord's address for service (FICTIONAL), needed in the agreement the tenant signs.
+    const sr = db.get('SELECT doc FROM org_settings WHERE org_id = ?', owner.org_id), sd = sr ? JSON.parse(sr.doc) : {};
+    if (!sd.business?.noticeAddress) db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, owner.org_id, JSON.stringify({ ...sd, business: { ...(sd.business || {}), noticeAddress: '1 Fictional Office Row, Leeds LS1 4AA (FICTIONAL)' } }), clock());
+    { const tl = repo.load(tid); J.demoSign(tl, tl.tenantUser); }
     repo.mutate(tid, t => { J.maybeReady(t); t.rev++; });
   }
 
@@ -1065,11 +1071,18 @@ export function mountVerification({ route, sroute, Vf, sendNow }) {
   // Full tenant journey (landlord set-up tenancies): credit check, deposit, agreement.
   const J = Vf.journey;
   route('POST', '/api/verification/credit/check', ({ user, body: b }) => J.creditCheck(user, b), body);
+  route('POST', '/api/verification/credit/share', ({ user, body: b }) => J.creditShare(user, b), body);
   route('POST', '/api/verification/credit/decline', ({ user }) => J.creditDecline(user), body);
+  route('GET', '/api/verification/agreement', ({ user }) => J.tenantAgreement(user));
+  route('POST', '/api/verification/agreement/shown', ({ user, body: b }) => J.shown(user, b), body);
+  route('POST', '/api/verification/agreement/sign', withSend(({ user, body: b, ip, req }) => J.sign(user, b, { ip, userAgent: req.headers['user-agent'] })), body);
+  route('POST', '/api/verification/agreement/withdraw', withSend(({ user }) => J.withdraw(user)), body);
+  // After both signatures: the deposit (custodial scheme, sandbox) and the first month's rent (to the landlord).
   route('POST', '/api/verification/deposit/pay', ({ user }) => J.depositPay(user), { ...body, async: true });
   route('POST', '/api/verification/deposit/confirm', withSend(({ user, body: b }) => J.depositConfirm(user, b)), { ...body, async: true });
-  route('GET', '/api/verification/agreement', ({ user }) => J.tenantAgreement(user));
-  route('POST', '/api/verification/agreement/sign', withSend(({ user, body: b }) => J.sign(user, b)), body);
+  route('POST', '/api/verification/rent/pay', ({ user, body: b }) => ({ ok: true, payment: J.rentPay(user, b) }), { ...body, async: true });
+  route('GET', '/api/verification/inventory', ({ user }) => J.inventoryDocument(user));
+  route('POST', '/api/verification/inventory/comment', withSend(({ user, body: b }) => J.inventoryComment(user, b)), body);
   route('GET', '/api/verification/tenancies/:id/agreement', ({ user, params }) => J.ownerAgreement(user, params.id));
   route('POST', '/api/verification/tenancies/:id/terms', withSend(({ user, params, body: b }) => J.changeTerms(user, params.id, b)), body);
   // Landlord (organisation owner)
@@ -1080,7 +1093,7 @@ export function mountVerification({ route, sroute, Vf, sendNow }) {
   route('POST', '/api/verification/tenancies/:id/right-to-rent', ({ user, params, body: b }) => Vf.recordRtr(user, params.id, b), body);
   route('POST', '/api/verification/tenancies/:id/adults', ({ user, params, body: b }) => Vf.adults(user, params.id, b), body);
   route('POST', '/api/verification/tenancies/:id/reference', withSend(({ user, params, body: b }) => Vf.recordReference(user, params.id, b)), body);
-  route('POST', '/api/verification/tenancies/:id/decision', withSend(({ user, params, body: b }) => Vf.decide(user, params.id, b)), body);
+  route('POST', '/api/verification/tenancies/:id/decision', withSend(({ user, params, body: b, ip, req }) => Vf.decide(user, params.id, b, { ip, userAgent: req.headers['user-agent'] })), body);
   route('POST', '/api/verification/tenancies/:id/lapse', withSend(({ user, params, body: b }) => Vf.lapse(user, params.id, b)), body);
   route('POST', '/api/verification/tenancies/:id/reopen', withSend(({ user, params, body: b }) => Vf.reopen(user, params.id, b)), body);
   route('POST', '/api/verification/tenancies/:id/review-outcome', withSend(({ user, params, body: b }) => Vf.reviewOutcome(user, params.id, b)), body);

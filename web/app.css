@@ -667,7 +667,7 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 /* No photo on sign-in, sign-up and invitation screens (Founder, 29 Dec 2026): the card sits centred on the blush page. */
 .auth-page { grid-template-columns: minmax(0, 500px) !important; gap: 0 !important; }
 /* The full tenant journey (web/verification.jsx): progress, and the tenancy agreement overlay. */
-.tj-phases { list-style: none; margin: var(--nok-space-3) 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--nok-space-2); }
+.tj-phases { list-style: none; margin: var(--nok-space-3) 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--nok-space-2); }
 .tj-phases li { display: flex; align-items: center; gap: var(--nok-space-2); padding: var(--nok-space-2) var(--nok-space-3); border-radius: var(--nok-radius-md, 8px); background: var(--nok-color-background-sunken, rgba(0,0,0,.03)); font-size: 14px; color: var(--nok-color-text-secondary); }
 .tj-phases li span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--nok-color-border-strong, #bbb); font-size: 12px; flex-shrink: 0; }
 .tj-phases li.done { color: var(--nok-color-text-success, #1a7f37); }

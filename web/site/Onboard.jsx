@@ -306,9 +306,9 @@ export default function Onboard({ hash }) {
   /* ---------- phase 2 (interim): today's steps, on the account ---------- */
 
   const anyVerify = d.tenancies.some(t => verifying(t, verifyOn));
-  const saveSetup = () => api(`/${d.server.id}/setup`, { token: d.server.token, plan: d.plan, properties: d.properties, scope: anyVerify ? !!d.scope : undefined,
+  const saveSetup = () => api(`/${d.server.id}/setup`, { token: d.server.token, plan: d.plan, properties: d.properties, scope: anyVerify ? !!d.scope : undefined, serviceAddress: anyVerify ? d.serviceAddress || '' : undefined,
     tenancies: d.tenancies.map(t => ({ ...t, rent: String(rentNum(t.rent)), ...(verifyOn ? { verify: verifying(t, verifyOn), deposit: String(t.deposit ?? '').trim() === '' ? '' : String(rentNum(t.deposit)), guarantor: verifying(t, verifyOn) && !!t.guarantor } : { verify: undefined, deposit: undefined, guarantor: undefined }) })) });
-  const checkReview = () => (anyVerify && !d.scope ? 'Tick to confirm the tenancies are in scope before you continue.' : '');
+  const checkReview = () => (anyVerify && String(d.serviceAddress || '').trim().length < 10 ? 'Enter your address for service: an address in England or Wales where your tenants can send you notices.' : anyVerify && !d.scope ? 'Tick to confirm the tenancies are in scope before you continue.' : '');
   // Free trial: no payment; the properties and tenancies go straight into the account.
   const startTrial = async () => {
     if (busy) return;
@@ -478,6 +478,10 @@ export default function Onboard({ hash }) {
           <table className="ob-table"><thead><tr><th>Property</th><th>Tenant</th><th>Rent</th><th>Start</th><th>Due</th>{verifyOn && <th>Before letting</th>}</tr></thead><tbody>
             {d.tenancies.map(t => { const p = d.properties.find(q => q.id === t.propertyId); const v = verifying(t, verifyOn); const dep = String(t.deposit ?? '').trim() === '' ? capFor(t.rent) : Math.round(rentNum(t.deposit) * 100); return <tr key={t.id}><td>{t.unit ? `${t.unit}, ` : ''}{p?.address}<div className="rs-muted">{p?.postcode}</div></td><td>{t.name}<div className="rs-muted">{t.email}</div></td><td>{gbp(Math.round(rentNum(t.rent) * 100))}</td><td>{t.start || '—'}</td><td>Day {t.dueDay}</td>{verifyOn && <td>{v ? <>Checks, deposit {pounds2(dep)}{t.guarantor ? ', guarantor' : ''}, agreement</> : 'No checks (already living there)'}</td>}</tr>; })}
           </tbody></table>
+          {anyVerify && <div className="ob-reg">
+            <Input label="Your address for service (England or Wales)" autoComplete="street-address" maxLength={300} value={d.serviceAddress || ''} onChange={e => setD(x => ({ ...x, serviceAddress: e.target.value }))} />
+            <p className="ob-hint">Where your tenants can send you notices, including court papers. It appears in the tenancy agreement your tenant signs (section 48 of the Landlord and Tenant Act 1987). It can be a business or agent’s address in England or Wales. You can change it in Settings.</p>
+          </div>}
           {anyVerify && <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.scope} onChange={e => setD(x => ({ ...x, scope: e.target.checked }))} /> <span>Each tenancy I&rsquo;m verifying is in England, an assured periodic tenancy with one named adult tenant and rent paid monthly, and I&rsquo;m the landlord or authorised to act for them.</span></label>}
           <p className="rs-muted">When you finish, we email each tenant their invitation code and a link to join.</p>
           <div className="ob-sum">

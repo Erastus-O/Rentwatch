@@ -13,7 +13,7 @@ import { gbp, fD, fT, T0 } from '../src/shared/domain.js';
 import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Tag, Gate, Banner, KeyVals, DataTable, Details, Fields, useValues, trim } from './ui.jsx';
-import { readFile } from './documents.jsx';
+import { readFile, DocumentBlock } from './documents.jsx';
 import { inviteDialog } from './owner.jsx';
 
 const statusTag = s => { const [l, c] = V.REPORT_STATUS[s] || [s === 'submitted' ? 'Complete' : s === 'not_started' ? 'Not started' : s, s === 'submitted' ? 't-info' : 't-mute']; return <Tag c={c}>{l}</Tag>; };
@@ -144,6 +144,7 @@ export function TenantVerification() {
 function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, setUI }) {
   useStripeReturn();
   useDepositReturn(!!v.journey);
+  const { openDialog } = useApp();
   const j = v.journey;
   return (
     <>
@@ -154,9 +155,12 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
       {j && <JourneyPhases j={j} />}
       <Note>{v.notices.start}</Note>
       {j ? <JourneyStatus v={v} j={j} /> : <TenantStatus v={v} />}
-      {j && j.canPay && <DepositPanel j={j} />}
-      {j && j.deposit.status === 'protected' && <DepositProtected d={j.deposit} />}
-      {j && (j.canSign || j.agreement.signed || j.agreement.needsResign) && <AgreementPanel j={j} />}
+      {j && j.agreed && <PayPanel j={j} />}
+      {j && j.agreed && j.deposit.status === 'protected' && <DepositProtected d={j.deposit} />}
+      {j && j.agreed && <TenantInventory inv={j.inventory} />}
+      {j && j.agreed && <Panel title="Your tenancy agreement"><Gate tone="ok" title="Signed by you and your landlord">Your landlord signed on {fT(j.agreement.landlordSignedAt)}. The signed agreement and its completion certificate go into Your documents when your rent account opens.</Gate><Row><Btn kind="link" icon="FileText" iconPosition="left" onClick={() => openAgreement(openDialog, j.agreement)}>Read the signed agreement</Btn></Row></Panel>}
+      {j && !j.agreed && (j.canSign || j.agreement.signed || j.agreement.needsResign || j.agreement.withdrawn) && <AgreementPanel j={j} />}
+      {j && j.summary && <SummaryPanel a={j.summary} tenant />}
       {editable && <>
         <ProgressStepped className="progress" totalSteps={counted.length} currentStep={Math.min(counted.length, done + 1)} showLabel label={`${done} of ${counted.length} steps complete`} showPercentage={false} aria-label="Verification progress" />
         <div className="tv-layout">
@@ -375,7 +379,7 @@ function Messages({ items, send }) {
 }
 
 /* ---------------- the full tenant journey (landlord set-up tenancies) ---------------- */
-// Where the tenant is: their details (done when they joined), checks, deposit, agreement.
+// Where the tenant is: details (done when they joined), checks, signing, the landlord's signature, deposit and rent.
 function JourneyPhases({ j }) {
   const now = j.phases.findIndex(p => !p.done);
   return (
@@ -385,36 +389,100 @@ function JourneyPhases({ j }) {
   );
 }
 function JourneyStatus({ v, j }) {
-  if (v.stage === 'in_progress') return <Gate tone="info" title="Step 2 of 3: your checks">Complete each check below, then send them to your landlord. Your answers are saved each time you press Save. After that you pay the deposit and sign the tenancy agreement.</Gate>;
+  if (v.stage === 'in_progress') return <Gate tone="info" title="Your checks">Complete each check below, then send them to your landlord. Your answers are saved each time you press Save. Then you read and sign the tenancy agreement.</Gate>;
+  if (v.stage === 'agreed') return <Gate tone="ok" title="Your landlord approved and signed">Next, pay {j.deposit.amount ? 'the deposit and ' : ''}your first month’s rent. Your rent account opens once both are paid. Your tenancy starts on {fD(j.start)}.</Gate>;
   if (v.stage === 'submitted') {
-    if (j.deposit.status !== 'protected') return <Gate tone="info" title="Checks sent. Next: pay the deposit">Your landlord can see your checks. Now pay the deposit: it goes straight to an approved deposit protection scheme, which holds it until the tenancy ends.</Gate>;
-    if (!j.agreement.signed) return <Gate tone="info" title={j.agreement.needsResign ? 'Please sign the agreement again' : 'Next: sign your tenancy agreement'}>{j.agreement.needsResign ? 'Your landlord changed the tenancy agreement after you signed it. Read the new version and sign it again.' : 'Read your tenancy agreement and tick the box to sign it.'}</Gate>;
-    return <Gate tone="ok" title="All done: with your landlord">You have sent your checks, paid the deposit and signed the agreement. Your landlord is reviewing your report. You can still correct or add evidence; we tell your landlord.</Gate>;
+    if (!j.agreement.signed) return <Gate tone="info" title={j.agreement.needsResign ? 'Please sign the agreement again' : 'Checks sent. Next: read and sign your tenancy agreement'}>{j.agreement.needsResign ? 'The tenancy agreement changed after you signed it. Read the new version and sign it again.' : 'Read your tenancy agreement, then tick the box to sign it.'}</Gate>;
+    return <Gate tone="ok" title="With your landlord">You have sent your checks and signed the agreement. Your landlord is reviewing your report. Nothing is paid until your landlord has approved and signed too. You can still correct or add evidence.</Gate>;
   }
   return <TenantStatus v={v} />;
 }
 
-// The deposit: paid with Stripe in test mode, or a sandbox payment here; it goes to the custodial scheme (simulated).
-function DepositPanel({ j }) {
+// The agreement in an overlay (dialog). Opening it from the tenant's screen is logged (shown before signing).
+export function openAgreement(openDialog, a, title = 'Your tenancy agreement') {
+  openDialog({ title, ok: 'Close', cancel: false, size: 'large', className: 'ta-dialog', submit: async () => undefined,
+    intro: <><div className="ta-wrap" tabIndex={0} aria-label="Tenancy agreement text" dangerouslySetInnerHTML={{ __html: a.html }} />
+      <small className="note">Document fingerprint (SHA-256): {a.signedTextHash || a.hash}{a.finalHash ? ` · executed copy ${a.finalHash}` : ''}</small></> });
+}
+function AgreementPanel({ j }) {
+  const ctx = useApp();
+  const { openDialog, run, toast } = ctx;
+  const a = j.agreement;
+  const [busy, setBusy] = useState(false);
+  const open = async () => { try { await api('POST', '/api/verification/agreement/shown', { item: 'agreement', hash: a.hash }); await run(async () => {}); } catch (e) { return toast(e.message); } openAgreement(openDialog, a); };
+  const viewDoc = d => api('POST', '/api/verification/agreement/shown', { item: d.id }).then(r => saveDoc(r.document), e => toast(e.message));
+  const tick = async checked => {
+    if (!checked || busy || a.signed) return;
+    setBusy(true);
+    try { await run(() => api('POST', '/api/verification/agreement/sign', { agree: true, hash: a.hash }), 'Agreement signed'); } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
+  return (
+    <Panel title="Read and sign your tenancy agreement">
+      {a.needsResign && <Gate tone="wait" title="The agreement has changed">It changed after you signed. Read the new version and sign it again.</Gate>}
+      {a.landlordAddressMissing && <Gate tone="wait" title="Not ready to sign">Your landlord hasn’t given an address for notices yet. We’ve asked them for it.</Gate>}
+      <p><Btn kind="link" icon="FileText" iconPosition="left" onClick={open}>Read the tenancy agreement</Btn></p>
+      {j.preContract.length > 0 && <><p>Documents listed in clause 16:</p><ul>{j.preContract.map(d => <li key={d.label}>{d.label} {d.id && <Btn kind="link" size="xs" onClick={() => viewDoc(d)}>Open</Btn>}</li>)}</ul></>}
+      <Note>{a.draft}</Note>
+      {a.signed
+        ? <><Gate tone="ok" title="Signed">You signed on {fT(a.tenantSignedAt)}. If your landlord approves and signs, this becomes a binding tenancy agreement.</Gate>
+          {j.canWithdraw && <Row><Btn kind="tertiary" onClick={() => run(() => api('POST', '/api/verification/agreement/withdraw'), 'Signature withdrawn')}>Withdraw my signature</Btn></Row>}</>
+        : <>
+          <Fields fields={[{ name: 'ok', type: 'checkbox', label: a.tickLabel, disabled: !a.shown || busy || !j.canSign, help: !a.shown ? 'Open the agreement and read it first.' : a.tickNote }]} values={{ ok: false }} set={() => tick} />
+        </>}
+    </Panel>
+  );
+}
+function SummaryPanel({ a, tenant = false }) {
+  if (!a) return null;
+  const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">From: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
+  return (
+    <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : a.note} collapsible={tenant}>
+      <h3>Not provided yet</h3>{list(a.missing, 'Nothing missing.')}
+      <h3>Things that don’t match</h3>{list(a.discrepancies, 'None found.')}
+      <h3>Affordability reference</h3><p>{a.affordability.text} <small className="note">From: {a.affordability.sources.join(', ')}</small></p>
+      {a.notes.length > 0 && <><h3>Other facts</h3>{list(a.notes, '')}</>}
+      <small className="note">{a.name} · rules version {a.version} · report version {a.reportVersion}</small>
+    </Panel>
+  );
+}
+
+// After both signatures: the deposit (to the custodial scheme, simulated) and the first month's rent (to the landlord).
+function PayPanel({ j }) {
   const { openDialog, run, toast } = useApp();
-  const d = j.deposit;
-  const pay = async () => {
+  const d = j.deposit, r = j.rent;
+  const payDeposit = async () => {
     try {
-      const r = await api('POST', '/api/verification/deposit/pay');
-      if (r.url) { location.assign(r.url); return; }
-      openDialog({
-        title: 'Test payment (sandbox)', ok: `Pay ${gbp(r.amount)} with a test card`,
-        intro: <><Note>{d.testNote}</Note><p>This sandbox stands in for the card payment page. No card details are asked for and nothing is charged.</p></>,
-        submit: async () => { try { const c = await api('POST', '/api/verification/deposit/confirm', { ref: r.ref }); await run(async () => {}, c.status === 'protected' ? `Deposit paid and protected (${c.schemeRef})` : 'Payment not completed'); } catch (e) { return e.message; } },
-      });
+      const p = await api('POST', '/api/verification/deposit/pay');
+      if (p.url) { location.assign(p.url); return; }
+      openDialog({ title: 'Deposit payment (simulated)', ok: `Pay ${gbp(p.amount)} (simulated)`,
+        intro: <><Note>{d.testNote}</Note><p>This stands in for the deposit protection scheme’s payment page. No card details are asked for and nothing is charged.</p></>,
+        submit: async () => { try { const c = await api('POST', '/api/verification/deposit/confirm', { ref: p.ref }); await run(async () => {}, c.status === 'protected' ? `Deposit protected (${c.schemeRef})` : 'Payment not completed'); } catch (e) { return e.message; } } });
+    } catch (e) { toast(e.message); }
+  };
+  const payRent = async () => {
+    try {
+      const p = (await api('POST', '/api/verification/rent/pay', { method: r.methods[0] })).payment;
+      if (p.checkout?.url) { location.assign(p.checkout.url); return; }
+      openDialog({ title: 'First month’s rent (test payment)', ok: `Pay ${gbp(r.amount)} (test)`,
+        intro: <><Note>Test mode: the simulated payment provider stands in for Stripe. Nothing is charged.</Note><p>{r.toLandlord}</p></>,
+        submit: async () => { try { await api('POST', `/api/payments/${p.id}/demo-complete`, {}); await run(async () => {}, 'First month’s rent paid'); } catch (e) { return e.message; } } });
     } catch (e) { toast(e.message); }
   };
   return (
-    <Panel title="Step 3 of 3: pay your deposit">
-      <KeyVals items={[['Deposit', gbp(d.amount)], ['Paid to', d.schemeName], ['Held until', 'The end of your tenancy']]} />
-      <p>Your deposit goes to an approved custodial deposit protection scheme, which holds it until the tenancy ends. RentWatch never holds your deposit. The legal limit is {d.capWeeks} weeks’ rent ({gbp(d.cap)}).</p>
+    <Panel title="Pay your deposit and first month’s rent">
+      <KeyVals items={[
+        ...(d.amount ? [['Deposit', `${gbp(d.amount)} · ${d.status === 'protected' ? `protected (${d.schemeRef})` : 'not paid yet'}`], ['Deposit goes to', d.schemeName]] : []),
+        ['First month’s rent', `${gbp(r.amount)} · ${r.paid ? 'paid' : 'not paid yet'}`], ['Rent goes to', 'Your landlord’s own account'],
+      ]} />
+      {d.amount > 0 && <p>{d.notRentWatch} The scheme holds it until the tenancy ends. The legal limit is {d.capWeeks} weeks’ rent ({gbp(d.cap)}).</p>}
+      <p>{r.toLandlord}</p>
+      {!r.enabled && !r.paid && <Gate tone="wait">Your landlord hasn’t switched on rent payments in RentWatch yet. We’ve told them.</Gate>}
+      <Row>
+        {j.canPayDeposit && <Btn kind="primary" onClick={payDeposit}>Pay {gbp(d.amount)} deposit</Btn>}
+        {j.canPayRent && <Btn kind={j.canPayDeposit ? 'secondary' : 'primary'} onClick={payRent}>Pay {gbp(r.amount)} first month’s rent</Btn>}
+      </Row>
       <Note>{d.testNote}</Note>
-      <Row><Btn kind="primary" onClick={pay}>Pay {gbp(d.amount)} deposit</Btn></Row>
     </Panel>
   );
 }
@@ -426,70 +494,65 @@ function DepositProtected({ d, landlord = false }) {
         <KeyVals items={[['Protected', fT(d.protectedAt)], ['Protect and give prescribed information by', `${fD(d.protectBy)}${d.daysLeft != null ? ` (${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'} from today)` : ''}`],
           ['Protection certificate', d.certificate?.text || '—'], ['Prescribed information', d.prescribedInformation?.text || '—']]} />
         <Note>{d.testNote}</Note>
-      </> : <p>{d.amount ? `Not paid yet (${gbp(d.amount)}, at most ${gbp(d.cap)}: ${d.capWeeks} weeks’ rent).` : 'No deposit was asked for.'}</p>}
+      </> : <p>{d.amount ? `Not paid yet (${gbp(d.amount)}, at most ${gbp(d.cap)}: ${d.capWeeks} weeks’ rent). It is paid after you both sign.` : 'No deposit was asked for.'}</p>}
     </Panel>
   );
 }
-// Back from Stripe's test checkout (/app#deposit-return): the server asks Stripe whether it was paid.
+// The check-in inventory, before or at move-in: the tenant reads it and can comment.
+function TenantInventory({ inv }) {
+  const { openDialog, run, toast } = useApp();
+  if (!inv) return null;
+  const comment = () => openDialog({ title: 'Comment on the check-in inventory', ok: 'Send', intro: <Note>Say what you disagree with or want recorded, for example damage that was there before you moved in. Your landlord sees it.</Note>,
+    fields: [{ name: 'text', label: 'Your comments', type: 'textarea', required: true }], submit: v => run(() => api('POST', '/api/verification/inventory/comment', v), 'Comment sent to your landlord') });
+  return (
+    <Panel title="Check-in inventory">
+      {inv.document ? <><p>Your landlord added the check-in inventory ({inv.document.name}, {fT(inv.document.at)}).</p>
+        <Row><Btn onClick={() => api('GET', '/api/verification/inventory').then(saveDoc, e => toast(e.message))}>Open</Btn><Btn kind="secondary" onClick={comment}>Add a comment</Btn></Row>
+        {inv.comments.map(c => <Note key={c.at}>You commented {fT(c.at)}: “{c.text}”</Note>)}</>
+        : <p>Your landlord adds the check-in inventory before or when you move in ({fD(inv.byDate)}). You’ll be able to read it here and comment.</p>}
+    </Panel>
+  );
+}
+// Back from Stripe's checkout for the first rent: the payment provider's webhook confirms it; just refresh.
 function useDepositReturn(on) {
   const { act } = useApp();
   useEffect(() => {
-    if (!on || !/^#deposit-(return|cancelled)$/.test(location.hash)) return;
-    const back = location.hash === '#deposit-return';
+    if (!on || !/^#(deposit|pay)-(return|cancelled)$/.test(location.hash)) return;
     history.replaceState(null, '', location.pathname);
-    if (back) act(() => api('POST', '/api/verification/deposit/confirm', {}), r => (r?.status === 'protected' ? `Deposit paid and protected (${r.schemeRef})` : 'Waiting for Stripe to confirm the payment'));
+    act(async () => ({}), 'Checking your payment');
   }, []);
 }
 
-// The agreement in an overlay (dialog).
-export function openAgreement(openDialog, a, title = 'Your tenancy agreement') {
-  openDialog({ title, ok: 'Close', cancel: false, size: 'large', className: 'ta-dialog', submit: async () => undefined,
-    intro: <div className="ta-wrap" tabIndex={0} aria-label="Tenancy agreement text" dangerouslySetInnerHTML={{ __html: a.html }} /> });
-}
-function AgreementPanel({ j }) {
-  const { openDialog, run, toast } = useApp();
-  const a = j.agreement;
-  const [opened, setOpened] = useState(false), [busy, setBusy] = useState(false);
-  const open = () => { setOpened(true); openAgreement(openDialog, a); };
-  const tick = async checked => {
-    if (!checked || busy || a.signed) return;
-    setBusy(true);
-    try { await run(() => api('POST', '/api/verification/agreement/sign', { agree: true, hash: a.hash }), 'Agreement signed'); } catch (e) { toast(e.message); }
-    setBusy(false);
-  };
-  return (
-    <Panel title="Review and sign your tenancy agreement">
-      {a.needsResign && <Gate tone="wait" title="The agreement has changed">Your landlord changed the agreement after you signed. Read the new version and sign it again.</Gate>}
-      <p><Btn kind="link" icon="FileText" iconPosition="left" onClick={open}>Read the tenancy agreement</Btn></p>
-      <Note>{a.draft}</Note>
-      {a.signed
-        ? <Gate tone="ok" title="Signed">Signed by {j.tenantName} on {fT(a.tenantSignedAt)}. Your landlord’s details and signature are added when they approve your checks; the signed agreement then appears in Your documents.</Gate>
-        : <>
-          <Fields fields={[{ name: 'ok', type: 'checkbox', label: a.signLabel, disabled: !opened || busy || !j.canSign, help: !opened ? 'Open the agreement and read it first.' : 'Ticking the box signs the agreement with your full name, the date and the time.' }]} values={{ ok: false }} set={() => tick} />
-        </>}
-    </Panel>
-  );
-}
-
-// The credit risk check: consent first (separate, unticked); not agreeing is recorded and never blocks sending.
+// The credit check: consent first (separate, unticked); a soft search; the tenant sees the facts first, can explain and
+// shares; not agreeing is recorded and never blocks sending.
 function CreditStep({ c, j, next }) {
   const { run, toast } = useApp();
   const cr = j.credit, sc = cr.screen, a = c.answers || {};
-  const [ok, setOk] = useState(false);
-  const go = async (path, body, msg) => { try { await run(() => api('POST', path, body), msg); next(); } catch (e) { toast(e.message); } };
+  const [ok, setOk] = useState(false), [why, setWhy] = useState('');
+  const go = async (path, body, msg, then = false) => { try { await run(() => api('POST', path, body), msg); if (then) next(); } catch (e) { toast(e.message); } };
   return (
     <section className="panel tv-step" aria-labelledby="tv-step-h">
       <h2 id="tv-step-h">{sc.title}</h2>
-      {cr.testMode && <Gate tone="info">{sc.testMode}</Gate>}
-      {a.result || a.declined ? <Gate tone={a.result ? 'ok' : 'info'} title={a.result ? 'Done' : 'You did not agree to a credit check'}>{cr.line}</Gate> : <>
-        <p>{sc.notice}</p>
-        <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
-        <Row>
-          <Btn kind="primary" disabled={!ok || !cr.canRun} onClick={() => go('/api/verification/credit/check', { consent: true }, 'Credit check done')}>Agree and run the check</Btn>
-          <Btn kind="secondary" disabled={!cr.canRun} onClick={() => go('/api/verification/credit/decline', {}, 'Recorded')}>{sc.decline}</Btn>
-        </Row>
-      </>}
-      <small className="note">{sc.draft} · Notice {V.CREDIT_NOTICE_VERSION}</small>
+      {cr.testMode && <Gate tone="info">{sc.simulated}</Gate>}
+      {a.declined ? <Gate tone="info" title="You chose not to have a credit check">{cr.line}</Gate>
+        : a.result ? <>
+          <h3>Your result</h3>
+          <ul>{cr.facts.map(f => <li key={f}>{f}</li>)}</ul>
+          {a.sharedAt ? <Gate tone="ok" title="Shared with your landlord">{a.explanation ? `With your explanation: “${a.explanation}”` : 'Without an explanation.'}</Gate> : <>
+            <p>You see this first. Your landlord sees it only when you share it.</p>
+            <Fields fields={[{ name: 'why', label: sc.explainLabel, type: 'textarea' }]} values={{ why }} set={() => setWhy} />
+            <Row><Btn kind="primary" disabled={!cr.canShare} onClick={() => go('/api/verification/credit/share', { explanation: why }, 'Shared with your landlord', true)}>{sc.share}</Btn></Row>
+          </>}
+        </> : <>
+          <p>{sc.intro}</p>
+          <ul>{sc.points.map(x => <li key={x}>{x}</li>)}</ul>
+          <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
+          <Row>
+            <Btn kind="primary" disabled={!ok || !cr.canRun} onClick={() => go('/api/verification/credit/check', { consent: true }, 'Soft search done: check your result')}>{sc.agree}</Btn>
+            <Btn kind="secondary" disabled={!cr.canRun} onClick={() => go('/api/verification/credit/decline', {}, 'Recorded', true)}>{sc.decline}</Btn>
+          </Row>
+        </>}
+      <small className="note">Notice {V.CREDIT_NOTICE_VERSION}</small>
     </section>
   );
 }
@@ -575,17 +638,19 @@ export function LandlordVerification({ t }) {
   const canDecide = s.stage === 'submitted' && report;
   const j = s.journey;
   // Full journey: Approve fills in your details on the agreement, stores it and starts the tenancy.
+  // Full journey: "Approve and sign" adds your signature line and date to the agreement your tenant signed; your tenant
+  // then pays the deposit and the first month's rent. No bulk or one-click approval; nothing ticked by default.
   const approve = () => openDialog({
-    title: 'Approve and start the tenancy', ok: 'Approve',
+    title: 'Approve and sign', ok: 'Approve and sign',
     intro: <>{j.blockers.length > 0 && <Gate tone="wait" title="Not yet">{j.blockers.map(b => <p key={b}>{b}</p>)}</Gate>}
-      <p>Approving adds your name, address for service and contact details to the tenancy agreement with your signature, stores the signed agreement in your and your tenant’s documents, and starts the tenancy: the rent account opens and the first rent is due on {fD(t.firstDue)}.</p>
+      <p>Approving adds your signature and the date to the tenancy agreement your tenant signed (nothing else in it changes). Your tenant then pays the deposit (to {j.deposit.schemeName}) and the first month’s rent (to your own account). The rent account opens once both are paid; the tenancy starts on {fD(t.start)}.</p>
       <Note>{s.composerGuidance}</Note></>,
     fields: [
-      ...V.APPROVE_REASONS.map(([k, l], i) => ({ name: 'r_' + k, type: 'checkbox', label: l, value: i === 0 })),
-      { name: 'explanation', label: 'Note to your tenant', type: 'textarea', required: true, value: 'The checks I needed are complete. Welcome to your new home.' },
-      { name: 'landlordAddress', label: 'Your address for service (England or Wales)', required: true, value: j.landlord.address || '', help: 'Where your tenant can send notices. It appears on the agreement.' },
+      ...V.APPROVE_REASONS.map(([k, l]) => ({ name: 'r_' + k, type: 'checkbox', label: l, value: false })),
+      { name: 'explanation', label: 'Note to your tenant', type: 'textarea', required: true },
+      { name: 'confirm', type: 'checkbox', label: j.agreement.landlordConfirm, value: false },
     ],
-    submit: v => call(() => api('POST', L('/decision'), { reportVersion: s.report.version, outcome: 'APPROVE', reasons: V.APPROVE_REASONS.map(r => r[0]).filter(k => v['r_' + k]), explanation: v.explanation, landlordAddress: v.landlordAddress }), 'Approved: the tenancy has started'),
+    submit: v => call(() => api('POST', L('/decision'), { reportVersion: s.report.version, outcome: 'APPROVE', reasons: V.APPROVE_REASONS.map(r => r[0]).filter(k => v['r_' + k]), explanation: v.explanation, confirm: !!v.confirm }), 'Approved and signed'),
   });
   const changeTerms = () => openDialog({
     title: 'Change the tenancy terms', ok: 'Save',
@@ -610,9 +675,10 @@ export function LandlordVerification({ t }) {
           {!s.tenantJoined && <Btn kind="tertiary" icon="UserPlus" iconPosition="left" onClick={invite} disabled={!me.verified || blocked}>{iv.state === 'none' ? 'Invite tenant' : 'Reissue invite'}</Btn>}
         </Row>
       </div>
-      {j ? <Gate tone="info" title="Verification before letting">Your tenant completes their checks, pays the deposit into an approved deposit protection scheme and signs the tenancy agreement. The tenancy starts when you approve. Until then your tenant sees only their steps and no rent is charged. Right to Rent applies to every adult who will live here.</Gate>
+      {j ? <Gate tone="info" title="Verification before letting">Your tenant completes their checks and signs the tenancy agreement. You review the evidence and decide. If you approve and sign, your tenant pays the deposit (to the custodial deposit scheme) and the first month’s rent (to your account), and the rent account opens. The tenancy starts on its start date. Right to Rent applies to every adult who will live here.</Gate>
         : <Gate tone="info" title="Verification before letting">The tenancy starts once you approve, record the signed agreement and record the initial rent. Until then the tenant sees only their checks and no rent is charged. Right to Rent applies to every adult who will live here, whether or not you verify.</Gate>}
-      {j?.ready && <Banner tone="ok" title={j.readySubject}>{j.tenantName} has completed their checks, paid the deposit and signed the agreement ({fT(j.readyAt)}). Review the report below, record Right to Rent if you haven’t, then approve or record another decision.</Banner>}
+      {j?.ready && <Banner tone="ok" title={j.readySubject}>{j.tenantName} has completed their checks and signed the tenancy agreement ({fT(j.readyAt)}). Review the evidence and the {j.summaryName} below, record Right to Rent if you haven’t, then decide.</Banner>}
+      {j?.agreed && <Banner tone="ok" title="Signed by you and your tenant">Next, your tenant pays {j.deposit.amount ? `the deposit (${j.deposit.status === 'protected' ? 'protected' : 'not paid yet'}) and ` : ''}the first month’s rent ({j.rent.paid ? 'paid' : 'not paid yet'}). The rent account opens once both are paid.{!j.rent.enabled && !j.rent.paid ? ' Switch on rent payments in Settings, Payments, so your tenant can pay you.' : ''}</Banner>}
       {s.reviewOpen && <Banner tone="wait" title="The tenant asked you to review your decision">Consider what they say (see Messages) and record the outcome. <Btn kind="link" onClick={() => simple('Review outcome', '/review-outcome', [{ name: 'outcome', label: 'Outcome', type: 'select', options: [['reopen', 'Reopen for a new decision'], ['upheld', 'The decision stands']], value: 'reopen' }, { name: 'text', label: 'What you considered and why', type: 'textarea', required: true }], 'Record')}>Record outcome</Btn></Banner>}
       {!s.tenantJoined && <Note>Waiting for {t.tenant.name} to accept the invitation and create their account.</Note>}
 
@@ -637,11 +703,11 @@ export function LandlordVerification({ t }) {
         <Note>{a.note} Policy: {a.policy}.</Note>
         {report.notes.map(n => <Note key={n}>{n}</Note>)}
         {canDecide && (j ? <Row>
-          <Btn kind="primary" icon="Check" iconPosition="left" onClick={approve} disabled={j.blockers.length > 0}>Approve</Btn>
+          <Btn kind="primary" icon="Check" iconPosition="left" onClick={approve} disabled={j.blockers.length > 0}>Approve and sign</Btn>
           <Btn kind="secondary" onClick={decide}>Request evidence or decline</Btn>
           <Btn kind="tertiary" onClick={changeTerms}>Change terms</Btn>
         </Row> : <Row><Btn kind="primary" onClick={decide}>Record decision</Btn></Row>)}
-        {canDecide && j?.blockers.length > 0 && <Note>Approve is available once: {j.blockers.join(' ')}</Note>}
+        {canDecide && j?.blockers.length > 0 && <Note>Approve and sign is available once: {j.blockers.join(' ')}</Note>}
       </Panel> : <Panel title="Progress"><Tbl label="Checks" cols={[{ h: 'Step' }, { h: 'Status' }]} rows={s.checks.map(c => [c.label, statusTag(c.state)])} /><Note>The report appears when the tenant sends their checks.</Note></Panel>}
 
       {j && <JourneyLandlord j={j} t={t} openDialog={openDialog} />}
@@ -683,30 +749,33 @@ export function LandlordVerification({ t }) {
   );
 }
 
-// The landlord's view of the full journey: the assessment summary, the tenant's details, the deposit and the agreement.
+// The landlord's view of the full journey: the RentWatch summary, the tenant's details, the agreement, the money and the
+// check-in inventory.
 function JourneyLandlord({ j, t, openDialog }) {
-  const a = j.assessment;
-  const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">Sources: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
   return (
     <>
-      {a && <Panel title={a.title} intro={a.note}>
-        <h3>Missing</h3>{list(a.missing, 'Nothing missing.')}
-        <h3>Discrepancies</h3>{list(a.discrepancies, 'None found.')}
-        <h3>Affordability</h3><p>{a.affordability.text} <small className="note">Sources: {a.affordability.sources.join(', ')}</small></p>
-        {a.notes.length > 0 && <><h3>Other facts</h3>{list(a.notes, '')}</>}
-        <small className="note">{a.version} · report version {a.reportVersion} · deterministic summary, no AI service is used</small>
-      </Panel>}
+      <SummaryPanel a={j.summary} />
       <Panel title="Your tenant">
         <KeyVals items={[['Name', j.tenantName], ...(j.tenantDetails?.phone ? [['Phone', j.tenantDetails.phone]] : []), ['Email', t.tenant.email], ['Guarantor', j.requireGuarantor ? 'You asked for one' : 'Optional']]} />
       </Panel>
-      <DepositProtected d={j.deposit} landlord />
       <Panel title="Tenancy agreement">
-        {j.agreement.signed ? <Gate tone="ok" title="Signed by your tenant">Signed by {j.tenantName} on {fT(j.agreement.tenantSignedAt)}. Your details and signature are added when you approve.</Gate>
-          : j.agreement.needsResign ? <Gate tone="wait" title="Waiting for a new signature">You changed the terms after your tenant signed. They have been asked to sign again.</Gate>
-          : <p>Not signed yet. Your tenant signs after sending their checks and paying the deposit.</p>}
-        <Row><Btn kind="secondary" icon="FileText" iconPosition="left" onClick={() => openAgreement(openDialog, j.agreement, 'Tenancy agreement (preview)')}>Preview the agreement</Btn></Row>
+        {j.agreement.final ? <Gate tone="ok" title="Signed by you and your tenant">Your tenant signed on {fT(j.agreement.tenantSignedAt)}; you signed on {fT(j.agreement.landlordSignedAt)}. The executed agreement with its completion certificate is in the tenancy’s documents.</Gate>
+          : j.agreement.signed ? <Gate tone="ok" title="Signed by your tenant">Signed on {fT(j.agreement.tenantSignedAt)}. "Approve and sign" adds your signature and the date.</Gate>
+          : j.agreement.needsResign ? <Gate tone="wait" title="Waiting for a new signature">The terms or your details changed after your tenant signed. They have been asked to sign again.</Gate>
+          : <p>Not signed yet. Your tenant signs after sending their checks.</p>}
+        <KeyVals items={[['Your name in the agreement', j.landlord.business && j.landlord.business !== j.landlord.name ? `${j.landlord.name} trading as ${j.landlord.business}` : j.landlord.name], ['Your address for notices', j.landlord.address || 'Not given: add it in Settings, Business details']]} />
+        <Row><Btn kind="secondary" icon="FileText" iconPosition="left" onClick={() => openAgreement(openDialog, j.agreement, 'Tenancy agreement')}>{j.agreement.final ? 'Open the signed agreement' : 'Preview the agreement'}</Btn></Row>
         <Note>{j.agreement.draft}</Note>
       </Panel>
+      {j.agreed && <>
+        <DepositProtected d={j.deposit} landlord />
+        <Panel title="First month’s rent"><p>{gbp(j.rent.amount)}: {j.rent.paid ? 'paid to your account' : 'not paid yet'}. It is paid through RentWatch’s payment provider to your own account.</p></Panel>
+        <Panel title="Check-in inventory" intro={`Add the check-in inventory before or at move-in (${fD(j.inventory.byDate)}), so your tenant can see the condition of the home. Your tenant can read it and comment.`}>
+          {j.inventory.due && <Gate tone="wait" title="Add the check-in inventory">Upload it here, or book an inventory clerk under Inventories.</Gate>}
+          <DocumentBlock t={t} kind="checkin" canEdit />
+          {j.inventory.comments.map(c => <Note key={c.at}>Your tenant commented {fT(c.at)}: “{c.text}”</Note>)}
+        </Panel>
+      </>}
     </>
   );
 }

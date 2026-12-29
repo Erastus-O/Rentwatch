@@ -748,9 +748,10 @@ CREATE TABLE IF NOT EXISTS tv_deletions (
 
 CREATE TABLE IF NOT EXISTS tv_agreements (
   _rid BIGSERIAL,
-  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('tenant_signed','final')),
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('tenant_signed','withdrawn','final')),
   template_version TEXT NOT NULL, terms_hash TEXT NOT NULL, doc_hash TEXT NOT NULL, content TEXT NOT NULL, tenant_name TEXT NOT NULL, tenant_signed_at BIGINT NOT NULL,
-  landlord_name TEXT, landlord_signed_at BIGINT, document_id TEXT, created_at BIGINT NOT NULL, UNIQUE (tenancy_id, seq)
+  landlord_name TEXT, landlord_signed_at BIGINT, document_id TEXT, signer_user TEXT, tick_label TEXT, tick_version TEXT, unticked_default BIGINT, ip TEXT, user_agent TEXT,
+  deliveries TEXT, auth_method TEXT, decision_id TEXT, report_version BIGINT, final_hash TEXT, created_at BIGINT NOT NULL, UNIQUE (tenancy_id, seq)
 );
 CREATE TABLE IF NOT EXISTS tv_deposits (
   _rid BIGSERIAL,
@@ -763,6 +764,11 @@ CREATE TABLE IF NOT EXISTS tv_assessments (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, report_version BIGINT, content TEXT NOT NULL, created_at BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tv_deliveries (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, label TEXT NOT NULL, hash TEXT, user_id TEXT NOT NULL, at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_deliveries_tenancy ON tv_deliveries(tenancy_id, at);
 
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
