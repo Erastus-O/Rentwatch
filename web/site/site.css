@@ -628,8 +628,6 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 /* ---------- Onboarding (sign-up) on the sign-in template (Founder, 28 Dec 2026) ---------- */
 .obp { background: var(--rw-blush) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='720' height='520' viewBox='0 0 720 520'><g fill='%23fef3f9'><path d='M40 60c40-50 120-40 150 10s-10 120-70 120S0 110 40 60z'/><path d='M300 -30c60-10 120 30 110 90s-80 90-140 70-40-150 30-160z'/><rect x='520' y='40' width='120' height='170' rx='60' transform='rotate(18 580 125)'/><path d='M120 330c50-30 130 0 140 60s-50 110-110 100-80-130-30-160z'/><rect x='380' y='300' width='200' height='110' rx='55' transform='rotate(-14 480 355)'/><path d='M640 330c40 10 70 60 50 100s-80 50-100 10 10-120 50-110z'/></g></svg>") repeat; background-size: 720px 520px; }
 .obp-page { flex: 1; display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 700px); gap: 56px; justify-content: center; align-items: start; padding: 48px 32px 24px; box-sizing: border-box; }
-.obp-photo { position: sticky; top: 48px; }
-.obp-photo img { display: block; width: 100%; height: auto; max-height: calc(100vh - 96px); object-fit: cover; border-radius: 20px; }
 .obp-col { display: flex; flex-direction: column; min-width: 0; }
 .obp main.obp-card { position: relative; z-index: 1; max-width: none; margin: 0; padding: 28px 32px 30px; background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-xl); }
 .obp-card-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
@@ -647,5 +645,8 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .obp-strip:hover b { text-decoration: underline; }
 .obp-strip:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
 .obp .obp-foot { max-width: 1176px; }
-@media (max-width: 1180px) { .obp-page { grid-template-columns: minmax(0, 760px); } .obp-photo { display: none; } }
+
 @media (max-width: 600px) { .obp-page { padding: 16px 12px 12px; } .obp main.obp-card { padding: 20px 16px 22px; } .obp-strip { padding: 30px 16px 20px; } }
+
+/* No photo on the set-up page (Founder, 29 Dec 2026): the card sits centred. */
+.obp-page { grid-template-columns: minmax(0, 760px); gap: 0; }

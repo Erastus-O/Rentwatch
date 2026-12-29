@@ -13,7 +13,6 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS } from '../../src/shared/domain.js';
 import { gbp, appLink, PREVIEW } from './bits.jsx';
 import { Logo } from '../brand/logo.jsx';
-import SIGNIN_PHOTO from '../brand/signin-photo.jpg';
 import { readSheet, excelDate } from './sheet.js';
 
 // Query values come from the page address (/start?plan=…, back from Stripe ?d=…&paid=1) or an old #start?… link.
@@ -94,7 +93,6 @@ export function OnboardPage({ hash = '' }) {
     <div className="obp">
       <a className="skip" href="#ob-main">Skip to content</a>
       <div className="obp-page">
-        <div className="obp-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
         <div className="obp-col">
           <main id="ob-main" tabIndex={-1} className="obp-card">
             <div className="obp-card-top">

@@ -623,7 +623,6 @@ main.signed-out { max-width: 440px; padding-top: var(--nok-space-10); }
 main.signed-out { padding: 0 !important; max-width: none !important; }
 .layout:not(.with-nav) .content { background: var(--rw-blush) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='720' height='520' viewBox='0 0 720 520'><g fill='%23fef3f9'><path d='M40 60c40-50 120-40 150 10s-10 120-70 120S0 110 40 60z'/><path d='M300 -30c60-10 120 30 110 90s-80 90-140 70-40-150 30-160z'/><rect x='520' y='40' width='120' height='170' rx='60' transform='rotate(18 580 125)'/><path d='M120 330c50-30 130 0 140 60s-50 110-110 100-80-130-30-160z'/><rect x='380' y='300' width='200' height='110' rx='55' transform='rotate(-14 480 355)'/><path d='M640 330c40 10 70 60 50 100s-80 50-100 10 10-120 50-110z'/></g></svg>") repeat; background-size: 720px 520px; }
 .auth-page { min-height: calc(100vh - 120px); display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 500px); gap: 120px; align-items: center; justify-content: center; padding: 64px 48px; box-sizing: border-box; }
-.auth-photo img { display: block; width: 100%; height: auto; max-height: 720px; object-fit: cover; border-radius: 20px; }
 .auth-col { display: flex; flex-direction: column; }
 .auth-card { position: relative; z-index: 1; background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-xl); padding: 40px 40px 28px; box-shadow: 0 1px 2px rgba(85, 6, 74, .04); }
 .auth-card .auth-logo { margin: 0 auto 18px; }
@@ -644,7 +643,6 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 @media (max-width: 1100px) { .auth-page { gap: 48px; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); } }
 @media (max-width: 860px) {
   .auth-page { grid-template-columns: 1fr; padding: 24px 16px 40px; gap: 0; min-height: 0; }
-  .auth-photo { display: none; }
   .auth-card { padding: 28px 20px 22px; }
   .auth-tenancy { padding: 30px 20px 20px; }
 }
@@ -665,3 +663,6 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .tv-msgs p { margin: 0; white-space: pre-wrap; }
 @media (max-width: 900px) { .tv-layout { grid-template-columns: 1fr; } }
 .tv-steps .tag { flex-shrink: 0; white-space: nowrap; }
+
+/* No photo on sign-in, sign-up and invitation screens (Founder, 29 Dec 2026): the card sits centred on the blush page. */
+.auth-page { grid-template-columns: minmax(0, 500px) !important; gap: 0 !important; }

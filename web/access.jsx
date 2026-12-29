@@ -2,7 +2,6 @@
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
 import { Icon } from '@nokgridcore/ui/icon';
-import SIGNIN_PHOTO from './brand/signin-photo.jpg';
 import { Logo } from './brand/logo.jsx';
 import { siteOrigin } from './hosts.js';
 import { gbp, PRICE, PREMIUM_PRICE, TRIAL_DAYS, TRIAL_LIMIT } from '../src/shared/domain.js';
@@ -301,7 +300,6 @@ export function Access() {
   // sign-in (shown only when the server has it configured) and, on the sign-in screen, the tenancy-account strip.
   return (
     <div className="auth-page">
-      <div className="auth-photo" aria-hidden="true"><img src={SIGNIN_PHOTO} alt="" /></div>
       <div className="auth-col">
     <div className="auth auth-card is-signin">
       <Logo height={52} className="auth-logo" />
