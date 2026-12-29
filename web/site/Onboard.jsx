@@ -525,15 +525,17 @@ export default function Onboard({ hash }) {
 // The no-registration notice (web/site/registration.js): inline, informative, and the landlord can carry on.
 function RegNotice() {
   return (
-    <div className="ob-regnote" role="note">
-      <p><b>{REG_NOTICE.title}</b> {REG_NOTICE.short}</p>
+    // Collapsed by default (Founder, 29 Dec 2026): the heading opens the short notice, its GOV.UK link and "Learn more".
+    <details className="ob-regnote ob-regfold" role="note">
+      <summary className="ob-regsum"><b>{REG_NOTICE.title}</b><Icon name="ChevronDown" size="sm" aria-hidden="true" /></summary>
+      <p className="ob-regshort">{REG_NOTICE.short}</p>
       <p><a href={REG_NOTICE.check.href} target="_blank" rel="noopener noreferrer">{REG_NOTICE.check.text}</a></p>
       <details>
         <summary>{REG_NOTICE.more}</summary>
         {REG_NOTICE.sections.map(([h, t]) => <p key={h}><b>{h}</b><br />{t}</p>)}
         <ul>{REG_NOTICE.links.map(l => <li key={l.href}><a href={l.href} target="_blank" rel="noopener noreferrer">{l.text}</a></li>)}</ul>
       </details>
-    </div>
+    </details>
   );
 }
 function Meter(value) {
