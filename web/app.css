@@ -791,3 +791,4 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 /* A KPI's subtitle (Figs' fourth item): one quiet line under the number, not the number's size. */
 .figs > * > div + div { flex: 0 0 auto !important; margin-top: 4px; }
 .figs > * > div + div > :last-child { font-size: 13px !important; font-weight: 400 !important; letter-spacing: 0; line-height: 1.4 !important; color: var(--nok-color-text-secondary) !important; max-width: 100%; }
+.tf-break { flex-basis: 100%; height: 0; }

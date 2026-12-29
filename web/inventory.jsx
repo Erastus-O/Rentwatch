@@ -286,27 +286,28 @@ export function Inventories() {
   const rep = ui.repOpen && homes.flatMap(t => (t.repairs || []).map(r => ({ t, r }))).find(x => x.r.id === ui.repOpen);
   if (rep) return <RepairDetail ctx={ctx} t={rep.t} r={rep.r} back={() => { setUI({ repOpen: null }); scrollTo(0, 0); }} />;
   const sec = ui.invSec === 'repairs' ? 1 : 0;
+  // The Premium notice sits above the title; the Book buttons sit on the filter row (Founder, 29 Dec 2026).
+  const bookInv = <Btn kind="primary" size="md" icon="Plus" iconPosition="left" className="tf-add" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.length}>Book an inventory</Btn>;
+  const bookRep = <Btn kind="primary" size="md" icon="Plus" iconPosition="left" className="tf-add" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.some(h => h.status === 'active')}>Book a repair</Btn>;
   return (
     <>
+      {!premium && <PremiumGate what={sec ? 'Booking repairs' : 'Booking inventories'} go={go} />}
       <div className="top">
         <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel. You approve any extra cost before it is done, and the tenant is told about every visit.' : 'Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.'}</Note></div>
-        {sec ? <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.some(h => h.status === 'active')}>Book a repair</Btn>
-          : <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.length}>Book an inventory</Btn>}
       </div>
-      {!premium && <PremiumGate what={sec ? 'Booking repairs' : 'Booking inventories'} go={go} />}
       <div className="tabs">
         <TabGroup activeIndex={sec} onActiveIndexChange={n => setUI({ invSec: SECTIONS[n][0] })} role="tablist" aria-label="Inventories and repairs">
           {SECTIONS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === sec} />)}
         </TabGroup>
       </div>
       <div role="tabpanel" aria-label={SECTIONS[sec][1]}>
-        {sec ? <RepairList ctx={ctx} homes={homes} onOpen={r => { setUI({ repOpen: r.id }); scrollTo(0, 0); }} /> : <InventoryList ctx={ctx} homes={homes} />}
+        {sec ? <RepairList ctx={ctx} homes={homes} add={bookRep} onOpen={r => { setUI({ repOpen: r.id }); scrollTo(0, 0); }} /> : <InventoryList ctx={ctx} homes={homes} add={bookInv} />}
       </div>
     </>
   );
 }
 
-function InventoryList({ ctx, homes }) {
+function InventoryList({ ctx, homes, add }) {
   const { S, go, ui, setUI } = ctx;
   const props = S.properties || [];
   const all = homes.flatMap(t => (t.inventories || []).map(i => ({ t, i })));
@@ -354,7 +355,7 @@ function InventoryList({ ctx, homes }) {
         [noCheckin, 'Homes without a check-in', noCheckin > 0],
       ]} />
 
-      <div className="tf-bar">
+      <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.invQ || ''} placeholder="Search by home, tenant, clerk or reference" aria-label="Search inventories"
             onChange={e => setUI({ invQ: e.target.value })} showClear={!!ui.invQ} onClear={() => setUI({ invQ: '' })} />
@@ -366,6 +367,7 @@ function InventoryList({ ctx, homes }) {
           </span>
           {open && <FilterPanel f={f} set={set} props={props} onClose={close} />}
         </div>
+        {add}
       </div>
       {chips.length > 0 && (
         <div className="chips" role="group" aria-label="Active filters">

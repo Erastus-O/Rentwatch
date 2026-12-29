@@ -157,7 +157,7 @@ const actionFor = (ctx, t, r, size = 'xs') => (
 );
 
 /* ---------- the list ---------- */
-export function RepairList({ ctx, homes, onBook, onOpen }) {
+export function RepairList({ ctx, homes, onBook, onOpen, add }) {
   const { ui, setUI, go } = ctx;
   const all = homes.flatMap(t => (t.repairs || []).map(r => ({ t, r })));
   const f = FILTERS.some(x => x[0] === ui.repF) ? ui.repF : 'open';
@@ -176,11 +176,13 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
   return (
     <>
       <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />
-      <div className="tf-bar">
+      <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.repQ || ''} placeholder="Search by home, tenant, problem or reference" aria-label="Search repairs"
             onChange={e => setUI({ repQ: e.target.value })} showClear={!!ui.repQ} onClear={() => setUI({ repQ: '' })} />
         </div>
+        {add}
+        <div className="tf-break" />
         <div className="chips" role="group" aria-label="Show repairs">
           {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${all.filter(x => inFilter(k, x.r)).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ repF: k })} />)}
         </div>
