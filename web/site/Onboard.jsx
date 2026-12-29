@@ -17,6 +17,7 @@ import { Select } from '@nokgridcore/ui/select';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
+import { Toast } from '@nokgridcore/ui/toast';
 import { PRICE, PREMIUM_PRICE, PROPERTY_KINDS, multiUnit, TRIAL_LIMIT, TRIAL_DAYS, depositCap, T0 } from '../../src/shared/domain.js';
 import { cleanLandlord, NAME_MAX, BUSINESS_MAX, PHONE_MAX, REG_MAX } from '../../src/shared/signup.js';
 import { gbp, appLink, PREVIEW, APP } from './bits.jsx';
@@ -240,7 +241,10 @@ export default function Onboard({ hash }) {
       {onNext && <Button className="ob-primary" onClick={onNext} disabled={busy}>{nextLabel}</Button>}
     </div>
   );
-  const Msg = () => <>{err && <p className="rs-err" role="alert">{err}</p>}{note && <p className="ob-note" role="status">{note}</p>}</>;
+  // Errors stay next to the form; notices ("Email verified…") pop up top right (Founder, 29 Dec 2026).
+  const Msg = () => <>{err && <p className="rs-err" role="alert">{err}</p>}</>;
+  // Notices that carry something to act on (a code, a payment being confirmed) stay until closed; others fade after 7s.
+  useEffect(() => { if (!note || /code|Confirming|hasn\u2019t confirmed/.test(note)) return; const t = setTimeout(() => setNote(''), 7000); return () => clearTimeout(t); }, [note]);
 
   /* ---------- phase 1 ---------- */
 
@@ -366,6 +370,7 @@ export default function Onboard({ hash }) {
 
   return (
     <div className="ob" ref={top}>
+      <div className="ob-toasts" role="status" aria-live="polite">{note && <Toast color={/cancelled|hasn\u2019t/.test(note) ? 'warning' : 'success'} text={note} showTitle={false} showClose onClose={() => setNote('')} />}</div>
       <header className="ob-head">
         <p className="ob-kicker">Getting started · {phase1 ? 'Your details' : `${plan.name} plan`}</p>
         <h1>{phase1 ? 'Create your landlord account' : 'Set up your rent accounts'}</h1>
