@@ -688,3 +688,13 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-terms a { color: var(--nok-color-text-brand); text-decoration: underline; }
 .ob-details input[readonly] { background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); }
 .obp .ob-nav .iv-btn { display: inline-flex; align-items: center; padding: 10px 20px; border-radius: var(--nok-spacing-radius-md); text-decoration: none; font-weight: 500; }
+
+/* Progress steps on one line each, never wrapped (Founder, 29 Dec 2026). Narrow screens show the numbers and only
+   the current step's name. */
+.ob-steps { display: flex !important; justify-content: space-between; gap: 10px; }
+.ob-steps li { flex: none; min-width: 0; }
+.ob-step-l { font-weight: inherit; white-space: nowrap; }
+@media (max-width: 900px) {
+  .ob-steps { justify-content: flex-start; gap: 8px; }
+  .ob-steps li:not(.on) .ob-step-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

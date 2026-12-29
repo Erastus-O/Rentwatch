@@ -116,7 +116,7 @@ function Progress({ step, trial }) {
   return (
     <div className="ob-progress">
       <div className="ob-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}><span style={{ width: pct + '%' }} /></div>
-      <ol className="ob-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span>{trial && s === 'Payment' ? 'Payment (free)' : s}</li>)}</ol>
+      <ol className="ob-steps">{STEPS.map((s, i) => <li key={s} className={i < step ? 'done' : i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b className="ob-step-l">{trial && s === 'Payment' ? 'Payment (free)' : s}</b></li>)}</ol>
       <p className="ob-count">Step {step + 1} of {STEPS.length} · {pct}% done</p>
     </div>
   );
