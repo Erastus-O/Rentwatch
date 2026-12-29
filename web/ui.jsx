@@ -43,7 +43,8 @@ export const Tag = ({ c, children }) => <Badge className="tag" style={TAG_STYLE}
 // Gate: a check result. tone: block (default), wait, ok, info.
 const TONE = { block: 'error', wait: 'warning', ok: 'success', info: 'info' };
 export function Gate({ tone = 'block', title, children, className = '' }) {
-  return <Alert className={'gate ' + className} style={{ maxWidth: 'none' }} variant={TONE[tone]} inline title={title} showTitle={!!title} description={children} />;
+  // A titled notice puts its title on its own line and the text below it (Founder, 29 Dec 2026); untitled ones stay inline.
+  return <Alert className={'gate ' + (title ? 'gate-stacked ' : '') + className} style={{ maxWidth: 'none' }} variant={TONE[tone]} inline={!title} title={title} showTitle={!!title} description={children} />;
 }
 export const Banner = ({ tone = 'block', children, title }) => <Gate tone={tone} title={title} className="banner">{children}</Gate>;
 
