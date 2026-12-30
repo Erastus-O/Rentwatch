@@ -856,3 +856,6 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .sp-steps li.done .sp-dot { background: var(--rw-pink-tint-2); color: var(--nok-color-text-brand); }
 @media (max-width: 760px) { .sp-steps li:not(.on) b { display: none; } .sp-steps { justify-content: flex-start; } }
 .setup-back { margin: 0 0 var(--nok-space-3); }
+/* Boxes under the verification steps line up with the step box, not the step list (Founder, 30 Dec 2026) */
+.tv-under { margin-left: calc(280px + var(--nok-space-6)); }
+@media (max-width: 900px) { .tv-under { margin-left: 0; } }

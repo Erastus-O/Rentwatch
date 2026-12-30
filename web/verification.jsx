@@ -173,15 +173,18 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
           </nav>
           <TenantStep key={sel.kind + ':' + JSON.stringify(sel.answers) + sel.docCount} c={sel} v={v} next={() => { const i = shown.findIndex(c => c.kind === sel.kind); setUI({ tvStep: shown[i + 1]?.kind || 'submit' }); scrollTo(0, 0); }} />
         </div>
-        {v.canSubmit && <SubmitPanel v={v} />}
+        {/* In line with the step box above (Founder, 30 Dec 2026). */}
+        {v.canSubmit && <div className="tv-under"><SubmitPanel v={v} /></div>}
       </>}
       {v.reference && <Panel title="Your previous landlord’s reference">
         <KeyVals items={[['Tenancy', `${fD(v.reference.from)} to ${fD(v.reference.to)}`], ['Rent', money(v.reference.rent)], ['Rent paid on time', v.reference.paidOnTime], ['Arrears at the end', v.reference.arrearsAtEnd === 'yes' ? `Yes, ${money(v.reference.arrearsAmount)}` : 'No'], ['Deposit returned', v.reference.depositReturned], ...(v.reference.note ? [['Note', v.reference.note]] : [])]} />
         <Note>Tell your landlord if anything here is wrong.</Note>
       </Panel>}
-      <Panel title="Who has opened your documents" collapsible>
-        {v.access.length ? <Tbl label="Document access" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={v.access.map(a => [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')])} /> : <p>Nobody else has opened them yet.</p>}
-      </Panel>
+      <div className={editable ? 'tv-under' : undefined}>
+        <Panel title="Who has opened your documents" collapsible>
+          {v.access.length ? <Tbl label="Document access" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={v.access.map(a => [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')])} /> : <p>Nobody else has opened them yet.</p>}
+        </Panel>
+      </div>
     </>
   );
 }
