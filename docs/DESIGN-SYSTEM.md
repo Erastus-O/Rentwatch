@@ -31,6 +31,8 @@ Plain English, short sentences, the reader's words. Say what happened and what t
 - "Rent of £950 was due on 1 December. £500 has arrived." Not "Payment variance detected".
 - Buttons are verbs that say what happens: **Add tenant**, **Send reminder**, **Claim next case**.
 - Money is always pounds with a £ sign and commas: £3,400. Dates are written out: 1 December 2026.
+  On the tenant's pages use `fDL` (`src/shared/domain.js`); `fD` still gives the short month (1 Dec 2026) on the
+  landlord's dense tables and in emails until they are moved over (30 Dec 2026).
 - Fictional demo data is labelled as fictional. Test-mode and illustration screens say so on the screen.
 
 ## Colour
@@ -47,7 +49,7 @@ Plain English, short sentences, the reader's words. Say what happened and what t
 | Soft wells | `rw-secondary-tint` (pink), `rw-primary-tint` (plum) |
 | Back, Cancel, Edit | tertiary: `nok-color-action-tertiary-*` (white with a hairline) |
 | Current menu item | `nok-color-background-brand-subtle` + `nok-color-text-brand` |
-| Body text | `nok-color-text-primary`; supporting `nok-color-text-secondary`; hints `nok-color-text-tertiary` |
+| Body text | `nok-color-text-primary`; supporting `nok-color-text-secondary` (`#6b6b6b`: at least 4.5:1 on white, the grey wells and the status tints); hints `nok-color-text-tertiary` |
 | Owed, failed | `nok-color-text-error` on white, or `nok-color-background-error` tint |
 | Paid, done | `nok-color-text-success` / `nok-color-background-success` |
 | Needs attention, test mode | `nok-color-text-warning` / `nok-color-background-warning` |

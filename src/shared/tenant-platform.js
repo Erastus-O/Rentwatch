@@ -1,7 +1,8 @@
 // The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account and Settings. What the Dashboard shows is worked
-// out here, from the tenant's own /api/state, so the browser and the tests agree: the three figures (paid to date, owed
-// now, next rent) and the short list of things the tenant has to do, each with one action.
-import { bal, received, nextDue, gbp, fD, depositSummary } from './domain.js';
+// out here, from the tenant's own /api/state, so the browser and the tests agree: the figures (the next payment and what
+// is owed now; paid to date is on the Rent account), the short list of things the tenant has to do, each with one
+// action, and what the Dashboard says around them (how to pay, the move-in steps, homes to rent).
+import { bal, received, nextDue, gbp, fDL as fD, depositSummary, planDue, T0 } from './domain.js';
 import { TENANT_EDIT } from './verification.js';
 
 // Paid to date: every payment on the account, less any payment that was reversed. Owed now: the balance, never below
@@ -48,8 +49,11 @@ export function tenantTasks(S) {
   } else {
     const ended = t.status === 'returned' || t.status === 'archived';
     const f = tenantFigures(t), pay = t.pay || {};
-    if (!ended && f.owed > 0) out.push({ key: 'pay', title: `Pay ${gbp(f.owed)} owed`, detail: 'Our statement shows this outstanding', action: pay.enabled ? 'Pay now' : 'Tell us you’ve paid', to: 'dashboard', pay: true });
-    if (!ended && (t.plans || []).some(x => x.status === 'proposed' && x.by !== 'tenant')) out.push({ key: 'plan', title: 'Reply to your landlord’s repayment plan', detail: 'Accept it or suggest another', action: 'See the plan', to: 'rent-account', anchor: 'tplan' });
+    // The landlord's plan proposal, when there is one, comes before paying: the tenant isn't pushed to pay the whole
+    // sum while a plan is on the table (critique F2, 30 Dec 2026).
+    const proposed = !ended && planProposed(t);
+    if (proposed) out.push({ key: 'plan', title: 'Reply to your landlord’s repayment plan', detail: 'Accept it or suggest another', action: 'See the plan', to: 'rent-account', anchor: 'tplan' });
+    if (!ended && f.owed > 0) out.push({ key: 'pay', title: `Pay ${gbp(f.owed)} owed`, detail: proposed ? 'Pay what you can now, or reply to the plan' : owedDetail(t), action: pay.enabled ? 'Pay now' : 'Tell us you’ve paid', to: 'dashboard', pay: true, statement: true });
     const ds = t.deposit > 0 ? depositSummary(t) : null;
     if (ds?.status === 'proposed') out.push({ key: 'deposit', title: 'Reply to your deposit return', detail: `${gbp(ds.toTenant)} back to you`, action: 'See the proposal', to: 'rent-account', anchor: 'dep-h' });
     for (const i of (t.inventories || []).slice().reverse()) {
@@ -74,6 +78,78 @@ export function waitingLine(S) {
   if (v.stage === 'agreed') return 'Your rent account opens once your payments are confirmed.';
   return null;
 }
+
+// A landlord's repayment plan waiting for the tenant's reply.
+export const planProposed = t => (t.plans || []).some(x => x.status === 'proposed' && x.by !== 'tenant');
+
+// What makes up the sum owed (critique F12): from the oldest charge not yet covered (first in, first out), in the
+// tenant's words. An opening balance carried over from before RentWatch is named as such.
+export function owedFrom(t) {
+  if (bal(t) <= 0) return null;
+  const ch = (t.entries || []).filter(e => e.p > 0 && e.type !== 'reversal').sort((a, b) => (a.d < b.d ? -1 : 1));
+  let credit = ch.reduce((a, e) => a + e.p, 0) - bal(t);
+  for (const c of ch) { if (credit >= c.p) credit -= c.p; else return { d: c.d, type: c.type }; }
+  return null;
+}
+export function owedDetail(t) {
+  const o = owedFrom(t);
+  if (!o) return 'Our statement shows this outstanding';
+  return o.type === 'opening' ? `Includes the balance carried over on ${fD(o.d)}` : `Unpaid rent since ${fD(o.d)}`;
+}
+
+// How to pay when paying in RentWatch is off (critique F4). RentWatch holds no bank details for the landlord, so the
+// tenant pays the usual way with the tenancy's reference.
+export function howToPay(t) {
+  const who = t?.orgName || 'your landlord';
+  return t?.ref ? `Pay ${who} the usual way (bank transfer or standing order), using the reference ${t.ref}.` : `Pay ${who} the usual way (bank transfer or standing order).`;
+}
+
+// The figures at the top of the Dashboard (critique F5, F6, F15): the next payment first, its amount as the figure and
+// its due date in the label (under an accepted repayment plan, the plan's next payment); then what is owed now, or a
+// credit. An ended tenancy has no next payment.
+export function dashFigures(t, today = T0()) {
+  const f = tenantFigures(t), ended = t.status === 'returned' || t.status === 'archived';
+  const out = [];
+  if (!ended) {
+    const pd = planDue(t, today);
+    out.push(pd ? { key: 'next', value: gbp(pd.total), label: `Next payment under your plan, due ${fD(pd.due)}` }
+      : f.nextDue ? { key: 'next', value: gbp(f.rent), label: `Next rent, due ${fD(f.nextDue)}` } : null);
+  }
+  out.push(f.credit ? { key: 'owed', value: gbp(f.credit), label: 'In credit' } : { key: 'owed', value: gbp(f.owed), label: 'Owed now', alert: f.owed > 0 });
+  return out.filter(Boolean);
+}
+
+// "Tell us you've paid" (critique F16): no future date, an amount above £0; a warning (not a block) when it is more
+// than the statement shows owed. Amount in pounds as typed; balance in pence.
+export function checkPaymentReport(v, t, today = T0()) {
+  const pence = Math.round(Number(v?.amount) * 100);
+  if (!(pence > 0)) return { error: 'Enter the amount you paid.' };
+  if (!v?.date) return { error: 'Enter the date you paid.' };
+  if (v.date > today) return { error: 'The date you paid can’t be in the future.' };
+  const b = bal(t);
+  return { warn: b > 0 && pence > b ? `That’s more than the ${gbp(b)} our statement shows owed. Check the amount; if it’s right, send it and the extra will show as credit.` : null };
+}
+
+// Homes to rent appear on a current tenant's Dashboard only once their tenancy is ending (critique F13).
+export const showHomes = t => !!(t && !t.locked && t.ending && t.ending.status === 'scheduled');
+
+// The move-in steps while verification is in progress (critique F7), on the existing step progress. Null when the
+// journey has stopped (declined, lapsed) or there is nothing to show.
+export const MOVE_IN_STEPS = ['Checks', 'Landlord review', 'Agreement', 'Payments', 'Move in'];
+export function moveInStep(S) {
+  const t = S?.tenancy, v = S?.verification;
+  if (!t?.locked || !v) return null;
+  const j = v.journey;
+  switch (v.stage) {
+    case 'awaiting_tenant': case 'in_progress': case 'evidence_requested': return 0;
+    case 'submitted': case 'conditional': return 1;
+    case 'approved': case 'signed': return 2;
+    case 'agreed': return j && !(j.canPayDeposit || j.canPayRent || j.rentWaiting) ? 4 : 3;
+    default: return null;
+  }
+}
+// "See what you sent": once the checks have gone to the landlord.
+export const checksSent = S => ['submitted', 'conditional', 'approved', 'signed', 'agreed'].includes(S?.verification?.stage);
 
 // The tenant's pages, from the address bar or a saved view. Older links still land: #account (the old rent account)
 // opens the Rent account; anything else that isn't a tenant page (a landlord page from the same browser) opens the

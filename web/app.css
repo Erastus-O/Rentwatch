@@ -276,7 +276,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .inv-report .kv { margin-top: 0; }
 .tinv { border-top: 1px solid var(--nok-color-border-default); padding-top: var(--nok-space-4); margin-top: var(--nok-space-4); display: flex; flex-direction: column; gap: var(--nok-space-2); }
 .tinv:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
-.tinv h3 { font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+/* One h3 style per the design guide (15px, 600; critique F18, 30 Dec 2026): here only laid out with its tag. */
+.tinv h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 900px) {
   .ledit, .hdetail { grid-template-columns: 1fr; }
   .hprice { text-align: left; }
@@ -877,6 +878,32 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .back-link { margin: 0 0 var(--nok-space-3); }
 @media (max-width: 520px) { .tasks li { flex-direction: column; align-items: stretch; } .tasks li > :last-child { align-self: flex-start; } }
 @media (max-width: 600px) { .tenant-figs .figs > :nth-child(3) { grid-column: 1 / -1; } }
+/* Tenant Dashboard refinements (critique of 30 Dec 2026). */
+.tp h1 { overflow-wrap: anywhere; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin-bottom: var(--nok-space-3); }
+.panel-head > h2 { margin: 0; }
+.panel-head .panel-acts { margin: 0; }
+.panel-head + .sp { margin-top: var(--nok-space-2); }
+/* "Can't pay it all?": quieter than a task, outlined rather than filled, right under the payment task (F1). */
+.tasks li.task-help { background: transparent; border: 1px solid var(--nok-color-border-strong); }
+.task-acts { display: flex; flex-wrap: wrap; gap: var(--nok-space-2); }
+.task-more { margin: 2px 0 0; }
+.task-text small a { color: var(--nok-color-text-link); }
+.tasks + .task-more, p.task-more { margin-top: var(--nok-space-3); }
+/* Review before giving notice (F3). */
+.dlg-notice .kv { margin-top: 0; }
+/* Phones: every control on the tenant's pages is at least 44px to tap (F21). Links in text (helplines) get the height
+   without changing the line they sit in. */
+@media (max-width: 520px) {
+  .tp button, .tp [role=tab], .tp summary { min-height: 44px; }
+  .tabs [role=tab] { min-height: 44px; }
+  /* Links inside a line of text: a taller hit area from padding, which leaves the line itself as it is. */
+  .tp a.tel, .tp a.inline-link, .tp .links a, .tp .note a, .dlg a.tel { padding-block: 14px; }
+  /* The tenant's dialogs (pay, notice, tell us you've paid) live outside the page, so they are sized here. */
+  .overlay-layer .dlg button { min-height: 44px; min-width: 44px; }
+}
+/* The menu button in the phone and tablet top bar: 44px to tap (the component sets 28px inline). */
+.topbar button[aria-label='Toggle sidebar'] { width: 44px !important; height: 44px !important; }
 /* Tenant Settings: document checks (Founder, 30 Dec 2026): even spacing, status beside the name, files listed under */
 .dc-list { display: grid; gap: var(--nok-space-3); }
 .dc-item { padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 14px; background: var(--nok-color-background-surface); }

@@ -49,7 +49,7 @@ test('the status line, in the tenant’s words, for each stage', () => {
   assert.equal(L('declined'), 'Declined');
   const A = t => tenancyStatus({ tenancy: { locked: false, ...t } });
   assert.equal(A({ status: 'active' }), 'Active');
-  assert.equal(A({ status: 'active', ending: { status: 'scheduled', end: '2027-03-31' } }), 'Ending on 31 Mar 2027');
+  assert.equal(A({ status: 'active', ending: { status: 'scheduled', end: '2027-03-31' } }), 'Ending on 31 March 2027', 'dates written out on the tenant’s pages (F19)');
   assert.equal(A({ status: 'returned' }), 'Ended');
   assert.equal(tenancyStatus({ tenancy: { setupWaiting: true, locked: true } }), 'Your landlord is finishing the set-up');
 });

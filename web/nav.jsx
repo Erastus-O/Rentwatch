@@ -18,8 +18,8 @@ export const PAGES = [
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
-// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Settings. Homes to rent is on the Dashboard,
-// under More; the checks journey opens from the Dashboard's To do list.
+// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Settings. Homes to rent is on the Dashboard
+// under Moving out once the tenancy is ending; the checks journey opens from the Dashboard's To do list.
 export const TENANT_PAGES = [['dashboard', 'Dashboard', 'LayoutDashboard'], ['rent-account', 'Rent account', 'Receipt'], ['settings', 'Settings', 'Settings']];
 const HOMES = ['homes', 'Homes to rent', 'Search'];
 // Shown only when the server has Lettings on (demo mode, test data). The landlord's Lettings applications are a tab of
@@ -49,7 +49,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
   const page = ['tenancy', 'setup'].includes(ui.view) ? null : ui.view;
   return (
     <Sidebar className="sidebar" collapsed={collapsed} onCollapsedChange={onCollapsedChange} showBorder={false} aria-label="Main">
-      <SidebarHeader logo={<Logo height={30} />} title="RentWatch" showTitle={false} subtext={owner ? org.name : S.tenancy ? 'Tenant account' : 'Renter account'} showChevron={false} trailing={trailing} />
+      <SidebarHeader logo={<Logo height={30} />} title="RentWatch" showTitle={false} subtext={owner ? org.name : S.tenancy ? 'Tenant' : 'Renter account'} showChevron={false} trailing={trailing} />
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
@@ -60,7 +60,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
             {tenantItems(S).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null })} />)}
+              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null, from: null })} />)}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

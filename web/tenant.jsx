@@ -1,17 +1,18 @@
 // The tenant platform (Founder, 30 Dec 2026): three pages in the navigation.
-//   Dashboard: paid to date, owed now and the next rent; the things to do, each with one action (the checks journey
-//     starts here while verification is in progress); the tenancy in brief; repairs and the rest folded.
-//   Rent account: the statement, receipts, documents, messages and what the landlord can see about the tenant.
+//   Dashboard: headed by the home; the next payment and what is owed now; the things to do, each with one action (the
+//     checks journey and its move-in steps while verification is in progress), with "Can't pay it all?" beside a debt;
+//     the tenancy in brief; repairs, help with rent and moving out folded (critique of 30 Dec 2026, F1 to F22).
+//   Rent account: paid to date, the statement, receipts, documents, messages and what the landlord can see.
 //   Settings: the tenant's own details, password and how their information is used.
 // Only what the tenant needs to act is in view; legal notices stay word for word, folded beside the decision.
 import { useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
-import { ADVICE, T0, gbp, fD, fT, bal, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, nextDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
-import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE, tenancyStatus, documentChecks } from '../src/shared/tenant-platform.js';
+import { ADVICE, T0, gbp, fDL, fT, bal, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, nextDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
+import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE, tenancyStatus, documentChecks, dashFigures, howToPay, checkPaymentReport, showHomes, moveInStep, MOVE_IN_STEPS, checksSent } from '../src/shared/tenant-platform.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals, Details } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals, Details, StepProgress } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
 import { downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
 import { TenantDeposit } from './deposit.jsx';
@@ -28,6 +29,9 @@ const FORMATS = [['standard', 'Standard'], ['large print', 'Large print'], ['eas
 const label = (list, k) => (list.find(x => x[0] === k) || [k, k])[1];
 const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
 const isEnded = t => t.status === 'returned' || t.status === 'archived';
+// A helpline number the tenant can tap to call (F10).
+const Tel = ({ n }) => <a className="tel" href={'tel:' + n.replace(/\s/g, '')}>{n}</a>;
+const ADVICE_TEL = Object.fromEntries(ADVICE.map(([n, , ph]) => [n, ph]));
 const STATEMENT_COLS = [{ label: 'Date' }, { label: 'Item', grow: 1.6 }, { label: 'Amount', num: true }, { label: 'Balance', num: true }];
 // Scroll to a section of the page and open it if it is folded.
 const reveal = id => setTimeout(() => {
@@ -40,33 +44,41 @@ const reveal = id => setTimeout(() => {
 
 // The tenant's pages. Old links still land: #account opens the Rent account, #homes and #applications their pages.
 export function TenantApp() {
+  return <div className="tp"><TenantPages /></div>;
+}
+function TenantPages() {
   const { S, ui } = useApp();
   const t = S.tenancy, view = tenantPage(ui.view);
   if (view === 'homes') return <TenantHomes />;
   if (S.lettings && (view === 'applications' || !t)) return <TenantLettings />;
   if (!t) return <p>Your tenancy is not available.</p>;
   if (view === 'checks' && t.locked) return <><BackToDashboard /><TenantVerification /></>;
-  if (view === 'rent-account') return t.locked ? <LockedRentAccount /> : <RentAccount t={t} />;
+  // Opened from a Dashboard task: a way back (F11).
+  const back = ui.from === 'dashboard' ? <BackToDashboard /> : null;
+  if (view === 'rent-account') return <>{back}{t.locked ? <LockedRentAccount /> : <RentAccount t={t} />}</>;
   if (view === 'settings') return <TenantSettings />;
   return <TenantDashboard />;
 }
 function BackToDashboard() {
   const { go } = useApp();
-  return <p className="back-link"><Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('dashboard')}>Dashboard</Btn></p>;
+  return <p className="back-link"><Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go('dashboard', { from: null })}>Back to dashboard</Btn></p>;
 }
 
 /* ---------------- the tenant's actions (dialogs) ---------------- */
 function useTenantActions(t) {
   const { run, openDialog, refresh } = useApp();
   const pay = t.pay || { enabled: false, methods: [] };
+  // How to pay comes first when paying in RentWatch is off (F4); no future date, and a warning above the balance (F16).
   const paid = () => openDialog({
     title: "Tell us you've paid", ok: 'Send',
+    intro: !pay.enabled ? <p>{howToPay(t)}</p> : null,
     fields: [
       { name: 'amount', label: 'Amount (£)', type: 'number', required: true, attrs: { min: 0.01, step: '0.01' } },
-      { name: 'date', label: 'Date you paid', type: 'date', value: T0(), required: true },
+      { name: 'date', label: 'Date you paid', type: 'date', value: T0(), required: true, attrs: { max: T0() } },
       { name: 'ref', label: 'Reference you used', value: t.ref },
     ],
-    submit: v => run(() => api('POST', tPath(t, '/tenant/report-payment'), v), r => r.review ? "Thanks. We'll check it against the money received and pause reminders meanwhile. Your landlord has been told." : "Thanks. We've told your landlord, and they'll reply."),
+    extra: v => { const w = checkPaymentReport(v, t).warn; return w ? <Note role="status">{w}</Note> : null; },
+    submit: v => checkPaymentReport(v, t).error || run(() => api('POST', tPath(t, '/tenant/report-payment'), v), r => r.review ? "Thanks. We'll check it against the money received and pause reminders meanwhile. Your landlord has been told." : "Thanks. We've told your landlord, and they'll reply."),
   });
   // Paying in RentWatch: choose the amount and method, then the provider's checkout (simulated in the demo).
   const checkout = p => {
@@ -88,15 +100,18 @@ function useTenantActions(t) {
   };
   const payRent = () => {
     const suggest = suggestedPayment(t), pd = planDue(t), b = bal(t);
+    // Paying part is fine (F2); the landlord's proposed plan is named, so the whole sum isn't the only route.
+    const prop = (t.plans || []).filter(p => p.status === 'proposed' && p.by !== 'tenant').slice(-1)[0];
     openDialog({
       title: 'Pay rent', ok: 'Continue to payment',
       intro: <>
         <p>Your payment goes straight to {t.orgName} through a regulated payment provider. There is no fee for you.</p>
-        {pd ? <Note>Under your repayment plan: {pd.rent > 0 && <>rent {gbp(pd.rent)} + </>}instalment {gbp(pd.instalment)} = <b>{gbp(pd.total)}</b>, due {fD(pd.due)}.</Note>
-          : suggest > 0 && <Note>{b > 0 ? `Our statement shows ${gbp(b)} outstanding.` : `Your next rent of ${gbp(t.rent)} is due ${fD(nextDue(t))}.`}</Note>}
+        {pd ? <Note>Under your repayment plan: {pd.rent > 0 && <>rent {gbp(pd.rent)} + </>}instalment {gbp(pd.instalment)} = <b>{gbp(pd.total)}</b>, due {fDL(pd.due)}.</Note>
+          : b > 0 ? <Note>Our statement shows {gbp(b)} outstanding. <b>You can pay part of this.</b>{prop && <> Your landlord has proposed a plan of {gbp(prop.extra)} a month on top of your rent; you can reply to it in your rent account.</>}</Note>
+          : suggest > 0 && <Note>Your next rent of {gbp(t.rent)} is due {fDL(nextDue(t))}.</Note>}
       </>,
       fields: [
-        { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: suggest ? (suggest / 100).toFixed(2) : '', attrs: { min: 1, step: '0.01', max: (maxPayment(t) / 100).toFixed(2) } },
+        { name: 'amount', label: 'Amount (£)', type: 'number', required: true, value: suggest && !(prop && !pd) ? (suggest / 100).toFixed(2) : '', attrs: { min: 1, step: '0.01', max: (maxPayment(t) / 100).toFixed(2) } },
         { name: 'method', label: 'How you want to pay', type: 'select', value: pay.methods[0], options: PAY_METHODS.filter(([k]) => pay.methods.includes(k)) },
       ],
       submit: async v => {
@@ -116,7 +131,7 @@ function useTenantActions(t) {
   });
   const help = () => openDialog({
     title: 'Ask for help', ok: 'Send',
-    intro: <p>Free independent advice: StepChange 0800 138 1111, National Debtline 0808 808 4000, Citizens Advice 0800 144 8848.</p>,
+    intro: <p>Free independent advice: StepChange <Tel n={ADVICE_TEL['StepChange Debt Charity']} />, National Debtline <Tel n={ADVICE_TEL['National Debtline']} />, Citizens Advice <Tel n={ADVICE_TEL['Citizens Advice']} />.</p>,
     fields: [
       { name: 'kind', label: 'What would help?', type: 'select', value: 'plan', options: [['plan', 'I want to agree a repayment plan'], ['uc', 'I get Universal Credit and want rent paid direct'], ['protect', 'I am in Breathing Space or another debt protection'], ['unsafe', 'Please change how you contact me'], ['other', 'Something else']] },
       { name: 'message', label: 'Message (optional)', type: 'textarea' },
@@ -134,12 +149,30 @@ function useTenantActions(t) {
     ],
     submit: v => run(() => api('PUT', tPath(t, '/tenant/uc'), { has: v.has === '1', shared: v.has === '1' && !!v.shared }), 'Saved'),
   });
-  // The tenant can end their tenancy by giving at least two months' notice.
-  const giveNotice = () => openDialog({
-    title: 'Give notice to end your tenancy', ok: 'Give notice',
-    intro: <Note>You need to give at least {END_RULES.tenantMonths} months' notice. Rent is due until your tenancy ends. Your landlord is told straight away and will arrange the check-out inventory.</Note>,
-    fields: [{ name: 'end', label: 'The date you want your tenancy to end', type: 'date', required: true, value: addMonths(T0(), END_RULES.tenantMonths), attrs: { min: addMonths(T0(), END_RULES.tenantMonths) } }],
-    submit: v => run(() => api('POST', tPath(t, '/tenant/notice'), v), 'Notice given. Your landlord has been told.'),
+  // The tenant can end their tenancy by giving at least two months' notice. Two steps (F3): choose the date, then a
+  // review that says what it means, with a tick before the (destructive) Give notice.
+  const giveNotice = () => {
+    const min = addMonths(T0(), END_RULES.tenantMonths);
+    openDialog({
+      title: 'Give notice to end your tenancy', ok: 'Continue', k: 'notice-date',
+      intro: <Note>You need to give at least {END_RULES.tenantMonths} months' notice. Rent is due until your tenancy ends. Your landlord is told straight away and will arrange the check-out inventory.</Note>,
+      fields: [{ name: 'end', label: 'The date you want your tenancy to end', type: 'date', required: true, value: min, attrs: { min } }],
+      submit: v => {
+        if (!v.end || v.end < min) return `Choose a date on or after ${fDL(min)}.`;
+        setTimeout(() => confirmNotice(v.end), 0);
+      },
+    });
+  };
+  const confirmNotice = end => openDialog({
+    title: 'Check before you give notice', ok: 'Give notice', danger: true, k: 'notice-review', className: 'dlg-notice',
+    intro: <KeyVals label="Your notice" items={[
+      ['Your tenancy ends', fDL(end)],
+      ['Rent', `Due until ${fDL(end)}`],
+      ['Afterwards', "You can't withdraw your notice in RentWatch. If you change your mind, ask your landlord."],
+    ]} />,
+    fields: [{ name: 'sure', type: 'checkbox', label: `I want to end my tenancy on ${fDL(end)}` }],
+    okDisabled: v => !v.sure,
+    submit: () => run(() => api('POST', tPath(t, '/tenant/notice'), { end }), 'Notice given. Your landlord has been told.'),
   });
   return { pay, paid, payRent, dispute, help, ucSetup, giveNotice };
 }
@@ -149,86 +182,110 @@ function TenantDashboard() {
   const { S, go } = useApp();
   const t = S.tenancy, ended = isEnded(t), locked = !!t.locked;
   const A = useTenantActions(t);
+  const report = useReportRepair(t);
   const tasks = tenantTasks(S);
-  // Arrived from a "Pay now" link in an email (#pay): open the payment form, or "Tell us you've paid" if paying in the
-  // app is off.
+  // Arrived from a "Pay now" link in an email (#pay): open the payment form, or "Tell us you've paid" (which says how to
+  // pay) if paying in the app is off.
   useEffect(() => {
     let p = false; try { p = sessionStorage.getItem('rw_pay') === '1'; if (p) sessionStorage.removeItem('rw_pay'); } catch { /* private mode */ }
     if (!p || locked || ended) return;
     setTimeout(A.pay.enabled ? A.payRent : A.paid, 0);
   }, []);
-  const act = k => {
-    if (k.pay) return A.pay.enabled ? A.payRent() : A.paid();
-    if (k.to !== 'dashboard') go(k.to);
-    if (k.anchor) reveal(k.anchor);
-  };
-  const f = locked ? null : tenantFigures(t);
+  // Pages opened from a task remember it, for their "Back to dashboard" link (F11).
+  const open = (to, anchor) => { if (to !== 'dashboard') go(to, { from: 'dashboard' }); if (anchor) reveal(anchor); };
+  const act = k => (k.pay ? (A.pay.enabled ? A.payRent() : A.paid()) : open(k.to, k.anchor));
+  const figs = locked ? null : dashFigures(t);
+  const owes = !locked && !ended && bal(t) > 0;
+  const hasPlan = (t.plans || []).some(p => ['proposed', 'accepted'].includes(p.status));
+  const step = moveInStep(S), waiting = waitingLine(S);
+  const scheduled = !!(t.ending && t.ending.status === 'scheduled');
+  const repairs = t.repairs || [], inProgress = repairs.filter(r => r.status !== 'completed').length;
+  const pc = t.postcode && !String(t.address || '').includes(t.postcode) ? t.postcode : '';
+  // "Can't pay it all?" sits under the payment task (F1): help, a plan and one helpline, without opening a fold.
+  const cantPay = <li key="cant-pay" className="task-help">
+    <span className="task-text"><b>Can’t pay it all?</b><small>Free, confidential advice, not connected to your landlord: StepChange <Tel n={ADVICE_TEL['StepChange Debt Charity']} /></small></span>
+    <span className="task-acts">
+      <Btn kind="tertiary" size="sm" icon="HelpCircle" iconPosition="left" onClick={A.help}>Ask for help</Btn>
+      {!hasPlan && <Btn kind="tertiary" size="sm" onClick={() => open('rent-account', 'tplan')}>Suggest a repayment plan</Btn>}
+    </span>
+  </li>;
   return (
     <>
-      <div className="top"><div><h1>Dashboard</h1><p className="sub">{t.address}</p></div></div>
-      {ended && <Banner tone="info">Your tenancy has ended. Your final statement is in your rent account.</Banner>}
-      {f && <div className="tenant-figs"><Figs items={[
-        [gbp(f.paid), 'Paid to date'],
-        [f.credit ? gbp(f.credit) + ' credit' : gbp(f.owed), f.credit ? 'In credit' : 'Owed now', f.owed > 0],
-        [ended ? 'Ended' : fD(f.nextDue), ended ? 'Next rent due' : `Next rent: ${gbp(f.rent)}`],
-      ]} /></div>}
-      {/* Paying ahead when nothing is owed (paying what is owed is the first task). */}
-      {f && !ended && !f.owed && A.pay.enabled && <Row><Btn icon="CreditCard" iconPosition="left" onClick={A.payRent}>Pay rent</Btn></Row>}
+      {/* The heading is the home, with the landlord below (F14). */}
+      <div className="top"><div><h1>{t.address || 'Your home'}</h1><p className="sub">{[pc, t.orgName && `Landlord: ${t.orgName}`].filter(Boolean).join(' · ')}</p></div></div>
+      {ended && <Banner tone="info">{t.ret?.d ? `Your tenancy ended on ${fDL(t.ret.d)}.` : 'Your tenancy has ended.'} Your final statement is in your rent account.</Banner>}
+      {figs && <div className="tenant-figs"><Figs items={figs.map(f => [f.value, f.label, f.alert])} /></div>}
       <section className="panel" aria-labelledby="tasks-h">
-        <h2 id="tasks-h">To do</h2>
-        {tasks.length ? <ul className="tasks">{tasks.map((k, i) => (
+        <div className="panel-head">
+          <h2 id="tasks-h">To do</h2>
+          {!locked && t.status === 'active' && <Row className="panel-acts">
+            {/* Paying ahead when nothing is owed (paying what is owed is a task). */}
+            {!ended && !owes && A.pay.enabled && <Btn kind="tertiary" size="sm" icon="CreditCard" iconPosition="left" onClick={A.payRent}>Pay rent</Btn>}
+            <Btn kind="tertiary" size="sm" icon="Plus" iconPosition="left" onClick={report}>Report a repair</Btn>
+          </Row>}
+        </div>
+        {step != null && <StepProgress steps={MOVE_IN_STEPS} at={step} label="Moving in" />}
+        {tasks.length ? <ul className="tasks">{tasks.flatMap((k, i) => [
           <li key={k.key}>
-            <span className="task-text"><b>{k.title}</b>{k.detail && <small>{k.detail}</small>}</span>
-            <Btn kind={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => act(k)}>{k.action}</Btn>
-          </li>))}</ul>
-          : <p>Nothing to do right now.{waitingLine(S) ? ' ' + waitingLine(S) : ''}</p>}
+            <span className="task-text"><b>{k.title}</b>{k.detail && <small>{k.detail}{k.statement && <> · <a className="inline-link" href="#rent-account" onClick={e => { e.preventDefault(); open('rent-account', 'statement'); }}>See statement</a></>}</small>}
+              {k.pay && !A.pay.enabled && <small>{howToPay(t)}</small>}
+            </span>
+            <Btn kind={i === 0 ? 'primary' : 'tertiary'} size="sm" onClick={() => act(k)}>{k.action}</Btn>
+          </li>,
+          ...(k.pay ? [cantPay] : [])])}</ul>
+          : <p>Nothing to do right now.{waiting ? ' ' + waiting : ''}</p>}
+        {locked && checksSent(S) && <p className="task-more"><a className="inline-link" href="#checks" onClick={e => { e.preventDefault(); open('checks'); }}>See what you sent</a></p>}
       </section>
-      <YourTenancy />
-      {!locked && (t.status === 'active' || (t.repairs || []).length > 0) && <div id="repairs"><Panel title="Repairs" collapsible closed={!tasks.some(k => k.anchor === 'repairs')}>
+      <YourTenancy brief />
+      {!locked && (t.status === 'active' || repairs.length > 0) && <div id="repairs"><Panel title={inProgress ? `Repairs (${inProgress} in progress)` : 'Repairs'} collapsible closed={!tasks.some(k => k.anchor === 'repairs')}>
         <TenantRepairs t={t} />
       </Panel></div>}
-      {!locked && !ended && <Panel title="More" collapsible closed>
-        <h3>Help with rent</h3>
+      {!locked && !ended && <Panel title="Help with rent" collapsible closed>
         <p>Free, confidential and not connected to your landlord:</p>
-        <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>
+        <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph && <> · <Tel n={ph} /></>}</li>)}</ul>
         <p>If you are in a debt respite scheme such as Breathing Space, tell us and contact will pause.</p>
-        <Row><Btn icon="HelpCircle" iconPosition="left" onClick={A.help}>Ask for help</Btn></Row>
-        {!(t.ending && t.ending.status === 'scheduled') && <><h3>End your tenancy</h3>
+        <Row><Btn kind="tertiary" icon="HelpCircle" iconPosition="left" onClick={A.help}>Ask for help</Btn></Row>
+      </Panel>}
+      {/* Ending the tenancy is apart from help (F3); homes to rent only once it is ending (F13). */}
+      {!locked && !ended && <Panel title="Moving out" collapsible closed>
+        {!scheduled ? <>
           <p>You can end your tenancy by giving your landlord at least {END_RULES.tenantMonths} months' notice.</p>
-          <Row><Btn onClick={A.giveNotice}>Give notice</Btn></Row></>}
-        <h3>Homes to rent</h3>
-        <Row><Btn kind="link" icon="Search" iconPosition="left" onClick={() => go('homes')}>See homes to rent</Btn></Row>
+          <Row><Btn kind="destructive" onClick={A.giveNotice}>Give notice</Btn></Row>
+        </> : <p>Your tenancy ends on {fDL(t.ending.end)}.</p>}
+        {showHomes(t) && <Row><Btn kind="tertiary" icon="Search" iconPosition="left" onClick={() => go('homes')}>See homes to rent</Btn></Row>}
       </Panel>}
     </>
   );
 }
 
 // The tenancy in brief: address, landlord, rent and due day, dates, deposit. Nothing else.
-function YourTenancy({ status = null, collapsible = false } = {}) {
+// brief (the Dashboard): the address and landlord are in the page heading, so they aren't repeated (F14).
+function YourTenancy({ status = null, collapsible = false, brief = false } = {}) {
   const { S } = useApp();
   const t = S.tenancy, j = t.locked ? S.verification?.journey : null;
   const ending = t.ending && t.ending.status === 'scheduled' ? t.ending : null;
   const day = t.dueDay || (t.firstDue ? Number(t.firstDue.slice(8, 10)) : 0);
   const dep = t.locked ? j?.deposit : t.verified?.deposit ? { ...t.verified.deposit, status: 'protected' } : null;
   const dp = t.depositProtection;
+  const before = t.locked || t.start > T0();
   const deposit = !(t.deposit > 0) ? 'No deposit'
     : dep?.status === 'protected' ? `${gbp(t.deposit)}, protected with ${dep.schemeName} (reference ${dep.schemeRef})`
-    : t.locked && j ? `${gbp(t.deposit)}, not paid yet`
-    : dp?.recorded ? `${gbp(t.deposit)}, protected (scheme reference ${dp.ref})${dp.infoGiven ? `. Information given ${fD(dp.infoGiven)}` : ''}`
+    : before && !dp?.recorded ? `${gbp(t.deposit)}, due before you move in`
+    : dp?.recorded ? `${gbp(t.deposit)}, protected (scheme reference ${dp.ref})${dp.infoGiven ? `. Information given ${fDL(dp.infoGiven)}` : ''}`
     : `${gbp(t.deposit)}, protection not recorded yet`;
-  const notRecorded = t.deposit > 0 && !t.locked && dep?.status !== 'protected' && dp && !dp.recorded;
+  const notRecorded = t.deposit > 0 && !before && dep?.status !== 'protected' && dp && !dp.recorded;
   return (
     <Panel title="Your tenancy" collapsible={collapsible}>
       <KeyVals label="Your tenancy" items={[
-        ['Address', [t.address, t.postcode && !t.address.includes(t.postcode) ? t.postcode : ''].filter(Boolean).join(', ')],
-        ['Landlord', t.orgName],
+        ...(brief ? [] : [['Address', [t.address, t.postcode && !t.address.includes(t.postcode) ? t.postcode : ''].filter(Boolean).join(', ')],
+          ['Landlord', t.orgName]]),
         ['Rent', `${gbp(t.rent)} a month${day ? `, due on the ${ordinal(day)}` : ''}`],
-        [t.start > T0() ? 'Starts' : 'Started', fD(t.start)],
-        ...(ending ? [['Ends', fD(ending.end)]] : []),
+        [t.start > T0() ? 'Starts' : 'Started', fDL(t.start)],
+        ...(ending ? [['Ends', fDL(ending.end)]] : []),
         ['Deposit', deposit],
         ...(status ? [['Status', status]] : []),
       ]} />
-      {ending && <Gate tone="info" title={`Your tenancy ends on ${fD(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fD(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter 0808 800 4444."} Rent is due until then.</Gate>}
+      {ending && <Gate tone="info" title={`Your tenancy ends on ${fDL(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fDL(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter "}{ending.route !== 'tenant' && ending.route !== 'agreed' && <><Tel n={ADVICE_TEL['Shelter England'] || '0808 800 4444'} />.</>} Rent is due until then.</Gate>}
       {dep?.status === 'protected' && dep.testNote && <Note>{dep.testNote}</Note>}
       {notRecorded && <Note>Your landlord must protect your deposit in a government-approved scheme within 30 days of receiving it, and give you the scheme's details. Ask them if you haven't had these.</Note>}
     </Panel>
@@ -244,7 +301,7 @@ function RentAccount({ t }) {
   const notices = (t.notices || []).slice().reverse(), unread = notices.filter(n => !n.read).length;
   // Opening the rent account marks notifications as read (they are listed under Messages).
   useEffect(() => { if (unread) api('POST', tPath(t, '/tenant/notices/read')).catch(() => {}); }, [unread]);
-  const stRow = e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), TL[e.type], e.p < 0 ? '−' + gbp(-e.p) : gbp(e.p), gbp(e.run)] });
+  const stRow = e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fDL(e.d), TL[e.type], e.p < 0 ? '−' + gbp(-e.p) : gbp(e.p), gbp(e.run)] });
   const docs = (t.documents || []).filter(d => d.status === 'current' && DOC_KINDS[d.kind]);
   const planOpen = (t.plans || []).some(p => p.status === 'proposed' && p.by !== 'tenant');
   const hasPlan = (t.plans || []).some(p => ['proposed', 'accepted'].includes(p.status));
@@ -256,9 +313,11 @@ function RentAccount({ t }) {
       </div>
       {ended && <Banner tone="info">Your tenancy has ended. Your access is limited to your final statement.</Banner>}
       {ended && t.ret && <Panel title="Final statement"><Draft label="Final statement" text={finalStatement(t)} toast={toast} /></Panel>}
-      <Panel title="Statement">
+      <div id="statement"><Panel title="Statement">
+        {/* Paid to date lives here, beside the statement it sums (F5). */}
+        <KeyVals label="Your rent account" items={[['Paid to date', gbp(tenantFigures(t).paid)], [b < 0 ? 'In credit' : 'Owed now', gbp(Math.abs(b))]]} />
         <DataTable label="Statement" cols={STATEMENT_COLS} rows={[
-          ...(!ended ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent, not yet due', gbp(t.rent), ''] }] : []),
+          ...(!ended ? [{ key: 'sched', cls: 'sched', cells: [fDL(nextDue(t)), 'Scheduled rent, not yet due', gbp(t.rent), ''] }] : []),
           ...rows.slice(0, 12).map(stRow),
         ]} />
         {rows.length > 12 && <Details summary={`Earlier entries (${rows.length - 12})`}><DataTable label="Earlier statement entries" cols={STATEMENT_COLS} rows={rows.slice(12).map(stRow)} /></Details>}
@@ -266,10 +325,10 @@ function RentAccount({ t }) {
           <Btn icon="Check" iconPosition="left" onClick={A.paid}>{A.pay.enabled ? 'I paid another way' : "I've paid"}</Btn>
           <Btn kind="tertiary" onClick={A.dispute}>Something looks wrong</Btn>
         </Row>}
-      </Panel>
+      </Panel></div>
       {((t.receipts || []).length > 0 || (t.payments || []).some(x => x.status !== 'succeeded')) && <Panel title="Receipts">
         {(t.receipts || []).length > 0 && <DataTable label="Your receipts" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Receipt', grow: 1.1 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Paid by', grow: 1.4 }, { label: 'Put towards', grow: 1.6 }, { label: '', grow: 0.9 }]}
-          rows={t.receipts.map(r => ({ key: r.id, cells: [fD(r.paidOn), r.number, gbp(r.amount), r.method, r.toward,
+          rows={t.receipts.map(r => ({ key: r.id, cells: [fDL(r.paidOn), r.number, gbp(r.amount), r.method, r.toward,
             <Btn kind="secondary" size="xs" icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(e => toast(e.message))} aria-label={`Download receipt ${r.number}`}>Receipt</Btn>] }))} />}
         {(t.payments || []).some(x => x.status !== 'succeeded') && <Details summary="Payments that didn't complete">
           <DataTable label="Unfinished payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
@@ -320,13 +379,13 @@ function LandlordSees({ t, A }) {
         ['Name', tn.name || S.user.name],
         ['Email', tn.email || S.user.email],
         ...(!t.locked ? [['Phone', tn.phone || 'Not given'], ['How we contact you', `${label(CHANNELS, tn.channel)}, ${label(FORMATS, tn.format).toLowerCase()} format`]] : []),
-        ['Tenancy', `${t.address}, ${gbp(t.rent)} a month from ${fD(t.start)}`],
+        ['Tenancy', `${t.address}, ${gbp(t.rent)} a month from ${fDL(t.start)}`],
         ...(v && CHECKS_STAGE[v.stage] ? [['Your checks', CHECKS_STAGE[v.stage]]] : []),
         ...(!t.locked && !isEnded(t) ? [['Universal Credit', !uc.has ? 'You haven’t said you get it' : uc.shared ? 'Your landlord has access' : 'Your landlord doesn’t have access']] : []),
       ]} />
       {!t.locked && !isEnded(t) && A && <>
         {uc.shared && (uc.requests || []).length > 0 && <Details summary="Universal Credit requests"><DataTable label="Universal Credit requests" cols={[{ label: 'Submitted', grow: 0.9 }, { label: 'Request', grow: 1.6 }, { label: 'DWP reference', grow: 1 }, { label: 'Decision', grow: 1.4 }]}
-          rows={uc.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : -1)).map(r => ({ key: r.id, cells: [fD(r.submitted), UC_TYPE_LABEL[r.type], r.ref || '—', <span className="an-stack"><span>{UC_DECISION_LABEL[r.decision]}{r.decision === 'approved' && r.expected ? `: ${gbp(r.expected)} a month` : ''}</span>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>] }))} /></Details>}
+          rows={uc.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : -1)).map(r => ({ key: r.id, cells: [fDL(r.submitted), UC_TYPE_LABEL[r.type], r.ref || '—', <span className="an-stack"><span>{UC_DECISION_LABEL[r.decision]}{r.decision === 'approved' && r.expected ? `: ${gbp(r.expected)} a month` : ''}</span>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>] }))} /></Details>}
         <Row><Btn onClick={A.ucSetup}>{!uc.has ? 'I get Universal Credit' : uc.shared ? 'Change Universal Credit access' : 'Give my landlord access'}</Btn></Row>
       </>}
       {rec?.summary && <Details summary={rec.summary.tenantTitle}><SummaryBody a={rec.summary} tenant /></Details>}
@@ -434,18 +493,11 @@ function DocumentChecks() {
 
 // Repair visits, as the tenant sees them: what, when and who, and what was done. Never the costs.
 const REP_TENANT = { reported: ['Reported, waiting for your landlord', 't-warn'], booked: ['Visit booked', 't-info'], approved: ['Another visit booked', 't-info'], quoted: ['More work being arranged', 't-warn'], completed: ['Fixed', 't-ok'], closed: ['Being arranged by your landlord', 't-mute'] };
-function TenantRepairs({ t, preview }) {
+// Report a repair: opened from beside To do on the Dashboard, without opening the Repairs fold (F9).
+function useReportRepair(t) {
   const { run, openDialog } = useApp();
   let picked = [];
-  const path = r => `/api/tenancies/${t.id}/tenant/repairs/${r.id}/attendance`;
-  const when = v => `${fD(v.date)}, ${windowLabel(v.window).toLowerCase()}`;
-  const changeTime = r => openDialog({
-    title: 'Ask for another time', ok: 'Send',
-    intro: <p>{repairLabel(r.cat)} on {when(r.visit)}.</p>,
-    fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
-    submit: v => run(() => api('POST', path(r), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
-  });
-  const report = () => openDialog({
+  return () => openDialog({
     title: 'Report a repair', ok: 'Send to my landlord',
     intro: <Gate tone="wait"><b>In an emergency.</b> {REPAIR_EMERGENCY}</Gate>,
     fields: [
@@ -461,8 +513,19 @@ function TenantRepairs({ t, preview }) {
       return run(async () => {
         const r = (await api('POST', `/api/tenancies/${t.id}/tenant/repairs`, v)).result;
         if (files.length) await uploadRepairPhotos(t, r.id, files);
-      }, files.length ? `Sent with ${files.length} photo${files.length === 1 ? '' : 's'}. Your landlord has been told.` : 'Sent. Your landlord has been told and you can follow the repair here.');
+      }, files.length ? `Sent with ${files.length} photo${files.length === 1 ? '' : 's'}. Your landlord has been told.` : 'Sent. Your landlord has been told and you can follow the repair under Repairs.');
     },
+  });
+}
+function TenantRepairs({ t, preview }) {
+  const { run, openDialog } = useApp();
+  const path = r => `/api/tenancies/${t.id}/tenant/repairs/${r.id}/attendance`;
+  const when = v => `${fDL(v.date)}, ${windowLabel(v.window).toLowerCase()}`;
+  const changeTime = r => openDialog({
+    title: 'Ask for another time', ok: 'Send',
+    intro: <p>{repairLabel(r.cat)} on {when(r.visit)}.</p>,
+    fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
+    submit: v => run(() => api('POST', path(r), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
   });
   const addPhotos = r => {
     const room = MAX_PHOTOS - repairPhotos(t, r.id).length;
@@ -476,8 +539,7 @@ function TenantRepairs({ t, preview }) {
   };
   const list = (t.repairs || []).slice().reverse();
   return <>
-    {t.status === 'active' && !preview && <Row><Btn kind="secondary" icon="Plus" iconPosition="left" onClick={report}>Report a repair</Btn></Row>}
-    {!list.length && <Note>Nothing reported yet. If something stops working or gets damaged, report it here so there's a record.</Note>}
+    {!list.length && <Note>Nothing reported yet. If something stops working or gets damaged, use Report a repair beside To do, so there's a record.</Note>}
     {list.map(r => {
     const open = ['booked', 'approved'].includes(r.status), answered = r.attendance && r.attendance.visit === r.visit.date;
     return (
@@ -493,10 +555,10 @@ function TenantRepairs({ t, preview }) {
             {r.access === 'keys' ? <Note>They will collect keys, so you don't need to be in.</Note> : null}
             {answered && r.attendance.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed access">Thanks. If anything changes, tell your landlord.</Gate>
               : answered && r.attendance.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{r.attendance.note}” If your landlord agrees, they will book a new time.</Gate>
-              : !preview && <Row>{r.access === 'tenant' && <Btn kind="primary" onClick={() => run(() => api('POST', path(r), { answer: 'confirmed' }), "Thanks. You're confirmed.")}>I can let them in</Btn>}<Btn kind="secondary" onClick={() => changeTime(r)}>Ask for another time</Btn></Row>}
+              : !preview && <Row>{r.access === 'tenant' && <Btn kind="primary" onClick={() => run(() => api('POST', path(r), { answer: 'confirmed' }), "Thanks. You're confirmed.")}>I can let them in</Btn>}<Btn kind="tertiary" onClick={() => changeTime(r)}>Ask for another time</Btn></Row>}
           </>
         ) : r.status === 'completed' ? (
-          <KeyVals label="What was done" items={[['Fixed', fD(r.completed)], ['Work done', r.work]]} />
+          <KeyVals label="What was done" items={[['Fixed', fDL(r.completed)], ['Work done', r.work]]} />
         ) : r.status === 'reported' ? <Note>You reported this {fT(r.reported.t)}{r.urgency === 'urgent' ? ' as urgent' : ''}. Your landlord has been told{r.reported.times ? `; you said ${r.reported.times.charAt(0).toLowerCase() + r.reported.times.slice(1)} suits you` : ''}. You'll be told when a visit is booked.</Note>
           : r.status === 'quoted' ? <Note>The tradesperson found more work is needed. Your landlord is arranging it and you'll be told when the next visit is.</Note>
           : r.reply ? <Gate tone="info" title={`Your landlord replied, ${fT(r.reply.t)}`}>{r.reply.text}</Gate>
@@ -513,7 +575,7 @@ function TenantInventory({ t, preview }) {
   const path = (i, what) => `/api/tenancies/${t.id}/tenant/inventories/${i.id}/${what}`;
   const changeTime = i => openDialog({
     title: 'Ask for another time', ok: 'Send',
-    intro: <p>{invLabel(i.type)} on {fD(i.date)} at {i.time}.</p>,
+    intro: <p>{invLabel(i.type)} on {fDL(i.date)} at {i.time}.</p>,
     fields: [{ name: 'note', label: 'Which days or times would suit you?', required: true }],
     submit: v => run(() => api('POST', path(i, 'attendance'), { answer: 'change', note: v.note }), 'Sent. Your landlord will see your message and may book a new time.'),
   });
@@ -528,7 +590,7 @@ function TenantInventory({ t, preview }) {
       <h3>{invLabel(i.type)} <Tag c={i.status === 'completed' ? 't-ok' : 't-info'}>{i.status === 'completed' ? 'Completed' : 'Booked'}</Tag></h3>
       {i.status === 'booked' ? (
         <>
-          <p><b>{fD(i.date)} at {i.time}</b>, carried out by {i.clerk?.name || 'a RentWatch clerk'}{i.clerk?.company ? ', ' + i.clerk.company : ''}, a RentWatch inventory clerk.</p>
+          <p><b>{fDL(i.date)} at {i.time}</b>, carried out by {i.clerk?.name || 'a RentWatch clerk'}{i.clerk?.company ? ', ' + i.clerk.company : ''}, a RentWatch inventory clerk.</p>
           {!i.tenantInvited ? <Note>You haven't been asked to attend, but you can ask your landlord if you'd like to.</Note>
             : i.attendance?.answer === 'confirmed' ? <Gate tone="ok" title="You confirmed you'll be there">Being there lets you point out anything you want recorded.</Gate>
             : i.attendance?.answer === 'change' ? <Gate tone="wait" title="You asked for another time">“{i.attendance.note}” If your landlord agrees, they will cancel this one and book a new time.</Gate>
@@ -538,7 +600,7 @@ function TenantInventory({ t, preview }) {
       ) : (
         <>
           <KeyVals label="Report summary" items={[
-            ['Carried out', `${fD(i.completed)}${i.clerk ? ' by ' + i.clerk.name : ''}`],
+            ['Carried out', `${fDL(i.completed)}${i.clerk ? ' by ' + i.clerk.name : ''}`],
             ['Condition', i.summary],
             ...(i.type === 'checkout' ? [['Differences from move-in', i.differences]] : i.type === 'midterm' && i.differences ? [['Repairs or issues found', i.differences]] : []),
             ['Meters', [['Electricity', i.meters?.electric], ['Gas', i.meters?.gas], ['Water', i.meters?.water]].filter(m => m[1]).map(m => m.join(' ')).join(' · ') || 'Not recorded'],

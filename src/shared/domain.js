@@ -153,6 +153,9 @@ export function pence(v) {
   return s.startsWith('-') ? -p : p;
 }
 export const fD = s => s ? parse(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'not set';
+// Dates written out ("1 December 2026"), as the design guide asks, for the tenant's pages (30 Dec 2026). fD keeps the
+// short month for the landlord's dense tables and the emails, which tests and templates rely on.
+export const fDL = s => s ? parse(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'not set';
 export const fT = ms => ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : 'never';
 export const monthLabel = s => parse(s).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const normPC = s => String(s || '').toUpperCase().replace(/\s+/g, '');
