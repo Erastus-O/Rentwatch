@@ -487,5 +487,15 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     return { ok: true, verified: true, account: true, name: a.name, email: d.email, signin, options: opts() };
   }
 
-  return { signup, google, setup, checkout, status, demoPay, stripeEvent, finish, resend, verify, payments, payMethods, payConnect, payDemo, paySkip };
+  // Retention (privacy notice v0.5, s.8; Founder approved 30 Dec 2026): set-up records are deleted 30 days after they
+  // were last used. The account and tenancies made from one are not touched; only the set-up row (its sealed details,
+  // codes and checkout link) goes. Run daily by api/cron.js.
+  const DRAFT_DAYS = 30;
+  function sweep() {
+    const before = clock() - DRAFT_DAYS * 864e5;
+    const n = db.get('SELECT COUNT(*) AS n FROM onboarding_drafts WHERE updated_at < ?', before).n;
+    if (n) db.run('DELETE FROM onboarding_drafts WHERE updated_at < ?', before);
+    return { deleted: n };
+  }
+  return { signup, google, setup, checkout, status, demoPay, stripeEvent, finish, resend, verify, payments, payMethods, payConnect, payDemo, paySkip, sweep, DRAFT_DAYS };
 }

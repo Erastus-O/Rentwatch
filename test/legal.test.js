@@ -65,3 +65,10 @@ test('the renderer never passes HTML or unsafe links through', () => {
   assert.match(out, /<a href="https:\/\/example.org" target="_blank" rel="noopener noreferrer">ok<\/a>/);
   assert.match(out, /<em>it<\/em> <strong>b<\/strong>/);
 });
+
+test('the tenant\'s "Is this you?" acceptance line confirms 18 or over (terms A4; CLO go-live check C3, 30 Dec 2026)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../web/access.jsx', import.meta.url), 'utf8');
+  const isThisYou = src.slice(src.indexOf('title="Is this you?"'), src.indexOf('title="Is this you?"') + 1500);
+  assert.match(isThisYou, /you confirm you are 18 or over, accept the/);
+});

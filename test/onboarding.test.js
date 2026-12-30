@@ -264,3 +264,15 @@ test('phase 2 (free trial): no payment, up to two tenancies, attached to the acc
   assert.equal(b.state, 'trial'); assert.ok(b.trialEnds);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ?', user.org_id).n, 2);
 });
+
+test('set-up records are deleted 30 days after they were last used, the account stays (privacy v0.5 s.8, 30 Dec 2026)', async () => {
+  const c = env.client();
+  const a = await account(c, { email: 'sweep@landlord.example' });
+  const ob = env.app.deps.onboarding, db = env.app.deps.db;
+  assert.equal(ob.sweep().deleted, 0, 'a fresh set-up is kept');
+  assert.ok(db.get('SELECT id FROM onboarding_drafts WHERE id = ?', a.id));
+  advance(31 * 864e5);
+  assert.ok(ob.sweep().deleted >= 1);
+  assert.equal(db.get('SELECT id FROM onboarding_drafts WHERE id = ?', a.id), undefined);
+  assert.ok(db.get('SELECT id FROM users WHERE id = ?', a.user.id), 'the account made from it is not touched');
+});

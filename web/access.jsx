@@ -301,7 +301,7 @@ export function Access() {
           { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
         ]}
-        terms={<>By creating your account, you accept the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
+        terms={<>By creating your account, you confirm you are 18 or over, accept the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and have read the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
         onSubmit={async (v, raw) => {
           try {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
