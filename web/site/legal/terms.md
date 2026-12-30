@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.5 · Last updated 31 December 2026
+Version 0.5 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 

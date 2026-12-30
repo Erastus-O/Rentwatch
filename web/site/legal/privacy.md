@@ -1,6 +1,6 @@
 # Privacy notice
 
-Version 0.5 · Last updated 31 December 2026
+Version 0.5 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details, our registration with the Information Commissioner's Office and some items in this notice are still being finalised, and we will update this page when they are.
 
