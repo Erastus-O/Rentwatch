@@ -165,3 +165,11 @@ test('viewing availability not set is a Needs your attention item (30 Dec 2026)'
   assert.deepEqual(items.map(i => [i.title, i.go.view, i.go.stab]), [['Set your viewing availability', 'settings', 'viewings']]);
   assert.equal(attentionItems([], { availabilitySet: true }).length, 0);
 });
+
+test('rent payments not set up is a Needs your attention item, unless a tenancy already waits on them (30 Dec 2026)', () => {
+  assert.deepEqual(attentionItems([], { paymentsOn: false }).map(i => [i.title, i.go.stab]), [['Set up rent payments', 'payments']]);
+  assert.equal(attentionItems([], { paymentsOn: true }).length, 0);
+  const waiting = { id: 't1', status: 'draft', address: '1 A St', tenant: { name: 'Ann' }, verify: { required: true, stage: 'agreed' } };
+  const items = attentionItems([waiting], { paymentsOn: false }).map(i => i.title);
+  assert.ok(items.includes('Switch on rent payments') && !items.includes('Set up rent payments'));
+});

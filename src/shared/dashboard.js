@@ -128,6 +128,9 @@ export function attentionItems(tenancies, { enquiries = [], today = T0(), paymen
   }
   for (const e of enquiries)
     out.push({ key: 'enq:' + e.id, kind: 'enquiry', rank: 6, title: `New ${e.kind === 'viewing' ? 'viewing request' : 'enquiry'}`, detail: `${e.title}. From ${e.name}, ${fD(new Date(e.t).toISOString().slice(0, 10))}`, go: { view: 'marketplace', lid: e.listingId, ltab: 'enquiries' } });
+  // Rent payments not set up: a task here, not a note under the figures (Founder, 30 Dec 2026). Only when no tenancy
+  // is already waiting on them (that item says the same, more specifically).
+  if (!paymentsOn && !out.some(x => x.key.startsWith('rent-setup:'))) out.push({ key: 'payments', kind: 'setup', rank: 7, title: 'Set up rent payments', detail: 'Tenants can pay you in RentWatch once you connect Stripe', go: { view: 'settings', stab: 'payments' } });
   // Viewing availability not set: a task here, not a note under Upcoming viewings (Founder, 30 Dec 2026).
   if (!availabilitySet) out.push({ key: 'availability', kind: 'setup', rank: 7, title: 'Set your viewing availability', detail: 'So renters can book viewings at times that suit you', go: { view: 'settings', stab: 'viewings' } });
   return out.sort((a, b) => a.rank - b.rank || (b.amount || 0) - (a.amount || 0) || a.key.localeCompare(b.key)).map(({ rank, amount, ...x }) => x);
