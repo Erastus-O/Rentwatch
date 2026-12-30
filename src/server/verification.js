@@ -301,6 +301,14 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       identity: stripeOn(t) ? identityTenantView(t, rows) : null,
     };
   }
+  // Once the tenancy has started: what the tenant saw while verification was in progress, kept in their rent account
+  // (tenant platform, 30 Dec 2026). Who opened their documents, the summary their landlord sees, the deposit protection.
+  function tenantRecord(t) {
+    if (!t?.verify?.required) return null;
+    const j = J.isFull(t) ? J.tenantView(t) : null;
+    return { access: accessOf(t.id).filter(a => a.type !== 'tenant'), summary: j?.summary || null,
+      deposit: j?.deposit?.status === 'protected' ? { amount: j.deposit.amount, schemeName: j.deposit.schemeName, schemeRef: j.deposit.schemeRef, protectedAt: j.deposit.protectedAt, testNote: j.deposit.testNote } : null };
+  }
   // What the tenant's Identity step needs for the Stripe route (addendum 7A, 7B).
   function identityTenantView(t, rows) {
     const rec = latestSession(t.id), a = rows.identity?.answers || {};
@@ -1085,7 +1093,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
     repo.mutate(tid, t => { J.maybeReady(t); t.rev++; });
   }
 
-  return { on: true, journey: J, onJoined: (t, d) => J.onJoined(t, d), identityOn: !!identity, identityStart, identityRefresh, identityEvent, identityAnotherWay, redactionSweep, forOwnerLoad: forOwner, tenantState, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
+  return { on: true, journey: J, onJoined: (t, d) => J.onJoined(t, d), identityOn: !!identity, identityStart, identityRefresh, identityEvent, identityAnotherWay, redactionSweep, forOwnerLoad: forOwner, tenantState, tenantRecord, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
     ownerAnswers, ownerDocument, review, recordRtr, adults, recordReference, decide, lapse, reopen, reviewOutcome, landlordMessage, agreement, initialRent,
     staffOpen, staffRequest, staffDocument, remindFollowUps, retentionSweep, deletionBlock, purgeTenancy, redactDeleted, wipe, seed, currentReport };
 }

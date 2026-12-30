@@ -219,7 +219,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
     shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
-    tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
+    // The tenant's own contact details, as their landlord holds them (Settings, and "What your landlord can see").
+    tenant: { name: t.tenant.name, email: t.tenant.email || '', phone: t.tenant.phone || '', channel: t.tenant.channel, format: t.tenant.format },
+    // After verification: what the tenant already saw while it was in progress (who opened their documents, the
+    // summary their landlord sees, the deposit protection), so it stays in their rent account.
+    verified: verification && t.verify?.required ? verification.tenantRecord(t) : null,
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     uc: { has: ucAccess(t) !== 'none', shared: ucAccess(t) === 'shared', requests: ucAccess(t) === 'shared' ? (t.uc.requests || []).map(r => ({ id: r.id, type: r.type, submitted: r.submitted, ref: r.ref, decision: r.decision, decided: r.decided, expected: r.expected, further: r.further })) : [] },
@@ -237,7 +241,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   });
 
   // A tenant waiting for verification: where they are renting and the stage, nothing of the rent account.
+  // The Dashboard's "Your tenancy" needs the rent, due day, start and deposit amount (Founder, 30 Dec 2026); still no
+  // ledger, documents or anything else of the rent account.
   const lockedView = t => ({ id: t.id, address: t.address, postcode: t.postcode, orgName: t.orgName, rent: t.rent, start: t.start, status: t.status, locked: true,
+    dueDay: t.dueDay, firstDue: t.firstDue, deposit: t.deposit || 0,
     tenant: { name: t.tenant.name }, verify: t.verify ? { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } : null });
 
   /* ---------- access ---------- */
@@ -657,6 +664,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/tenancies/:id/recovery/reminder', tcmd(C.sendReminder));
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
+  // Settings: the tenant's name, phone and how they want to be contacted. The sign-in name follows the name.
+  route('PUT', '/api/tenancies/:id/tenant/details', tcmd(C.tenantDetails, ['tenant']));
 
   // Properties
   route('POST', '/api/properties', ({ user, body }) => ({ ok: true, ...properties.create(user, body) }));

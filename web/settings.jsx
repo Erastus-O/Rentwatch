@@ -14,7 +14,7 @@ import { RegNotice } from './site/RegNotice.jsx';
 const TABS = [['profile', 'Profile'], ['business', 'Business'], ['payments', 'Rent payments'], ['notifications', 'Notifications'], ['viewings', 'Viewing availability'], ['security', 'Security'], ['subscription', 'Subscription'], ['activity', 'Activity log'], ['guide', 'Landlord guide']];
 
 // A settings form: fields, a save button, an error line. Saving refreshes the app's state.
-function SettingsForm({ fields, save, label = 'Save changes', done = 'Saved', cols = 1, after, resetOnSave = false }) {
+export function SettingsForm({ fields, save, label = 'Save changes', done = 'Saved', cols = 1, after, resetOnSave = false }) {
   const { run } = useApp();
   const [v, set, setAll] = useValues(fields);
   const [err, setErr] = useState('');
@@ -234,7 +234,7 @@ function Viewings() {
   );
 }
 
-function Security() {
+export function Security() {
   const { act } = useApp();
   return (
     <>

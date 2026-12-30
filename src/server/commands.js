@@ -894,6 +894,24 @@ export function tenantHelp(t, body, ctx) {
   if (k === 'uc' && ucAccess(t) === 'none') t.uc = { ...(t.uc || {}), has: true, shared: false };
   ctx.audit('Tenant asked for help: ' + HELP[k] + '.' + (msg ? ` "${msg}"` : ''), 'shared');
 }
+// Settings (tenant platform, 30 Dec 2026): name and phone, with the contact channel and format. Text messages need a
+// phone number. The landlord sees the change in the shared activity.
+export function tenantDetails(t, body, ctx) {
+  const name = str(body.name, 120).replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 80 || !/\p{L}/u.test(name)) throw bad('Enter your full name.');
+  const phone = str(body.phone, 40).replace(/\s+/g, ' ');
+  if (phone && (!/^\+?[0-9 ()-]{7,20}$/.test(phone) || phone.replace(/\D/g, '').length < 7)) throw bad('Enter a phone number with digits only, for example 07700 900123.');
+  const channel = body.channel == null ? t.tenant.channel : oneOf(body.channel, ['email', 'text', 'post'], 'Choose how we contact you.');
+  const format = body.format == null ? t.tenant.format : oneOf(body.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.');
+  if (channel === 'text' && !phone) throw bad('Add a mobile number to get text messages.');
+  const changed = [name !== t.tenant.name && 'name', phone !== (t.tenant.phone || '') && 'phone number', (channel !== t.tenant.channel || format !== t.tenant.format) && 'contact preferences'].filter(Boolean);
+  if (!changed.length) return { changed: [] };
+  Object.assign(t.tenant, { name, phone, channel, format });
+  if (ctx.user?.role === 'tenant') ctx.db.run('UPDATE users SET name = ? WHERE id = ?', name, ctx.user.id);
+  ctx.audit(`Tenant updated their ${changed.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`, 'shared');
+  return { changed };
+}
+
 export function tenantContact(t, body, ctx) {
   t.tenant.channel = oneOf(body.channel, ['email', 'text', 'post'], 'Choose a channel.');
   t.tenant.format = oneOf(body.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.');

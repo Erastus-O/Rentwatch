@@ -11,17 +11,15 @@ import { Payments } from './wallet.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
 import { Tenancy } from './tenancy.jsx';
 import { Analytics } from './analytics.jsx';
-import { TenantHome } from './tenant.jsx';
+import { TenantApp } from './tenant.jsx';
+import { returnPage } from '../src/shared/tenant-platform.js';
 import { SideNav, NavDrawer, PAGES, TENANT_PAGES } from './nav.jsx';
 import { Marketplace } from './market.jsx';
 import { Inventories } from './inventory.jsx';
-import { TenantHomes } from './homes.jsx';
 import { Settings } from './settings.jsx';
 import { Dashboard } from './dashboard.jsx';
 import { Tenants } from './tenants.jsx';
-import { TenantLettings } from './lettings.jsx';
 import { Bookings } from './bookings.jsx';
-import { TenantVerification } from './verification.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -29,7 +27,7 @@ export const useApp = () => useContext(Ctx);
 // The tenant's Applications page exists only when the server has Lettings on ('full' in demo mode, or 'applications'
 // where released); otherwise its hash falls back. The landlord's old #lettings links open Bookings (Founder, 29 Dec 2026),
 // on its Applications tab where Lettings runs.
-const NAV = [...PAGES, ...TENANT_PAGES, ['applications']];
+const NAV = [...PAGES, ...TENANT_PAGES, ['applications'], ['homes'], ['checks'], ['account']];
 const OLD_LETTINGS = { view: 'bookings', btab: 'applications', lapp: null };
 const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
 // An invitation code from a link, waiting to be used (only then is the landlord told the link is for a tenant).
@@ -99,13 +97,15 @@ export function App() {
       try { const s = await (await fetch('/api/session', { credentials: 'same-origin' })).json(); setDemo(!!s.demo); setLettingsOn(!!s.lettings); setLettingsMode(s.lettingsMode || null); setGoogle(!!s.google); } catch { /* offline */ }
       const v = location.hash.slice(1);
       if (NAV.some(([k]) => k === v)) setUI({ view: v });
+      // Back from Stripe (identity, deposit, first rent, Direct Debit): open the page that finishes it; it reads the hash.
+      if (returnPage(v)) setUI({ view: returnPage(v) });
       if (v === 'lettings') { setUI(OLD_LETTINGS); history.replaceState(null, '', '#bookings'); }
       // A Lettings invitation (#lettings-invite=…) waits through sign-in and is claimed on the Applications page.
       const inv = (v.match(/^lettings-invite=([\w-]{16,})$/) || [])[1];
       if (inv) { try { sessionStorage.setItem('rw_lettings_invite', inv); } catch { /* private mode */ } setUI({ view: 'applications' }); history.replaceState(null, '', location.pathname); }
       if (v === 'billing') setUI({ view: 'settings', stab: 'subscription' }); // older links
       // "Pay now" links in rent emails (#pay): open the payment form once the tenant is signed in.
-      if (v === 'pay') { try { sessionStorage.setItem('rw_pay', '1'); } catch { /* private mode */ } setUI({ access: 'tenant' }); history.replaceState(null, '', location.pathname); }
+      if (v === 'pay') { try { sessionStorage.setItem('rw_pay', '1'); } catch { /* private mode */ } setUI({ access: 'tenant', view: 'dashboard' }); history.replaceState(null, '', location.pathname); }
       // The tenant invitation link (#invite=CODE) opens "Join your rent account" with the code filled in.
       const invCode = (v.match(/^invite=([A-Za-z0-9-]{4,24})$/) || [])[1];
       if (invCode) { try { sessionStorage.setItem('rw_invite_code', invCode.toUpperCase()); } catch { /* private mode */ } setUI({ access: 'invite' }); history.replaceState(null, '', location.pathname); }
@@ -156,11 +156,10 @@ export function App() {
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S || joining) body = <Access />;
-  // A tenant waiting for verification sees only their checks (the server refuses everything else).
-  // Invited when the landlord's set-up finished, before the landlord confirmed the tenancy: nothing to show yet.
+  // A tenant waiting for verification sees their Dashboard (tasks and the tenancy in brief) and the checks journey; the
+  // server refuses everything else. Invited when the landlord's set-up finished, before the landlord confirmed the tenancy: nothing to show yet.
   else if (S.user.role === 'tenant' && S.tenancy?.setupWaiting) body = <><div className="top"><div><h1>Your tenancy at {S.tenancy.address}</h1><p className="sub">{S.tenancy.orgName}</p></div></div><Banner tone="info" title="Your landlord is finishing the set-up">Your rent account opens here once your landlord has confirmed the details of your tenancy. We’ll email you. There is nothing you need to do now.</Banner></>;
-  else if (S.user.role === 'tenant' && S.tenancy?.locked) body = <TenantVerification />;
-  else if (S.user.role === 'tenant') body = ui.view === 'homes' ? <TenantHomes /> : S.lettings && (ui.view === 'applications' || !S.tenancy) ? <TenantLettings /> : S.tenancy ? <TenantHome t={S.tenancy} /> : <p>Your tenancy is not available.</p>;
+  else if (S.user.role === 'tenant') body = <TenantApp />;
   else {
     const View = { dashboard: Dashboard, portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, bookings: Bookings, lettings: Bookings, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Dashboard;
     body = <><OwnerBanners /><View /></>;

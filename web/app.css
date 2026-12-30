@@ -868,3 +868,12 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .tv-pick { margin: var(--nok-space-2) 0; color: var(--nok-color-text-secondary); }
 /* Visually hidden, still read by screen readers (landlord declutter, Founder 30 Dec 2026). */
 .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+/* Tenant platform (Founder, 30 Dec 2026): the Dashboard's To do list, one action per task. */
+.tasks { list-style: none; margin: var(--nok-space-3) 0 0; padding: 0; display: grid; gap: var(--nok-space-2); }
+.tasks li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); padding: 12px 16px; border-radius: 14px; background: var(--nok-color-background-sunken); }
+.task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.task-text small { color: var(--nok-color-text-secondary); font-size: 13px; }
+.tasks li > :last-child { flex-shrink: 0; }
+.back-link { margin: 0 0 var(--nok-space-3); }
+@media (max-width: 520px) { .tasks li { flex-direction: column; align-items: stretch; } .tasks li > :last-child { align-self: flex-start; } }
+@media (max-width: 600px) { .tenant-figs .figs > :nth-child(3) { grid-column: 1 / -1; } }

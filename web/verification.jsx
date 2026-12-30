@@ -17,7 +17,7 @@ import { inviteDialog, deleteTenancyDialog } from './owner.jsx';
 import { siteOrigin } from './hosts.js';
 
 // The privacy notice on the website, opened in a new tab so nothing typed is lost.
-const PrivacyLink = () => <a href={`${siteOrigin()}/#privacy`} target="_blank" rel="noopener noreferrer">How we use your information</a>;
+export const PrivacyLink = () => <a href={`${siteOrigin()}/#privacy`} target="_blank" rel="noopener noreferrer">How we use your information</a>;
 
 const statusTag = s => { const [l, c] = V.REPORT_STATUS[s] || [s === 'submitted' ? 'Complete' : s === 'not_started' ? 'Not started' : s, s === 'submitted' ? 't-info' : 't-mute']; return <Tag c={c}>{l}</Tag>; };
 const stageTag = s => { const [l, c] = V.STAGES[s] || [s, 't-mute']; return <Tag c={c}>{l}</Tag>; };
@@ -192,11 +192,7 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
         <KeyVals items={[['Tenancy', `${fD(v.reference.from)} to ${fD(v.reference.to)}`], ['Rent', money(v.reference.rent)], ['Rent paid on time', v.reference.paidOnTime], ['Arrears at the end', v.reference.arrearsAtEnd === 'yes' ? `Yes, ${money(v.reference.arrearsAmount)}` : 'No'], ['Deposit returned', v.reference.depositReturned], ...(v.reference.note ? [['Note', v.reference.note]] : [])]} />
         <Note>Tell your landlord if anything here is wrong.</Note>
       </Panel>}
-      <div className={editable ? 'tv-under' : undefined}>
-        <Panel title="Who has opened your documents" collapsible closed>
-          {v.access.length ? <Tbl label="Document access" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={v.access.map(a => [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')])} /> : <p>Nobody else has opened them yet.</p>}
-        </Panel>
-      </div>
+      {/* Who has opened your documents: in the Rent account, under What your landlord can see (Founder, 30 Dec 2026). */}
     </>
   );
 }
@@ -454,9 +450,17 @@ function AgreementPanel({ j }) {
 }
 function SummaryPanel({ a, tenant = false }) {
   if (!a) return null;
-  const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">From: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
   return (
     <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : null} collapsible={tenant} closed={tenant}>
+      <SummaryBody a={a} tenant={tenant} />
+    </Panel>
+  );
+}
+// The summary's content; the tenant's Rent account shows it too, under What your landlord can see.
+export function SummaryBody({ a, tenant = false }) {
+  const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">From: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
+  return (
+    <>
       {/* The landlord's notice, wording unchanged, one click away (Founder, 30 Dec 2026). */}
       {!tenant && <Details summary="About this summary">{a.note}</Details>}
       <h3>Not provided yet</h3>{list(a.missing, 'Nothing missing.')}
@@ -464,7 +468,7 @@ function SummaryPanel({ a, tenant = false }) {
       <h3>Affordability reference</h3><p>{a.affordability.text} <small className="note">From: {a.affordability.sources.join(', ')}</small></p>
       {a.notes.length > 0 && <><h3>Other facts</h3>{list(a.notes, '')}</>}
       {!tenant && <small className="note">{a.name} · rules version {a.version} · report version {a.reportVersion}</small>}
-    </Panel>
+    </>
   );
 }
 

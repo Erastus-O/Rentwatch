@@ -10,6 +10,7 @@ import { MenuItem } from '@nokgridcore/ui/menu-item';
 import { Drawer } from '@nokgridcore/ui/drawer';
 import { Button } from '@nokgridcore/ui/button';
 import { bal } from '../src/shared/domain.js';
+import { tenantPage } from '../src/shared/tenant-platform.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
@@ -17,10 +18,16 @@ export const PAGES = [
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
-export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
+// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Settings. Homes to rent is on the Dashboard,
+// under More; the checks journey opens from the Dashboard's To do list.
+export const TENANT_PAGES = [['dashboard', 'Dashboard', 'LayoutDashboard'], ['rent-account', 'Rent account', 'Receipt'], ['settings', 'Settings', 'Settings']];
+const HOMES = ['homes', 'Homes to rent', 'Search'];
 // Shown only when the server has Lettings on (demo mode, test data). The landlord's Lettings applications are a tab of
 // Bookings (Founder, 29 Dec 2026), so landlords have no separate Lettings item.
 const LETTINGS_TENANT = ['applications', 'Applications', 'ClipboardList'];
+// No tenancy: homes (and applications where Lettings runs). Waiting for the landlord's set-up: nothing to open yet.
+const tenantItems = S => (!S.tenancy ? (S.lettings ? [LETTINGS_TENANT] : [HOMES]) : S.tenancy.setupWaiting ? [TENANT_PAGES[0]]
+  : [...TENANT_PAGES, ...(S.lettings && !S.tenancy.locked ? [LETTINGS_TENANT] : [])]);
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
 // A link-style menu item: a real <a href="#…"> for keyboards and screen readers, handled in the page.
@@ -52,8 +59,8 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
           </SidebarGroup>
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
-            {(S.tenancy?.locked ? [['account', 'Your checks', 'ShieldCheck']] : S.lettings ? (S.tenancy ? [...TENANT_PAGES, LETTINGS_TENANT] : [LETTINGS_TENANT]) : TENANT_PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={k === 'homes' ? ui.view === 'homes' : k === 'applications' ? ui.view === 'applications' || !S.tenancy : ui.view !== 'homes' && ui.view !== 'applications'} onSelect={() => nav(k, { home: null })} />)}
+            {tenantItems(S).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null })} />)}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

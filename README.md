@@ -66,6 +66,16 @@ landlord's address for service from the start), the RentWatch summary, the landl
 deposit (sandbox custodial scheme only) and the first month's rent (to the landlord's own account), after which the
 rent account opens (`docs/tenant-verification.md`, "The full tenant journey").
 
+## The tenant platform
+
+Tenants have three pages (Founder, 30 Dec 2026; `web/tenant.jsx`, `src/shared/tenant-platform.js`): **Dashboard**
+(paid to date, owed now and the next rent; a To do list with one action per task; the tenancy in brief; repairs and
+help folded), **Rent account** (statement, receipts, documents, messages, and what the landlord can see about the
+tenant, including who opened their verification documents) and **Settings** (name, phone and contact preferences,
+`PUT /api/tenancies/:id/tenant/details`; password; privacy notice). While verification is in progress the Dashboard
+shows the tasks ("Complete your checks", x of y done, which opens the checks journey) and the tenancy basics; the
+server's locked state adds only the due day, first due date and deposit amount, and still refuses every other route.
+
 ## Sign in using Google
 
 Landlords and tenants can sign in with Google (`src/server/google.js`, `test/google.test.js`): OpenID Connect with PKCE,
