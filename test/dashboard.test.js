@@ -42,7 +42,7 @@ test('income against arrears, month by month, with the growth rate against the s
   // Growth: December 2026 so far (£1,000) against December 2025 (£1,000): 0%.
   assert.equal(c.growth.basis, 'year'); assert.equal(c.growth.from, '2025-12'); assert.equal(c.growth.pct, 0);
   assert.equal(c.arrearsTrend.change, 100000); assert.equal(c.arrearsTrend.direction, 'up');
-  assert.match(growthText(c.growth), /unchanged on the same month last year/);
+  assert.match(growthText(c.growth), /unchanged on the same days last year \(£1,000 against £1,000 in 1 to 18 December 2025\)/);
   assert.match(arrearsText(c.arrearsTrend), /up £1,000 since the end of November 2026/);
 });
 
@@ -50,7 +50,7 @@ test('growth falls back to the previous month when there was no income a year ag
   const t = tenancy({ months: ['2026-10', '2026-11', '2026-12'], paid: { '2026-10': 100000, '2026-11': 80000, '2026-12': 100000 } });
   const c = incomeVsArrears([t], TODAY);
   assert.equal(c.growth.basis, 'month'); assert.equal(c.growth.from, '2026-11'); assert.equal(c.growth.pct, 25);
-  assert.match(growthText(c.growth), /up 25% on last month/);
+  assert.match(growthText(c.growth), /up 25% on the same days last month/);
   const none = incomeVsArrears([tenancy({ months: ['2026-12'] })], TODAY);
   assert.equal(none.growth.basis, null); assert.equal(none.growth.pct, null);
   assert.equal(none.months[11].arrears, 100000);
@@ -172,4 +172,16 @@ test('rent payments not set up is a Needs your attention item, unless a tenancy 
   const waiting = { id: 't1', status: 'draft', address: '1 A St', tenant: { name: 'Ann' }, verify: { required: true, stage: 'agreed' } };
   const items = attentionItems([waiting], { paymentsOn: false }).map(i => i.title);
   assert.ok(items.includes('Switch on rent payments') && !items.includes('Set up rent payments'));
+});
+
+test('growth compares like with like: this month so far against the same days of the other month (30 Dec 2026)', () => {
+  // November: £1,000 paid on the 3rd and £1,000 more on the 25th. Today is 18 December: only November 1-18 counts.
+  const t = tenancy({ months: ['2026-11', '2026-12'], paid: { '2026-11': 100000, '2026-12': 100000 },
+    extra: [{ id: 'late', type: 'receipt', p: -100000, d: '2026-11-25' }] });
+  const c = incomeVsArrears([t], TODAY);
+  assert.equal(c.growth.basis, 'month'); assert.equal(c.growth.fromIncome, 100000, 'the receipt on 25 November is after the 18th');
+  assert.equal(c.growth.pct, 0); assert.equal(c.growth.fromLabel, '1 to 18 November 2026');
+  // On the last day of a month the whole comparison month counts and the label has no day range.
+  const end = incomeVsArrears([t], '2026-12-31');
+  assert.equal(end.growth.fromIncome, 200000); assert.equal(end.growth.fromLabel, 'November 2026');
 });

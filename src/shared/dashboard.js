@@ -23,7 +23,8 @@ const pct = (from, to) => Math.round((to - from) / from * 1000) / 10;
 // Rental income against arrears, month by month, for the last n months (this month so far last).
 // income: rent received in the month. arrears: what tenants owed at the month's end (today, for this month), summed
 // over every tenancy with a rent account (credit on one account never offsets arrears on another).
-// growth: this month's income against the same month last year when there was income then, otherwise against last month.
+// growth: this month's income so far against the same days of the same month last year when there was income then,
+// otherwise against the same days of last month.
 export function incomeVsArrears(tenancies, today = T0(), n = 12) {
   const list = tenancies.filter(t => t.status !== 'draft' && Array.isArray(t.entries) && t.entries.length);
   const cur = ym(today);
@@ -36,8 +37,15 @@ export function incomeVsArrears(tenancies, today = T0(), n = 12) {
     };
   });
   const months = rows.slice(1), now = rows[rows.length - 1], prev = rows[rows.length - 2], lastYear = rows[0];
-  const growth = lastYear.income > 0 ? { basis: 'year', from: lastYear.m, fromLabel: lastYear.long, fromIncome: lastYear.income, to: now.m, toLabel: now.long, toIncome: now.income, pct: pct(lastYear.income, now.income) }
-    : prev.income > 0 ? { basis: 'month', from: prev.m, fromLabel: prev.long, fromIncome: prev.income, to: now.m, toLabel: now.long, toIncome: now.income, pct: pct(prev.income, now.income) }
+  // Like for like (Founder, 30 Dec 2026, on the CTO's advice): this month so far against the same days of the month it
+  // is compared with (1 to today's date, or that month's last day if shorter), not a whole month.
+  const day = Number(today.slice(8, 10));
+  const sameDays = r => { const last = new Date(Date.UTC(+r.m.slice(0, 4), +r.m.slice(5, 7), 0)).getUTCDate(), to = Math.min(day, last);
+    return { income: list.reduce((a, t) => a + -(t.entries || []).filter(e => ym(e.d) === r.m && e.d <= `${r.m}-${String(to).padStart(2, '0')}` && isReceipt(t, e)).reduce((x, e) => x + e.p, 0), 0),
+      label: `${to === last && day >= last ? '' : `1 to ${to} `}${r.long}` }; };
+  const yr = sameDays(lastYear), mo = sameDays(prev);
+  const growth = yr.income > 0 ? { basis: 'year', from: lastYear.m, fromLabel: yr.label, fromIncome: yr.income, to: now.m, toLabel: now.long, toIncome: now.income, pct: pct(yr.income, now.income) }
+    : mo.income > 0 ? { basis: 'month', from: prev.m, fromLabel: mo.label, fromIncome: mo.income, to: now.m, toLabel: now.long, toIncome: now.income, pct: pct(mo.income, now.income) }
     : { basis: null, pct: null, to: now.m, toLabel: now.long, toIncome: now.income };
   const change = now.arrears - prev.arrears;
   const arrearsTrend = { now: now.arrears, prev: prev.arrears, prevLabel: prev.long, change, direction: change > 0 ? 'up' : change < 0 ? 'down' : 'flat',
@@ -50,7 +58,7 @@ export function incomeVsArrears(tenancies, today = T0(), n = 12) {
 export function growthText(g) {
   if (!g || g.basis === null) return `No rent was received in the months to compare with, so there is no growth rate yet. ${g ? `${gbp(g.toIncome)} received in ${g.toLabel} so far.` : ''}`.trim();
   const dir = g.pct > 0 ? `up ${g.pct}%` : g.pct < 0 ? `down ${Math.abs(g.pct)}%` : 'unchanged';
-  return `Income in ${g.toLabel} so far is ${dir} on ${g.basis === 'year' ? 'the same month last year' : 'last month'} (${gbp(g.toIncome)} against ${gbp(g.fromIncome)} in ${g.fromLabel}).`;
+  return `Income in ${g.toLabel} so far is ${dir} on the same days ${g.basis === 'year' ? 'last year' : 'last month'} (${gbp(g.toIncome)} against ${gbp(g.fromIncome)} in ${g.fromLabel}).`;
 }
 export function arrearsText(a) {
   const move = a.direction === 'up' ? `up ${gbp(a.change)}` : a.direction === 'down' ? `down ${gbp(-a.change)}` : 'unchanged';
