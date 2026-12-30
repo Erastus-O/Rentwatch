@@ -211,3 +211,12 @@ test('the invitation link still opens Join your rent account', async () => {
   const app = readFileSync(new URL('../web/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /invite=\(\[A-Za-z0-9-\]\{4,24\}\)/); assert.match(app, /const joining = !!S && pendingInvite\(\)/);
 });
+
+test('deposit protection: the tenant sees whether it is recorded, the reference and when the information was given, nothing private (30 Dec 2026)', async () => {
+  const c = await env.client().tenant();
+  const t = (await c.get('/api/state')).data.tenancy;
+  assert.ok(t.deposit > 0);
+  assert.deepEqual(Object.keys(t.depositProtection).sort(), ['infoGiven', 'recorded', 'ref']);
+  assert.equal(typeof t.depositProtection.recorded, 'boolean');
+  assert.equal(JSON.stringify(t).includes('verifier'), false, 'who checked it stays with the landlord');
+});

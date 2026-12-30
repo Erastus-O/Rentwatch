@@ -208,9 +208,13 @@ function YourTenancy() {
   const ending = t.ending && t.ending.status === 'scheduled' ? t.ending : null;
   const day = t.dueDay || (t.firstDue ? Number(t.firstDue.slice(8, 10)) : 0);
   const dep = t.locked ? j?.deposit : t.verified?.deposit ? { ...t.verified.deposit, status: 'protected' } : null;
+  const dp = t.depositProtection;
   const deposit = !(t.deposit > 0) ? 'No deposit'
     : dep?.status === 'protected' ? `${gbp(t.deposit)}, protected with ${dep.schemeName} (reference ${dep.schemeRef})`
-    : t.locked && j ? `${gbp(t.deposit)}, not paid yet` : gbp(t.deposit);
+    : t.locked && j ? `${gbp(t.deposit)}, not paid yet`
+    : dp?.recorded ? `${gbp(t.deposit)}, protected (scheme reference ${dp.ref})${dp.infoGiven ? `. Information given ${fD(dp.infoGiven)}` : ''}`
+    : `${gbp(t.deposit)}, protection not recorded yet`;
+  const notRecorded = t.deposit > 0 && !t.locked && dep?.status !== 'protected' && dp && !dp.recorded;
   return (
     <Panel title="Your tenancy">
       <KeyVals label="Your tenancy" items={[
@@ -223,6 +227,7 @@ function YourTenancy() {
       ]} />
       {ending && <Gate tone="info" title={`Your tenancy ends on ${fD(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fD(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter 0808 800 4444."} Rent is due until then.</Gate>}
       {dep?.status === 'protected' && dep.testNote && <Note>{dep.testNote}</Note>}
+      {notRecorded && <Note>Your landlord must protect your deposit in a government-approved scheme within 30 days of receiving it, and give you the scheme's details. Ask them if you haven't had these.</Note>}
     </Panel>
   );
 }

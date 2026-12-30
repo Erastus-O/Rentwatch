@@ -219,6 +219,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
     shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
+    // Deposit protection as the landlord recorded it (Founder, 30 Dec 2026: tenants see whether it is protected). Only the
+    // scheme reference and when the prescribed information was given; never who checked it or private notes.
+    depositProtection: t.deposit > 0 ? { recorded: !!t.evidence?.deposit?.ref, ref: t.evidence?.deposit?.ref || '', infoGiven: t.evidence?.deposit?.delivered || '' } : null,
     // The tenant's own contact details, as their landlord holds them (Settings, and "What your landlord can see").
     tenant: { name: t.tenant.name, email: t.tenant.email || '', phone: t.tenant.phone || '', channel: t.tenant.channel, format: t.tenant.format },
     // After verification: what the tenant already saw while it was in progress (who opened their documents, the
