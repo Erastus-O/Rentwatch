@@ -180,7 +180,7 @@ export function Fields({ fields, values, set, cols = 1 }) {
 export const trim = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
 
 /* ---------- dialog ---------- */
-// spec: { title, intro, fields, ok, danger (a destructive main button), okDisabled(values) (main button off until true), submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
+// spec: { title, intro, fields, ok, cancel (the second button, default "Cancel"), danger (a destructive main button), okDisabled(values) (main button off until true), submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
 export function Dialog({ spec, onClose: close }) {
   const onClose = () => { spec.onDismiss?.(); close(); };
   const [values, set] = useValues(spec.fields || []);
@@ -230,7 +230,7 @@ export function Dialog({ spec, onClose: close }) {
         <ModalFooter
           primaryAction={<Btn kind={spec.danger ? 'destructive' : 'primary'} type="submit" disabled={busy || !!spec.okDisabled?.(values)}>{spec.ok || 'Save'}</Btn>}
           showSecondaryAction={spec.cancel !== false}
-          secondaryAction={<Btn kind="tertiary" onClick={onClose}>Cancel</Btn>}
+          secondaryAction={<Btn kind="tertiary" onClick={onClose}>{spec.cancel || 'Cancel'}</Btn>}
           showTertiaryAction={false}
         />
       </form>

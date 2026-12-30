@@ -132,6 +132,19 @@ const GoogleG = () => (
   </svg>
 );
 
+// "This invitation isn't for me": asks first (Founder, 30 Dec 2026), because cancelling can't be undone and a landlord
+// testing the link could cancel the real tenant's invitation. Shown on Is this you? and Your details.
+function RejectInvite({ label = "This invitation isn't for me" }) {
+  const { openDialog, toast, setUI } = useApp();
+  return <Btn kind="tertiary" onClick={() => openDialog({
+    title: 'Cancel this invitation?', ok: 'Yes, cancel the invitation', cancel: 'No, go back', danger: true, k: 'reject-invite', fields: [],
+    intro: <p>Only do this if the invitation isn't meant for you. The code stops working straight away and the landlord is told, so they can check the details and send a new one. If you're the tenant, go back and create your account instead.</p>,
+    submit: async () => {
+      try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; setUI({ access: 'invite' }); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
+    },
+  })}>{label}</Btn>;
+}
+
 export function Access() {
   const { ui, setUI, refresh, toast, demo, openDialog, lettings, lettingsMode, google } = useApp();
   // Lettings: a renter account to apply for homes. In the demo ('full') the same account later holds the rent account;
@@ -275,9 +288,7 @@ export function Access() {
             setUI({ access: 'tenant' }); await refresh();
           } catch (e) { if (/valid|expired/.test(e.message) && !/email/i.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
         }}>
-        <Btn kind="tertiary" onClick={async () => {
-          try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; to('invite'); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
-        }}>This invitation isn't for me</Btn>
+        <RejectInvite />
       </Form>
     );
   } else if (a === 'invite-confirm') {
@@ -299,9 +310,7 @@ export function Access() {
             setUI({ access: 'tenant' }); await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
         }}>
-        <Btn kind="tertiary" onClick={async () => {
-          try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; to('invite'); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
-        }}>This isn't me</Btn>
+        <RejectInvite label="This isn't me" />
       </Form>
     );
   }
