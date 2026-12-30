@@ -113,7 +113,7 @@ function Opportunities() {
   const list = OPPORTUNITIES.filter(o => show === 'all' || o.access === show);
   return (
     <section className="wrap section" id="opportunities" aria-labelledby="op-title">
-      <SectionHead pill="Opportunities" id="op-title" title="Fractional investments in rented homes" sub={`Browse public and private opportunities, then register interest. ${LABEL} Every opportunity below is fictional.`} />
+      <SectionHead pill="Opportunities" id="op-title" title="Fractional investments in rented homes" sub={`${LABEL} Every opportunity below is fictional.`} />
       <div className="iv-filter">{(() => { const F = [['all', 'All'], ['public', 'Public'], ['private', 'Private']]; return <TabGroup appearance="elevated" width="intrinsic" activeIndex={Math.max(0, F.findIndex(([k]) => k === show))} onActiveIndexChange={i => setShow(F[i][0])} role="tablist" aria-label="Show">{F.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={show === k} />)}</TabGroup>; })()}</div>
       <p className="rs-muted iv-note">Public: open to anyone who passes the partner's checks. Private: only for eligible investors, such as certified sophisticated or high-net-worth investors.</p>
       <div className="iv-ops">
@@ -152,12 +152,11 @@ const DASH = [
   ['PieChart', 'Your portfolio', 'Current value, amount invested, change in value and distributions, across every holding.'],
   ['LineChart', 'Performance of each holding', 'Month-by-month valuations, distributions paid and total return, investment by investment.'],
   ['Star', 'Interests in one place', 'See the opportunities you have marked and withdraw interest at any time.'],
-  ['ShieldCheck', 'Secure sign-in', 'Every account uses a password and an authenticator app.'],
 ];
 function Dashboard() {
   return (
     <section className="wrap section" id="dashboard" aria-labelledby="db-title">
-      <SectionHead pill="Investor dashboard" id="db-title" title="Follow every investment after you sign in" sub="The investor area shows a sample portfolio in this illustration, so you can see exactly how holdings and performance are reported." />
+      <SectionHead pill="Investor dashboard" id="db-title" title="Follow every investment after you sign in" sub={`A sample portfolio shows how holdings and performance are reported. ${LABEL}`} />
       <div className="grid6 pt-grid">{DASH.map(([ic, t, d]) => <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>)}</div>
       <div className="hero-ctas iv-ctas"><Cta href={INVEST + '#signup'}>Create an investor account</Cta><Cta kind="tertiary" href={INVEST + '#signin'} icon="ArrowRight">Investor log in</Cta></div>
     </section>

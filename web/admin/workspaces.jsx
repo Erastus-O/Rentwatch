@@ -10,11 +10,11 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView } from './shared.jsx';
+import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More } from './shared.jsx';
 
-const Section = ({ title, intro, children, actions }) => (
+const Section = ({ title, intro, more, children, actions }) => (
   <section className="ad-section">
-    <div className="ad-section-head"><div><h2>{title}</h2>{intro && <p className="ad-muted">{intro}</p>}</div>{actions}</div>
+    <div className="ad-section-head"><div><h2>{title}</h2>{intro && <p className="ad-muted">{intro}</p>}{more && <More>{more}</More>}</div>{actions}</div>
     {children}
   </section>
 );
@@ -35,14 +35,14 @@ export function Today({ me }) {
       <Tiles items={[[t.unassignedUrgent.length, 'Urgent, unassigned', t.unassignedUrgent.length > 0], [t.breached.length, 'Past their target', t.breached.length > 0], [t.mine.length, 'My open cases'], [t.pendingApprovals, 'Waiting for a second person']]} />
       <div className="ad-actions ad-gap"><Button onClick={claimNext}><Icon name="Inbox" size="sm" aria-hidden="true" /> Claim next case</Button></div>
       <Ok>{msg}</Ok><Err>{e2}</Err>
-      {t.health && <Section title="Service health" intro="Failed jobs and stuck integrations. Details under Controls → Failed jobs.">
+      {t.health && <Section title="Service health" intro="Details under Controls → Failed jobs.">
         <Tiles items={[[t.health.failedMessages, 'Failed messages (7 days)', t.health.failedMessages > 0], [t.health.stuckMessages, 'Messages waiting over 15 min', t.health.stuckMessages > 0], [t.health.failedStripeEvents, 'Stripe events failed or quarantined', t.health.failedStripeEvents > 0], [t.health.waitingStripeEvents, 'Stripe events not yet processed']]} />
       </Section>}
       <Section title="My cases">{list(t.mine, 'No cases assigned to you.')}</Section>
-      <Section title="Urgent and unassigned" intro="P0 and P1 cases nobody has claimed.">{list(t.unassignedUrgent, 'None. Good.')}</Section>
+      <Section title="Urgent and unassigned">{list(t.unassignedUrgent, 'None. Good.')}</Section>
       {t.breached.length > 0 && <Section title="Past their target">{list(t.breached, '')}</Section>}
-      <Section title="Oldest open cases" intro="The ageing backlog in your teams.">{list(t.ageing, 'Nothing open.')}</Section>
-      {t.holdsToReview.length > 0 && <Section title="Holds open more than 7 days" intro="Review whether each hold is still needed. Release needs a second person.">
+      <Section title="Oldest open cases">{list(t.ageing, 'Nothing open.')}</Section>
+      {t.holdsToReview.length > 0 && <Section title="Holds open more than 7 days" intro="Release needs a second person.">
         <Table cols={['Type', 'Reason', 'Opened', '']} rows={t.holdsToReview.map(h => <tr key={h.id}><td><Tag tone="warning">{h.type.replace('_', ' ')}</Tag></td><td>{h.reason}</td><td>{when(h.openedAt)}</td><td><a href={`#rent?t=${h.tenancyId}`}>Open tenancy</a></td></tr>)} />
       </Section>}
       {t.summary && <Section title="Workload by team"><Table cols={['Team', 'Priority', 'Open']} rows={t.summary.map(r => <tr key={r.team + r.priority}><td>{r.team}</td><td><Pri p={r.priority} /></td><td>{r.n}</td></tr>)} /></Section>}
@@ -74,7 +74,8 @@ export function People() {
       <Input label="Exact email or reference, company, or address" value={q} onChange={e => setQ(e.target.value)} />
       <Button type="submit"><Icon name="Search" size="sm" aria-hidden="true" /> Search</Button>
     </form>
-    <p className="ad-muted">Verify the person's identity before discussing any record. Emails are masked unless you searched for the exact address. Records are never merged by email.</p>
+    <p className="ad-muted">Verify the person's identity before discussing any record.</p>
+    <More>Emails are masked unless you searched for the exact address. Records are never merged by email.</More>
     <Err>{err}</Err>
     {res && <Table cols={['Record', 'Details', 'Roles', '']} empty="No match within your access."
       rows={res.results.map(r => <tr key={r.kind + r.id}><td><b>{r.title}</b>{r.email && <div className="ad-muted">{r.email}</div>}</td><td>{r.detail}</td><td>{r.badges.map(b => <Tag key={b}>{b}</Tag>)}</td>
@@ -120,7 +121,7 @@ function TenancyView({ id, me }) {
         onSubmit={async v => { const c = await api('POST', `/api/v1/ops/tenancies/${t.id}/review`, { title: v.title, reason: v.reason, priority: v.priority || 'P2' }); done(`Review case opened.`); setOpen(c.id); }} />}
       <Ok>{msg}</Ok>
     </Section>
-    <Section title="Holds" intro="Only the assigned specialist asks to lift a protected hold; a second person approves. A payment-report hold clears only when the payment is matched.">
+    <Section title="Holds" intro="Lifting a protected hold needs a second person." more="Only the assigned specialist asks to lift a protected hold; a second person approves. A payment-report hold clears only when the payment is matched.">
       <Table cols={['Type', 'Reason', 'Opened', 'State', '']} empty="No holds."
         rows={t.holds.map(h => <tr key={h.id}><td><Tag tone={h.cleared ? 'neutral' : 'warning'}>{h.type.replace('_', ' ')}</Tag></td><td>{h.reason}</td><td>{when(h.openedAt)} · {h.by}</td><td>{h.cleared || 'Active'}</td>
           <td>{!h.cleared && t.canAct && (h.type === 'payment_report' ? <span className="ad-why">Released by matching the payment (Finance)</span> : form === 'release:' + h.id
@@ -128,7 +129,7 @@ function TenancyView({ id, me }) {
             : <Button size="sm" variant="tertiary" onClick={() => setForm('release:' + h.id)}>Request release</Button>)}</td></tr>)} />
     </Section>
     {t.reports.length > 0 && <Section title="Payments the tenant reported"><Table cols={['Amount', 'Paid on', 'Reference', 'State']} rows={t.reports.map(r => <tr key={r.id}><td>{gbp(r.amount)}</td><td>{date(r.paidOn)}</td><td>{r.reference || '—'}</td><td>{r.state}</td></tr>)} /></Section>}
-    <Section title="Ledger" intro="Charges, receipts and corrections. Balances are never edited directly: corrections reverse an entry with a reason.">
+    <Section title="Ledger" intro="Balances are never edited directly: corrections reverse an entry with a reason.">
       <Table cols={['Date', 'Item', 'Source', 'Amount', 'Balance']} rows={t.ledger.slice(0, form === 'ledger' ? 60 : 12).map(e => <tr key={e.id} className={e.reversed ? 'ad-rev' : ''}><td>{date(e.date)}</td><td>{e.type}{e.ref ? ` · ${e.ref}` : ''}</td><td className="ad-muted">{e.source}</td><td>{gbp(e.amount)}</td><td>{gbp(e.running)}</td></tr>)} />
       {t.ledger.length > 12 && form !== 'ledger' && <div className="ad-gap"><Button size="sm" variant="tertiary" onClick={() => setForm('ledger')}>Show all {t.ledger.length} entries</Button></div>}
     </Section>
@@ -150,7 +151,8 @@ export function Developments() {
   const done = text => { setForm(null); setMsg(text); load(); orgs.load(); };
   const orgAct = async (fn, text) => { setMsg(''); setE2(''); try { await fn(); done(text); } catch (x) { setE2(x.message); } };
   return (<>
-    <p className="ad-muted">Private developer applications. Verify incorporation and the applicant's authority; a registry match alone can't approve. Approving creates the organisation and sends a single-use invitation that expires in 48 hours. A correction request goes only to the applicant and keeps the application.</p>
+    <p className="ad-muted">Verify incorporation and the applicant's authority; a registry match alone can't approve.</p>
+    <More>Approving creates the organisation and sends a single-use invitation that expires in 48 hours. A correction request goes only to the applicant and keeps the application.</More>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
     <Section title="Access requests">
       {data && <Table cols={['Company', 'Applicant', 'Stage', 'Received', 'Status', '']} empty="No applications."
@@ -162,7 +164,7 @@ export function Developments() {
               onSubmit={async v => { await api('POST', `/api/v1/ops/developer-requests/${d.id}/decide`, { decision: form.decision, note: v.reason, source: v.source, checkedOn: v.checkedOn }); done(`${d.company}: ${form.decision === 'approve' ? 'approved; organisation created and invitation sent' : form.decision === 'changes' ? 'correction request sent to the applicant' : 'declined'}.`); }} />
             : <div className="ad-row-actions">{Object.entries(label).map(([k, l]) => <Button key={k} size="sm" variant={k === 'approve' ? 'secondary' : 'tertiary'} onClick={() => setForm({ id: d.id, decision: k })}>{l}</Button>)}</div>)}</td></tr>)} />}
     </Section>
-    <Section title="Developer organisations" intro="Suspending an organisation stops developer access only; nothing else the people hold is touched. Verification staff see no project financials. Temporary support access needs a reason, a scope, an expiry and a second person's approval.">
+    <Section title="Developer organisations" intro="Support access needs a reason, a scope, an expiry and a second person's approval." more="Suspending an organisation stops developer access only; nothing else the people hold is touched. Verification staff see no project financials.">
       <Err>{orgs.err}</Err>
       {orgs.data && <Table cols={['Organisation', 'Status', 'Plan', 'Members', 'Projects', '']} empty="No organisations yet."
         rows={orgs.data.map(o => <tr key={o.id}><td><b>{o.name}</b>{o.companyNumber && <div className="ad-muted">Company no. {o.companyNumber}</div>}{o.pendingInvite && <div className="ad-muted">Invitation not yet accepted</div>}</td>
@@ -245,14 +247,14 @@ export function Support({ me }) {
   const partners = useLoad('/api/v1/ops/partner-applications');
   const [form, setForm] = useState(false), [msg, setMsg] = useState(''), [open, setOpen] = useState(null), [k, setK] = useState(0);
   return (<>
-    <Section title="Support cases" intro="Messages, complaints, accessibility requests and privacy cases. Give each a response deadline by priority; a customer reply reopens it."
+    <Section title="Support cases" intro="A customer reply reopens a case." more="Messages, complaints, accessibility requests and privacy cases. Give each a response deadline by priority."
       actions={<Button size="sm" onClick={() => setForm(true)}>New case</Button>}>
       {form && <ReasonForm label="What the customer needs" fields={[{ name: 'title', label: 'Title' }, { name: 'team', label: 'Team', value: 'support', options: [['support', 'Support'], ['rent', 'Rent'], ['finance', 'Finance'], ['developers', 'Developers'], ['investors', 'Investors']] }, { name: 'priority', label: 'Priority', value: 'P3', options: [['P1', 'P1 · 4 staffed hours'], ['P2', 'P2 · 1 business day'], ['P3', 'P3 · 2 business days']] }]}
         submitLabel="Open case" onCancel={() => setForm(false)} onSubmit={async v => { const c = await api('POST', '/api/v1/ops/cases', { title: v.title, reason: v.reason, team: v.team || 'support', priority: v.priority || 'P3' }); setForm(false); setMsg('Case opened.'); setK(x => x + 1); setOpen(c.id); }} />}
       <Ok>{msg}</Ok>
       <CaseList key={k} me={me} filters={{ team: 'support' }} empty="No open support cases." onOpen={setOpen} />
     </Section>
-    <Section title="Partner applications" intro="Inventory companies applying to join.">
+    <Section title="Partner applications">
       <Err>{partners.err}</Err>
       {partners.data && <Table cols={['Company', 'Contact', 'Received', 'Status']} empty="No applications."
         rows={partners.data.map(p => <tr key={p.id}><td><b>{p.company}</b></td><td>{p.contact}<div className="ad-muted">{p.email}</div></td><td>{when(p.createdAt)}</td>
@@ -290,7 +292,7 @@ function Staff({ me }) {
   const isManager = me.roles.includes('manager');
   const call = async (fn, text) => { setMsg(''); setE2(''); try { await fn(); setMsg(text); setForm(null); load(); } catch (x) { setE2(x.message); } };
   return (<>
-    <p className="ad-muted">Everyone needs two-step sign-in. One person may hold several roles but never approves their own restricted action. Deactivating someone signs them out at once.{!isManager && ' Only a manager can change access.'}</p>
+    <p className="ad-muted">Nobody approves their own restricted action. Deactivating someone signs them out at once.{!isManager && ' Only a manager can change access.'}</p>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
     {created && <div className="ad-form"><b>{created.name}'s one-time password: <code>{created.oneTimePassword}</code></b><span className="ad-muted">{created.note}</span><Button size="sm" variant="tertiary" onClick={() => setCreated(null)}>I've passed it on securely</Button></div>}
     {isManager && (form === 'add' ? <StaffForm onCancel={() => setForm(null)} onSubmit={async v => { const r = await api('POST', '/api/v1/ops/staff', v); setCreated(r); setForm(null); load(); }} />

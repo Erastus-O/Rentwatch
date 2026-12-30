@@ -442,7 +442,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
     db.run(`UPDATE onboarding_drafts SET code_hash = ?, code_expires = ?, code_attempts = 0, code_sends = code_sends + 1, code_sent_at = ?, updated_at = ? WHERE id = ?`,
       sha('code:' + draftId + ':' + code), clock() + CODE_MS, clock(), clock(), draftId);
     outbox.enqueue({ orgId, kind: 'verifyCode', channel: 'email', recipient: email, subject: `${code} is your RentWatch verification code`,
-      body: `Your RentWatch verification code is ${code}.\n\nEnter it on the set-up page to verify your email address and create your landlord account. It expires in 15 minutes. If you didn't start setting up RentWatch, ignore this email.`,
+      body: `Your RentWatch verification code is ${code}.\n\nEnter it on the set-up page to create your landlord account. It expires in 15 minutes. If you didn't start setting up RentWatch, ignore this email.`,
       dedupe: 'verify-code:' + draftId + ':' + clock() });
     return code;
   }

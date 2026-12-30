@@ -548,7 +548,6 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob { max-width: 920px; }
 .ob-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
 .ob-head h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.02em; margin: 0; }
-.ob-kicker { color: var(--nok-color-text-brand); font-weight: 600; font-size: 14px; margin: 0; }
 .ob-preview { display: flex; gap: 8px; align-items: flex-start; background: var(--nok-color-background-warning); border: 1px solid var(--nok-color-border-warning); color: var(--nok-color-text-warning); border-radius: 12px; padding: 10px 14px; font-size: 14px; margin: 4px 0; }
 .ob-progress { margin-bottom: 18px; }
 .ob-bar { height: 8px; background: var(--nok-color-background-sunken); border-radius: 999px; overflow: hidden; }
@@ -679,6 +678,11 @@ h1, h2, h3 { font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
 .ob-regnote details p { margin: 10px 0 0; }
 .ob-regnote ul { margin: 10px 0 0; padding-left: 18px; }
 .ob-later { font-size: 13px; text-align: center; margin: 12px 0 0; }
+/* Folded detail beside a decision (legal or process wording kept, one click away) */
+.ob-fold { font-size: 13px; color: var(--nok-color-text-secondary); }
+.ob-fold > summary { cursor: pointer; color: var(--nok-color-text-link); font-weight: 500; width: fit-content; }
+.ob-fold > p, .ob-fold > p.ob-hint { margin: 6px 0 0; }
+.ob-google-note.ob-fold > summary { margin: 0 auto; }
 .obp .pw-meter { margin-top: -6px; }
 .obp .pw-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .obp .pw-bars span { height: 4px; border-radius: 2px; background: var(--nok-color-border-default); }

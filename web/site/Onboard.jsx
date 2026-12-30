@@ -238,7 +238,7 @@ export default function Onboard({ hash }) {
   };
   const Upload = () => (
     <div className="ob-upload">
-      <div><b><Icon name="FileSpreadsheet" size="sm" aria-hidden="true" /> Have a spreadsheet?</b><p>Upload an Excel (.xlsx) or CSV file with one row per tenancy and we fill in the properties and tenancies for you.</p></div>
+      <div><b><Icon name="FileSpreadsheet" size="sm" aria-hidden="true" /> Have a spreadsheet?</b><p>Excel (.xlsx) or CSV, one row per tenancy. We fill in this step and the next.</p></div>
       <div className="ob-upload-act">
         <label className="ob-file"><input type="file" accept=".xlsx,.csv" onChange={upload} disabled={busy} />{busy ? 'Reading…' : 'Upload sheet'}</label>
         <button type="button" className="ob-link" onClick={template}>Download template</button>
@@ -276,7 +276,7 @@ export default function Onboard({ hash }) {
         if (!accepted) { setGErr('terms'); setBusy(false); return; }
         const g = await api('/google', { handle, bind, plan: d.plan, terms: true });
         setD(x => ({ ...x, step: FIRST_PHASE2, server: { id: g.id, token: g.token }, google: { email: g.email }, email: g.email, name: g.firstName, verified: true, options: g.options || {}, me: { terms: true } }));
-        setNote(`Your account is ready. You signed up with Google as ${g.email}. Add your business name, phone and registration number later in Settings.`);
+        setNote(`Account created with Google (${g.email}). Add your business details later in Settings.`);
       } catch (x) { setGErr(x.status === 409 ? 'exists' : 'expired'); }
       setBusy(false);
     })();
@@ -455,15 +455,14 @@ export default function Onboard({ hash }) {
     <div className="ob" ref={top}>
       <div className="ob-toasts" role="status" aria-live="polite">{note && <Toast color={/cancelled|hasn\u2019t/.test(note) ? 'warning' : 'success'} text={note} showTitle={false} showClose onClose={() => setNote('')} />}</div>
       <header className="ob-head">
-        <p className="ob-kicker">Getting started · {phase1 ? 'Your details' : `${plan.name} plan`}</p>
         <h1>{phase1 ? 'Create your landlord account' : 'Set up your rent accounts'}</h1>
-        <p className="rs-muted">{phase1 ? 'First your details and your email. Then add your properties and tenancies, and choose how to pay.' : d.step === RENT ? 'Your account and tenancies are ready. Last step: how your tenants pay you rent.' : 'Add your properties and tenancies. You only pay once you\u2019ve seen the total for your tenancies.'}</p>
-        {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Website preview: nothing is charged, no account is created and nothing you type leaves this page.</p>}
+        {/* One notice at a time: the code, payment and final steps carry their own preview note. */}
+        {PREVIEW && ![1, PAY, DONE].includes(d.step) && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Website preview: nothing is charged, no account is created and nothing you type leaves this page.</p>}
       </header>
       {d.step < DONE && <Progress step={d.step} trial={trial} rentOn={rentOn} />}
       <section className="ob-card" aria-labelledby="ob-title">
         {d.step === 0 && <>
-          <h2 id="ob-title">Your details</h2>
+          <h2 id="ob-title" className="sr-only">Your details</h2>
           {gErr && <div className="rs-err" role="alert">{gErr === 'exists' ? <>{EXISTS_MSG} <a href={appLink('signin')}>Sign in</a></> : GOOGLE_SIGNUP_ERRORS[gErr] || GOOGLE_SIGNUP_ERRORS.failed}</div>}
           <form className="pt-form ob-details" onSubmit={submitDetails} noValidate>
             <div className="ob-pair">
@@ -493,12 +492,13 @@ export default function Onboard({ hash }) {
           <p className="ob-or" aria-hidden="true">or</p>
           <button type="button" className="ob-google" onClick={googleStart} disabled={busy} aria-describedby="ob-gaccept ob-gnote"><GoogleG /><span>Sign up with Google</span></button>
           <p className="ob-google-accept" id="ob-gaccept">By choosing Sign up with Google, you confirm you&rsquo;re 18 or over, accept the <a href={HOME() + '#terms'} target="_blank" rel="noopener">terms</a> and have read the <a href={PRIVACY_URL} target="_blank" rel="noopener">privacy notice</a>.</p>
-          <p className="ob-google-note" id="ob-gnote">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a>{PREVIEW ? ' Preview: a fictional Google account (FICTIONAL) creates the account; nothing is sent to Google.' : ''}</p>
+          <details className="ob-fold ob-google-note"><summary>What Google shares with us</summary><p id="ob-gnote">{GOOGLE_SIGNUP_NOTE} <a href={PRIVACY_URL} target="_blank" rel="noopener">Privacy notice</a></p></details>
+          {PREVIEW && <p className="ob-google-note">Preview: a fictional Google account (FICTIONAL) creates the account; nothing is sent to Google.</p>}
         </>}
 
         {d.step === 1 && <>
           <h2 id="ob-title">Verify your email</h2>
-          <p>We've sent a 6-digit code to <b>{d.email}</b>. Enter it below to verify your email address and create your account. The code expires in 15 minutes.</p>
+          <p>Enter the 6-digit code we sent to <b>{d.email}</b>. It expires in 15 minutes.</p>
           {PREVIEW && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Preview: no email is sent. Use the code {PREVIEW_CODE}.</p>}
           <form className="pt-form ob-code" onSubmit={verify} noValidate>
             <Input label="Verification code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={d.code || ''} onChange={e => setD(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} />
@@ -536,7 +536,6 @@ export default function Onboard({ hash }) {
 
         {d.step === 4 && <>
           <h2 id="ob-title">Your tenancies</h2>
-          <p className="rs-muted">One row per tenancy. When your set-up is complete we email each tenant their invitation, so their email is needed. RentWatch is free for tenants.</p>
           {d.properties.map(p => {
             const list = d.tenancies.filter(t => t.propertyId === p.id);
             return (
@@ -547,14 +546,14 @@ export default function Onboard({ hash }) {
                     <legend className="sr-only">Tenancy for {t.name || 'new tenant'}</legend>
                     {multiUnit(p.kind) && <Input label="Flat or room" value={t.unit || ''} onChange={e => setTen(t.id, 'unit', e.target.value)} />}
                     <Input label="Tenant name" value={t.name} onChange={e => setTen(t.id, 'name', e.target.value)} />
-                    <Input label="Tenant email" type="email" required value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
+                    <Input label="Tenant email" type="email" required helperText="We email their invitation here when you finish." value={t.email} onChange={e => setTen(t.id, 'email', e.target.value)} />
                     <Input label="Monthly rent (£)" inputMode="decimal" value={t.rent} onChange={e => setTen(t.id, 'rent', e.target.value)} onBlur={() => { const n = rentNum(t.rent); if (n > 0 && String(n) !== String(t.rent)) setTen(t.id, 'rent', String(n)); }} />
                     <Input label="Tenancy start date" type="date" value={t.start} onChange={e => setTen(t.id, 'start', e.target.value)} />
                     <Input label="Rent due day (1–28)" inputMode="numeric" value={t.dueDay} onChange={e => setTen(t.id, 'dueDay', e.target.value)} />
                     {verifyOn && <Input label="Deposit (£)" inputMode="decimal" value={t.deposit ?? ''} placeholder={capFor(t.rent) ? String(capFor(t.rent) / 100) : ''} onChange={e => setTen(t.id, 'deposit', e.target.value)} />}
-                    {verifyOn && <p className="ob-hint ob-full">{capFor(t.rent) ? `At most ${pounds2(capFor(t.rent))} (${capWeeks(t.rent)} weeks\u2019 rent). Leave it empty to ask for that amount.` : 'At most 5 weeks\u2019 rent (6 if the rent is £50,000 a year or more).'} Your tenant pays it into an approved deposit protection scheme, never to RentWatch.</p>}
+                    {verifyOn && <p className="ob-hint ob-full">{capFor(t.rent) ? `At most ${pounds2(capFor(t.rent))} (${capWeeks(t.rent)} weeks\u2019 rent); empty asks for that.` : 'At most 5 weeks\u2019 rent (6 if the rent is £50,000 a year or more).'} It goes to an approved deposit protection scheme, never to RentWatch.</p>}
                     {verifyOn && <div className="ob-full ob-verify">
-                      <label className="ob-check"><input type="checkbox" checked={t.verify !== false} onChange={e => setTen(t.id, 'verify', e.target.checked)} /> <span><b>Verify this tenant before letting</b><br /><small>Your tenant completes their checks, pays the deposit and signs the agreement before the tenancy starts. Untick it for a tenant already living there.</small></span></label>
+                      <label className="ob-check"><input type="checkbox" checked={t.verify !== false} onChange={e => setTen(t.id, 'verify', e.target.checked)} /> <span><b>Verify this tenant before letting</b><br /><small>Checks, deposit and agreement before the tenancy starts. Untick for a tenant already living there.</small></span></label>
                       {t.verify !== false && <label className="ob-check"><input type="checkbox" checked={!!t.guarantor} onChange={e => setTen(t.id, 'guarantor', e.target.checked)} /> <span>Ask for a guarantor</span></label>}
                     </div>}
                     <button type="button" className="ob-link" onClick={() => setD(x => ({ ...x, tenancies: x.tenancies.filter(q => q.id !== t.id) }))}>Remove</button>
@@ -562,7 +561,6 @@ export default function Onboard({ hash }) {
                 <Button type="button" className="ob-add" variant="tertiary" size="sm" icon="Plus" iconPosition="left" disabled={trialFull} title={trialFull ? TRIAL_FULL : undefined} onClick={() => setD(x => ({ ...x, tenancies: [...x.tenancies, blankTenancy(p.id)] }))}>Add a tenancy here</Button>
               </div>);
           })}
-          {Upload()}
           <p className="ob-total">{count} tenanc{count === 1 ? 'y' : 'ies'} so far · {trial ? `free for ${TRIAL_DAYS} days (up to ${TRIAL_LIMIT})` : `${gbp(monthly)} a month on ${plan.name}`}</p>
           {trialFull && <p className="ob-note">That's the {TRIAL_LIMIT}-tenancy limit for the free trial. <button type="button" className="ob-link" onClick={() => go(2)}>Choose Basic or Premium</button> to add more.</p>}
           {Msg()}{Nav({ onNext: next(checkTens), nextLabel: "Review" })}
@@ -575,16 +573,16 @@ export default function Onboard({ hash }) {
           </tbody></table>
           {anyVerify && <div className="ob-reg">
             <Input label="Your address for service (England or Wales)" autoComplete="street-address" maxLength={300} value={d.serviceAddress || ''} onChange={e => setD(x => ({ ...x, serviceAddress: e.target.value }))} />
-            <p className="ob-hint">Where your tenants can send you notices, including court papers. It appears in the tenancy agreement your tenant signs (section 48 of the Landlord and Tenant Act 1987). It can be a business or agent’s address in England or Wales. You can change it in Settings.</p>
+            <p className="ob-hint">Where your tenants can send you notices, including court papers.</p>
+            <details className="ob-fold"><summary>More about this address</summary><p className="ob-hint">It appears in the tenancy agreement your tenant signs (section 48 of the Landlord and Tenant Act 1987). It can be a business or agent’s address in England or Wales. You can change it in Settings.</p></details>
           </div>}
           {anyVerify && <label className="ob-check ob-terms"><input type="checkbox" checked={!!d.scope} onChange={e => setD(x => ({ ...x, scope: e.target.checked }))} /> <span>Each tenancy I&rsquo;m verifying is in England, an assured periodic tenancy with one named adult tenant and rent paid monthly, and I&rsquo;m the landlord or authorised to act for them.</span></label>}
-          <p className="rs-muted">When you finish, we email each tenant their invitation code and a link to join.</p>
           <div className="ob-sum">
             <div><span>Properties</span><b>{d.properties.length}</b></div>
             <div><span>Tenancies</span><b>{count}</b></div>
             {trial ? <div><span>Free trial</span><b>£0 for {TRIAL_DAYS} days</b></div> : <div><span>{plan.name}: {gbp(plan.price)} × {count}</span><b>{gbp(monthly)} a month</b></div>}
           </div>
-          <p className="rs-muted">{trial ? `No card needed. After ${TRIAL_DAYS} days, choose Basic or Premium in Settings to keep going and add more tenancies.` : 'You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.'}</p>
+          {trial && <p className="rs-muted">No card needed. After {TRIAL_DAYS} days, choose Basic or Premium in Settings to keep going and add more tenancies.</p>}
           {Msg()}{Nav({ onNext: () => { const e = checkReview(); if (e) return setErr(e); return trial ? startTrial() : go(6); }, nextLabel: trial ? (busy ? 'Saving…' : 'Start my free trial') : `Continue to payment · ${gbp(monthly)} a month` })}
         </>}
 
@@ -592,11 +590,13 @@ export default function Onboard({ hash }) {
           <h2 id="ob-title">Payment</h2>
           <div className="ob-sum"><div><span>{plan.name} · {count} tenanc{count === 1 ? 'y' : 'ies'}</span><b>{gbp(monthly)} a month</b></div></div>
           {PREVIEW ? <>
-            <p>Payment is taken by our secure payment provider, Stripe, on the next page. We never see or store your card details.</p>
+            <p>You pay on Stripe&rsquo;s secure page; your card details never reach RentWatch.</p>
+            <p className="rs-muted">You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> In this preview there is no checkout: confirming below simulates a successful payment. Nothing is charged.</p>
             {Msg()}{Nav({ onNext: () => go(afterPay(d.options)), nextLabel: "Confirm payment (preview)" })}
           </> : <>
-            <p>You pay on Stripe's secure checkout page; your card details never reach RentWatch. The receipt goes to {d.email || 'your account email'}.</p>
+            <p>You pay on Stripe&rsquo;s secure page; your card details never reach RentWatch. Receipt to {d.email || 'your account email'}.</p>
+            <p className="rs-muted">You can add or remove tenancies later; your bill follows the number of active tenancies. Cancel any time.</p>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: payments run in Stripe's test mode, so no real money is taken. Use the test card 4242 4242 4242 4242 with any future date and any 3 digits.</p>
             {Msg()}{Nav({ onNext: pay, nextLabel: busy ? 'Opening secure checkout…' : `Pay ${gbp(monthly)} a month with Stripe` })}
           </>}
@@ -604,16 +604,17 @@ export default function Onboard({ hash }) {
 
         {d.step === RENT && <>
           <h2 id="ob-title">Rent payments</h2>
-          <p className="ob-lead">Your tenants pay their rent in RentWatch, and the money goes straight to your own account through Stripe, our regulated payment provider.<br />You enter your identity and bank details on Stripe&rsquo;s secure pages, never in RentWatch.</p>
+          <p className="ob-lead">Tenants pay rent in RentWatch, straight to your own account through Stripe.</p>
           {pm?.connected ? <div className="ob-paystate ok" role="status"><Icon name="CircleCheck" size="md" aria-hidden="true" /><div><b>Connected</b><span>Tenants can pay their rent in RentWatch.{pm.last4 ? ` Paid out to the account ending ${pm.last4}.` : ''}{pm.live && !pm.payoutsEnabled ? ' Stripe needs a few more details before it can pay out to your bank.' : ''}{pm.demo || PREVIEW ? ' (Demo: nothing real was connected.)' : ''}</span></div></div>
             : pm?.state === 'more' || pm?.state === 'pending' ? <div className="ob-paystate wait" role="status"><Icon name="Clock" size="md" aria-hidden="true" /><div><b>{pm.state === 'more' ? 'Stripe needs more information' : 'Not finished on Stripe yet'}</b><span>{pm.requirements ? `Stripe still needs ${pm.requirements} detail${pm.requirements > 1 ? 's' : ''} from you. ` : ''}Tenants can pay in RentWatch once Stripe has switched on payments for your account.</span></div></div> : null}
           {pm?.live && !pm.connected && <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> Pilot: Stripe runs in test mode, so no real money moves. On Stripe&rsquo;s pages use its test details, never your real bank account.</p>}
           {!pm?.connected && !bank && <fieldset className="ob-methods">
             <legend>How tenants can pay you</legend>
-            <label className="ob-check"><input type="checkbox" checked={!!methods.bank} onChange={e => setMethod('bank', e.target.checked)} /> <span>Pay by bank: tenants approve the payment in their banking app. Arrives fastest, lowest fee.</span></label>
-            <label className="ob-check"><input type="checkbox" checked={!!methods.card} onChange={e => setMethod('card', e.target.checked)} /> <span>Debit or credit card, including Apple Pay and Google Pay</span></label>
-            <label className="ob-check"><input type="checkbox" checked={!!methods.bacs} onChange={e => setMethod('bacs', e.target.checked)} /> <span>Direct Debit (Bacs): tenants set up a mandate once. Takes about 3 working days to confirm.</span></label>
-            <p className="ob-hint">Stripe&rsquo;s fees are yours, never the tenant&rsquo;s. Change these, and your payout schedule, any time in Settings, Rent payments.</p>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.bank} onChange={e => setMethod('bank', e.target.checked)} /> <span>Pay by bank (fastest, lowest fee)</span></label>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.card} onChange={e => setMethod('card', e.target.checked)} /> <span>Card, Apple Pay and Google Pay</span></label>
+            <label className="ob-check"><input type="checkbox" checked={!!methods.bacs} onChange={e => setMethod('bacs', e.target.checked)} /> <span>Direct Debit (about 3 working days to set up)</span></label>
+            <p className="ob-hint">Stripe&rsquo;s fees are yours, never the tenant&rsquo;s.</p>
+            <details className="ob-fold"><summary>How this works</summary><p className="ob-hint">Stripe is our regulated payment provider. You enter your identity and bank details on Stripe&rsquo;s secure pages, never in RentWatch. Pay by bank: tenants approve the payment in their banking app. Direct Debit: tenants set up a mandate once. Change these, and your payout schedule, any time in Settings, Rent payments.</p></details>
           </fieldset>}
           {bank && <form className="pt-form ob-bank" onSubmit={demoConnect} noValidate>
             <p className="ob-preview"><Icon name="Info" size="sm" aria-hidden="true" /> {PREVIEW ? 'Preview' : 'Demo'}: in the live service you do this on Stripe&rsquo;s secure pages, and RentWatch only keeps the last four digits. Use made-up numbers here.</p>
@@ -632,7 +633,7 @@ export default function Onboard({ hash }) {
               {pm?.connected ? <Button className="ob-primary" onClick={rentDone} disabled={busy}>Continue</Button>
                 : <Button className="ob-primary" {...(pm?.live ? { icon: 'ExternalLink', iconPosition: 'right' } : {})} onClick={connectStripe} disabled={busy}>{busy ? 'Opening Stripe…' : pm?.state === 'more' || pm?.state === 'pending' ? 'Continue to Stripe again' : 'Set up with Stripe'}</Button>}
             </div>
-            {!pm?.connected && <p className="ob-hint ob-center">Set up later and your account is ready as it is: tenants can&rsquo;t pay in RentWatch until you connect Stripe in Settings, Rent payments.</p>}
+            {!pm?.connected && <p className="ob-hint ob-center">Tenants can&rsquo;t pay in RentWatch until you connect Stripe (Settings, Rent payments).</p>}
           </>}
         </>}
 
@@ -640,16 +641,16 @@ export default function Onboard({ hash }) {
           <Icon name="CircleCheck" size="lg" aria-hidden="true" />
           <h2 id="ob-title">You're all set{d.name ? `, ${d.name}` : ''}</h2>
           <p>{trial ? `Your ${TRIAL_DAYS}-day free trial has started` : `Your ${plan.name} plan is active`} and your account has {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'} and {count} tenanc{count === 1 ? 'y' : 'ies'}.</p>
-          <p>We&rsquo;ve emailed {count === 1 ? 'your tenant their invitation' : 'each tenant their invitation'}, with a code and a link to join.{anyVerify ? ' Tenants you are verifying complete their checks, pay the deposit and sign the agreement; we email you when their report is ready.' : ''}</p>
+          <p>We&rsquo;ve emailed {count === 1 ? 'your tenant their invitation' : 'each tenant their invitation'}.{anyVerify ? ' We email you when a report is ready.' : ''}</p>
           {d.rent === 'connected' && <p>Rent payments are set up: your tenants can pay their rent in RentWatch.</p>}
           {d.rent === 'later' && <p>Rent payments aren&rsquo;t set up yet. Connect Stripe any time in Settings, Rent payments.</p>}
-          <p className="rs-muted">Now sign in to RentWatch. At your first sign-in you&rsquo;ll set up an authenticator app.{d.tenancies.some(t => !verifying(t, verifyOn)) ? ' Then finish the set-up of any tenancy you aren\u2019t verifying.' : ''}</p>
+          <p className="rs-muted">At your first sign-in you&rsquo;ll set up an authenticator app.{d.tenancies.some(t => !verifying(t, verifyOn)) ? ' Then finish the set-up of any tenancy you aren\u2019t verifying.' : ''}</p>
           {d.invites?.length > 0 && <div className="ob-preview" role="note"><b>Demo server: no email is sent.</b> Invitation codes: {d.invites.map(i => `${i.name} ${i.code} (postcode ${i.postcode})`).join('; ')}.</div>}
           {PREVIEW && <p className="ob-preview">Preview only: no account was created, nothing was charged and no invitation was sent.</p>}
           <div className="ob-nav">{PREVIEW ? <Button variant="tertiary" onClick={restart}>Start again</Button> : <span />}<a className="iv-btn" href={signinHref} onClick={() => { try { sessionStorage.removeItem(KEY); } catch { /* */ } }}>Sign in to RentWatch</a></div>
         </div>}
       </section>
-      {d.step >= FIRST_PHASE2 && d.step < RENT && !PREVIEW && <p className="ob-later rs-muted">Your account is ready. If you leave now, sign in to RentWatch any time and add your properties and tenancies there.</p>}
+      {d.step === FIRST_PHASE2 && !PREVIEW && <p className="ob-later rs-muted">Your account is ready. You can leave and finish this in RentWatch any time.</p>}
     </div>
   );
 }

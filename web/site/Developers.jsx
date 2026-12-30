@@ -18,14 +18,6 @@ const WHAT = [
   ['LineChart', 'Cash and scenarios', 'See the monthly cash position and the peak need, next to the overall gap. Compare a base case with a downside.'],
   ['CalendarCheck', 'Milestones and evidence', 'Each milestone has an owner, dates, budget and evidence. Completion needs an independent sign-off and never moves money.'],
   ['Lock', 'Versioned proposal packs', 'Freeze a dated snapshot for a named reviewer, with time-limited access. A material change marks the old pack superseded.'],
-  ['KeyRound', 'Private by default', 'Only invited members of a verified organisation can open its work. Every member uses two-step sign-in.'],
-  ['Users', 'Roles for your team', 'Administrator, finance editor, delivery lead and reviewer. Each person sees and changes only what their role allows.'],
-];
-const STEPS = [
-  ['Request access', 'Tell us about your company and your scheme. It takes a few minutes.'],
-  ['Verification', 'We check the company and that you can act for it. We may ask for corrections; your request is kept.'],
-  ['Invitation', 'You get a single-use invitation, valid for 48 hours, to set up your account and two-step sign-in.'],
-  ['Your workspace', 'Invite a finance editor and a read-only reviewer, then start your first project.'],
 ];
 const STAGES = ['Site identified', 'Pre-application', 'Planning submitted', 'Planning granted', 'Under construction'];
 
@@ -64,12 +56,6 @@ function Tour() {
   );
 }
 
-const ROLES = [
-  ['Administrator', 'Invites and removes members, manages billing, and can do everything a finance editor and delivery lead can.'],
-  ['Finance editor', 'Owns the budget, funding sources and forecast scenarios.'],
-  ['Delivery lead', 'Owns the programme: milestones, dates, dependencies and evidence.'],
-  ['Reviewer', 'Reads everything and independently reviews projects, milestones and snapshots. Can never approve their own work.'],
-];
 const TRUST = [
   ['ShieldCheck', 'Verified organisations', 'We check the company and the applicant\u2019s authority before anyone is invited. A registry match alone never approves.'],
   ['KeyRound', 'Two-step sign-in for everyone', 'Every member uses a password and an authenticator app. Invitations work once and expire after 48 hours.'],
@@ -79,19 +65,12 @@ const TRUST = [
 const FAQ = [
   ['Who is it for?', 'Residential Build-to-Rent developers in England, from site identified to construction, during our private pilot.'],
   ['Does RentWatch raise money or introduce investors?', 'No. The workspace helps you prepare and present your scheme. It doesn\u2019t raise funds, promote your scheme to investors, or move money.'],
+  ['How do I join?', 'Request access below. We check the company and that you can act for it, and may ask for corrections (your request is kept). You then get a single-use invitation, valid for 48 hours, to set up your account and two-step sign-in, and can invite a finance editor and a read-only reviewer.'],
   ['How long does access take?', 'A person reviews every request and emails you the outcome. If something needs correcting, we email you a link to fix just that part.'],
+  ['Who can do what?', 'Administrator: invites and removes members, manages billing, and can do everything a finance editor and delivery lead can. Finance editor: the budget, funding sources and forecast scenarios. Delivery lead: milestones, dates, dependencies and evidence. Reviewer: reads everything and independently reviews projects, milestones and snapshots, and can never approve their own work.'],
   ['What files can I upload?', 'PDF, Excel, JPEG and PNG, checked by their content, up to 3 MB each during the pilot. Replacing a file keeps the earlier version.'],
   ['Can I leave and take my work?', 'Yes. You can export approved snapshots at any time, and your work stays readable if your plan ends.'],
-  ['What does it cost?', 'The pilot is free for 30 days, then \u00a3100 a month per organisation, with unlimited projects and members.'],
 ];
-function Roles() {
-  return (
-    <section className="wrap section" aria-labelledby="rl-title">
-      <SectionHead pill="Your team" id="rl-title" title="The right access for each person" />
-      <div className="dv-roles">{ROLES.map(([t, d]) => <div key={t}><h3>{t}</h3><p>{d}</p></div>)}</div>
-    </section>
-  );
-}
 function Trust() {
   return (
     <section className="wrap section" aria-labelledby="tr-title">
@@ -155,8 +134,8 @@ function Request() {
       <div className="pt-apply">
         <div className="pt-apply-side">
           <h2 id="rq-title">Request access</h2>
-          <p>The workspace is in a private pilot with a small number of teams. We review every request by hand and reply by email.</p>
-          <p className="rs-muted">We use these details only to assess your request and contact you about it.</p>
+          <p>We review every request by hand and reply by email.</p>
+          <p className="rs-muted">We use these details only to assess your request and contact you about it. See our <PrivacyLink />.</p>
         </div>
         {done ? (
           <div className="rs-done" role="status"><Icon name="CircleCheck" size="lg" aria-hidden="true" /><p><b>Thank you.</b> If your request is new, we'll email you after we've reviewed it.</p></div>
@@ -170,7 +149,6 @@ function Request() {
             <Select label="Project stage" value={v.stage} onValueChange={set('stage')} placeholder="Choose a stage">
               {STAGES.map(s => <Option key={s} value={s} label={s}>{s}</Option>)}
             </Select>
-            <p className="rs-muted">Our <PrivacyLink /> explains how RentWatch uses these details to review your request.</p>
             <Checkbox label="I've read how RentWatch uses these details to review my request." checked={v.privacy} onChange={set('privacy')} />
             {err && <p className="rs-err" role="alert">{err}</p>}
             <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Request access'}</Button>
@@ -233,7 +211,7 @@ export default function Developers() {
           <div className="hero-in">
             <Pill tone="on-pink">For developers · Private pilot</Pill>
             <h1 id="dv-title">Prepare your Build-to-Rent scheme in one private place</h1>
-            <p>Budget the scheme, explain the funding gap, forecast cash, track milestones with evidence and send reviewers one consistent, dated pack, with your whole team working from the same numbers.</p>
+            <p>Budget the scheme, explain the funding gap, forecast cash, track milestones with evidence and send reviewers one consistent, dated pack.</p>
             <div className="hero-ctas">
               <Cta kind="tertiary" size="lg" className="btn-white" href="#request">Request access</Cta>
               <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEVELOP} icon="ArrowRight">Developer sign in</Cta>
@@ -250,14 +228,7 @@ export default function Developers() {
         </div>
       </section>
       <Tour />
-      <Roles />
       <Trust />
-      <section className="wrap section" aria-labelledby="ds-title">
-        <SectionHead pill="How to join" id="ds-title" title="From request to workspace" />
-        <ol className="pt-steps">
-          {STEPS.map(([t, d], i) => <li key={t}><span className="pt-n">{i + 1}</span><div><b>{t}</b><p>{d}</p></div></li>)}
-        </ol>
-      </section>
       <Pricing />
       <Faq />
       <Request />

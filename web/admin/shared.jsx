@@ -41,6 +41,8 @@ export const LegalNote = () => (
   <p className="ad-muted ad-legal">By continuing you accept the <a href={legalHref('terms')} target="_blank" rel="noopener noreferrer">Terms</a> and
     the <a href={legalHref('privacy')} target="_blank" rel="noopener noreferrer">Privacy notice</a>.</p>
 );
+// Detail that experienced users rarely need, folded under the line it explains (rules, how something is calculated).
+export const More = ({ label = 'How this works', children }) => <details className="ad-more"><summary>{label}</summary><p className="ad-muted">{children}</p></details>;
 export const Pri = ({ p }) => <Badge variant={PRI[p]} appearance="tinted" size="small" label={p} />;
 export const Tag = ({ tone = 'neutral', children }) => <Badge variant={tone} appearance="tinted" size="small" label={String(children)} />;
 
@@ -142,7 +144,6 @@ export function CaseView({ id, me, onClose, onChanged = () => {} }) {
         {c.providerPending && <div><dt>Provider</dt><dd>Waiting for the provider's response. The case stays open until it arrives.</dd></div>}
       </dl>
       <p className="ad-next"><Icon name="ArrowRight" size="sm" aria-hidden="true" /> {next}</p>
-      {notOwner && !done && <p className="ad-why">Review, wait, hand off and resolve are for the case owner. {notOwner}</p>}
       <div className="ad-actions">
         {!c.owner && !done && <Act variant="primary" onClick={() => safe(act('claim'))}>Claim</Act>}
         {c.pendingOwner === me.id && <Act variant="primary" onClick={() => safe(act('accept'))}>Accept handoff</Act>}
@@ -162,7 +163,7 @@ export function CaseView({ id, me, onClose, onChanged = () => {} }) {
         onSubmit={v => act('resolve', { code: v.code, reason: v.reason, result: v.result, evidence: v.evidence })} />}
       {form === 'note' && <ReasonForm label="Internal note (staff only)" submitLabel="Add note" onCancel={() => setForm(null)} onSubmit={v => act('notes', { text: v.reason, vis: 'internal' })} />}
       {form === 'reply' && <>
-        <p className="ad-muted ad-preview"><b>Recipient:</b> {c.related ? `the customer on ${c.related.title}` : 'the customer who raised this case'}. Replies are recorded here and sent from the support inbox; sending from the console is not switched on yet.</p>
+        <p className="ad-muted ad-preview"><b>To:</b> {c.related ? `the customer on ${c.related.title}` : 'the customer who raised this case'}. Recorded here; send it from the support inbox (console sending is off).</p>
         <ReasonForm label="Customer-facing reply" submitLabel="Record reply" onCancel={() => setForm(null)} onSubmit={v => act('notes', { text: v.reason, vis: 'customer' })} />
       </>}
       <Err>{err}</Err>

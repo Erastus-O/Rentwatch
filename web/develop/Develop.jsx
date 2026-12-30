@@ -8,15 +8,15 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote } from '../admin/shared.jsx';
+import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote, More } from '../admin/shared.jsx';
 import { ProjectView } from './project.jsx';
 
 export const money = p => (p === null || p === undefined ? '—' : '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 }));
 const STATUS = { draft: ['Draft', 'neutral'], review: ['In review', 'info'], changes: ['Changes requested', 'warning'], reviewed: ['Reviewed', 'success'], construction: ['Construction', 'info'], archived: ['Archived', 'neutral'] };
 export const ProjectStatus = ({ s }) => <Tag tone={(STATUS[s] || STATUS.draft)[1]}>{(STATUS[s] || STATUS.draft)[0]}</Tag>;
-export const Section = ({ title, intro, children, actions }) => (
+export const Section = ({ title, intro, more, children, actions }) => (
   <section className="ad-section">
-    <div className="ad-section-head"><div><h2>{title}</h2>{intro && <p className="ad-muted">{intro}</p>}</div>{actions}</div>
+    <div className="ad-section-head"><div><h2>{title}</h2>{intro && <p className="ad-muted">{intro}</p>}{more && <More>{more}</More>}</div>{actions}</div>
     {children}
   </section>
 );
@@ -46,7 +46,6 @@ function Access({ onDone }) {
       <div className="ad-auth-card">
         <div className="ad-brand"><Logo height={30} /><b>for Developers</b></div>
         {mode === 'signin' && <form onSubmit={run(async () => afterPassword(await api('POST', '/api/v1/dev/signin', { email: v.email, password: v.password })))} className="dv-form">
-          <p className="ad-muted">Private workspace for invited members of verified organisations.</p>
           <Input label="Work email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
           <Input label="Password" type="password" autoComplete="current-password" value={v.password || ''} onChange={set('password')} />
           <Err>{err}</Err><Button type="submit" disabled={busy}>Continue</Button>
@@ -114,7 +113,7 @@ function Overview({ me }) {
   const { data, err } = useLoad('/api/v1/dev/projects');
   return (<>
     <Err>{err}</Err>
-    {data && !data.length && <div className="dv-empty"><h2>No projects yet</h2><p className="ad-muted">Create a project to set out the site, planning, team, units and dates. You can save a draft with gaps and come back.</p>{me.can.details && <a className="dv-btn" href="#projects?new=1">Create project</a>}</div>}
+    {data && !data.length && <div className="dv-empty"><h2>No projects yet</h2><p className="ad-muted">Save a draft with gaps and come back any time.</p>{me.can.details && <a className="dv-btn" href="#projects?new=1">Create project</a>}</div>}
     {data?.length > 0 && <>
       <div className="ad-kpis"><div><b>{data.length}</b><span>Active projects</span></div><div><b>{data.filter(p => p.status === 'review').length}</b><span>Waiting for review</span></div><div><b className={data.some(p => p.missingEvidence) ? 'ad-late' : ''}>{data.reduce((a, p) => a + p.missingEvidence, 0)}</b><span>Missing evidence</span></div><div><b>{data.filter(p => p.status === 'reviewed').length}</b><span>Reviewed</span></div></div>
       <Section title="Projects and next actions">
@@ -138,7 +137,7 @@ function Projects({ me }) {
 function Documents() {
   const { data, err } = useLoad('/api/v1/dev/files');
   return (<>
-    <p className="ad-muted">Every version is kept. Files are checked by their content: PDF, XLSX, JPEG and PNG, up to 3 MB each for now. Virus scanning is not connected yet. Upload documents from inside a project.</p>
+    <p className="ad-muted">Upload from inside a project. PDF, XLSX, JPEG or PNG, up to 3 MB; every version is kept. Virus scanning is not connected yet.</p>
     <Err>{err}</Err>
     {data && <Table cols={['Document', 'Project', 'Type', 'Version', 'Expires', 'Uploaded', '']} empty="No documents yet." rows={data.map(f => <tr key={f.id} className={f.status === 'superseded' ? 'ad-rev' : ''}>
       <td><b>{f.name}</b><div className="ad-muted">{(f.size / 1024).toFixed(0)} KB · {f.digest}</div></td><td>{f.project}</td><td>{f.kindLabel}</td><td>v{f.version}{f.status === 'superseded' ? ' (superseded)' : ''}</td>
@@ -148,7 +147,7 @@ function Documents() {
 function Reports() {
   const { data, err } = useLoad('/api/v1/dev/packs');
   return (<>
-    <p className="ad-muted">Proposal snapshots across your projects. An approved snapshot never changes; a material edit supersedes it and revokes its sharing.</p>
+    <p className="ad-muted">An approved snapshot never changes; a material edit supersedes it and revokes its sharing.</p>
     <Err>{err}</Err>
     {data && <Table cols={['Project', 'Snapshot', 'Status', 'Prepared', 'Reviewed', '']} empty="No snapshots yet. Prepare one from a project's Proposal tab." rows={data.map(k => <tr key={k.id}>
       <td>{k.project}</td><td>r{k.rev} · {k.digest}{k.draft ? ' · draft' : ''}</td><td><Tag tone={k.status === 'approved' ? 'success' : k.status === 'superseded' ? 'neutral' : k.status === 'returned' ? 'warning' : 'info'}>{k.status}</Tag>{k.supersededReason && <div className="ad-muted">{k.supersededReason}</div>}</td>
@@ -161,7 +160,7 @@ function Team({ me }) {
   const ROLES = [['admin', 'Developer admin'], ['finance', 'Finance editor'], ['delivery', 'Delivery lead'], ['reviewer', 'Reviewer']];
   const act = async (id, body, text) => { setMsg(''); setE2(''); try { await api('POST', `/api/v1/dev/team/${id}`, body); setMsg(text); load(); } catch (x) { setE2(x.message); } };
   return (<>
-    <p className="ad-muted">Developer admin: members, billing, projects and sharing. Finance editor: costs, funding and forecasts. Delivery lead: programme, evidence and submissions. Reviewer: reads assigned snapshots and records reviews, without editing. An organisation always keeps one administrator.</p>
+    <More label="What each role can do">Developer admin: members, billing, projects and sharing. Finance editor: costs, funding and forecasts. Delivery lead: programme, evidence and submissions. Reviewer: reads assigned snapshots and records reviews, without editing. An organisation always keeps one administrator.</More>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
     {me.can.members && (form ? <ReasonForm label="" fields={[{ name: 'email', label: 'Work email', type: 'email' }, { name: 'role', label: 'Role', value: 'finance', options: ROLES }]} submitLabel="Send invitation" onCancel={() => setForm(false)}
       onSubmit={async v => { await api('POST', '/api/v1/dev/team/invite', { email: v.email, role: v.role || 'finance' }); setForm(false); setMsg(`Invitation sent to ${v.email}. It works once and expires in 48 hours.`); load(); }} />
@@ -177,7 +176,8 @@ function Billing({ me, reload }) {
   const go = async () => { setErr(''); try { const r = await api('POST', '/api/v1/dev/billing/checkout'); if (r.url) location.href = r.url; else { setMsg(r.note || 'Payment pending.'); reload(); } } catch (x) { setErr(x.message); } };
   return (<>
     <div className="ad-kpis"><div><b>{e.plan.name}</b><span>{money(e.plan.pence)} a month per organisation</span></div><div><b>{e.state.replace('_', ' ')}</b><span>Plan status</span></div><div><b>{e.paidThrough ? date(e.paidThrough) : e.trialEnds ? date(e.trialEnds) : '—'}</b><span>{e.paidThrough ? 'Paid through' : 'Trial ends'}</span></div><div><b>{e.active ? 'Active' : 'Read-only'}</b><span>Access</span></div></div>
-    <p className="ad-muted">Payment is taken on the provider's secure page. Your plan shows as pending until the provider confirms it. Cancelling takes effect at the end of the paid period; afterwards you keep read and export access to your work. RentWatch for Developers never affects landlord or tenant accounts.</p>
+    <p className="ad-muted">Cancelling takes effect at the end of the paid period; afterwards you keep read and export access to your work.</p>
+    <More label="About payment">Payment is taken on the provider's secure page. Your plan shows as pending until the provider confirms it. RentWatch for Developers never affects landlord or tenant accounts.</More>
     <Err>{err}</Err><Ok>{msg}</Ok>
     {me.can.billing ? (e.state !== 'active' || !e.active) && <Button onClick={go}>Subscribe for {money(e.plan.pence)} a month</Button> : <p className="ad-muted">Only an administrator can manage billing.</p>}
   </>);
