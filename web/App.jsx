@@ -5,7 +5,7 @@ import { TopBar } from '@nokgridcore/ui/top-bar';
 import { Toast } from '@nokgridcore/ui/toast';
 import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
-import { Btn, Banner, Dialog, Row } from './ui.jsx';
+import { Btn, Banner, Dialog } from './ui.jsx';
 import { Access, AccessSwitch, takeEmailLink } from './access.jsx';
 import { Payments } from './wallet.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
@@ -148,21 +148,12 @@ export function App() {
   const ctx = { signout, S, ui, setUI, go, refresh, run, act, toast, openDialog, demo, lettings: lettingsOn || !!S?.lettings, lettingsMode: S?.lettingsMode || lettingsMode, google, me: S?.user, org: S?.org, blocked: !!S?.org?.blocked };
 
 
+  // A tenant invitation link always opens Join your rent account (Founder, 30 Dec 2026), even in a browser that is
+  // signed in as a landlord: no landlord pages, no in-between screen. Creating the tenant account replaces the session.
+  const joining = !!S && S.user.role !== 'tenant' && pendingInvite() && String(ui.access || '').startsWith('invite');
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
-  else if (!S) body = <Access />;
-  // An invitation link opened while signed in as a landlord (Founder, 29 Dec 2026: the link kept opening the landlord
-  // pages): say so, and offer to sign out and join as the tenant, rather than ignoring the invitation.
-  else if (ui.access === 'invite' && S.user.role !== 'tenant' && pendingInvite()) body = (
-    <div className="invite-clash">
-      <h1>This invitation is for a tenant</h1>
-      <p>You're signed in to RentWatch as {S.user.name || S.user.email}, a landlord account. To join as the tenant, sign out first, or open the invitation link in a private window.</p>
-      <Row>
-        <Btn kind="primary" size="md" onClick={() => act(async () => { await api('POST', '/api/auth/signout'); setS(null); setDrawer(false); setUI({ access: 'invite', preview: false }); })}>Sign out and join as the tenant</Btn>
-        <Btn kind="tertiary" size="md" onClick={() => { try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ } setUI({ access: null }); }}>Stay signed in</Btn>
-      </Row>
-    </div>
-  );
+  else if (!S || joining) body = <Access />;
   // A tenant waiting for verification sees only their checks (the server refuses everything else).
   // Invited when the landlord's set-up finished, before the landlord confirmed the tenancy: nothing to show yet.
   else if (S.user.role === 'tenant' && S.tenancy?.setupWaiting) body = <><div className="top"><div><h1>Your tenancy at {S.tenancy.address}</h1><p className="sub">{S.tenancy.orgName}</p></div></div><Banner tone="info" title="Your landlord is finishing the set-up">Your rent account opens here once your landlord has confirmed the details of your tenancy. We’ll email you. There is nothing you need to do now.</Banner></>;
@@ -172,7 +163,7 @@ export function App() {
     const View = { dashboard: Dashboard, portfolio: Portfolio, tenants: Tenants, analytics: Analytics, marketplace: Marketplace, bookings: Bookings, lettings: Bookings, inventories: Inventories, tenancy: Tenancy, setup: Setup, payments: Payments, evidence: Evidence, billing: Settings, settings: Settings, guide: Guide }[ui.view] || Dashboard;
     body = <><OwnerBanners /><View /></>;
   }
-  const signedIn = !!S;
+  const signedIn = !!S && !joining;
 
   return (
     <Ctx.Provider value={ctx}>
