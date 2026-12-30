@@ -5,6 +5,8 @@
 //   Settings: the tenant's own details, password and how their information is used.
 // Only what the tenant needs to act is in view; legal notices stay word for word, folded beside the decision.
 import { useEffect } from 'react';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
 import { ADVICE, T0, gbp, fD, fT, bal, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, nextDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
 import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE } from '../src/shared/tenant-platform.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
@@ -327,38 +329,52 @@ function LandlordSees({ t, A }) {
         <Row><Btn onClick={A.ucSetup}>{!uc.has ? 'I get Universal Credit' : uc.shared ? 'Change Universal Credit access' : 'Give my landlord access'}</Btn></Row>
       </>}
       {rec?.summary && <Details summary={rec.summary.tenantTitle}><SummaryBody a={rec.summary} tenant /></Details>}
-      {rec && <><h3>Who has opened your documents</h3>
-        {rec.access.length ? <DataTable label="Document access" cols={[{ label: 'When' }, { label: 'Who' }, { label: 'What' }]}
-          rows={rec.access.map((a, i) => ({ key: i, cells: [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')] }))} /> : <p>Nobody else has opened them yet.</p>}</>}
+      {/* Who has opened your documents: Settings, Audit log (Founder, 30 Dec 2026). */}
     </Panel>
   );
 }
 
 /* ---------------- Settings ---------------- */
+// Settings in tabs (Founder, 30 Dec 2026): Personal details, Audit log (who opened the tenant's documents), Security.
+const T_TABS = [['details', 'Personal details'], ['audit', 'Audit log'], ['security', 'Security']];
 function TenantSettings() {
-  const { S, me } = useApp();
+  const { S, me, ui, setUI } = useApp();
   const t = S.tenancy, tn = t.tenant || {};
+  const i = Math.max(0, T_TABS.findIndex(([k]) => k === ui.tstab));
+  const v = t.locked ? S.verification : null;
+  const access = t.locked ? v?.access : t.verified?.access;
+  const body = i === 1 ? (
+    <Panel title="Who has opened your documents">
+      {access?.length ? <DataTable label="Document access" cols={[{ label: 'When' }, { label: 'Who' }, { label: 'What' }]}
+        rows={access.map((a, n) => ({ key: n, cells: [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')] }))} />
+        : <p>{access ? 'Nobody else has opened them yet.' : 'Nothing recorded yet.'}</p>}
+    </Panel>
+  ) : i === 2 ? <Security /> : (
+    <Panel title="Your details">
+      {t.locked ? <>
+        <KeyVals label="Your details" items={[['Name', me.name], ['Email', me.email]]} />
+        <Note>You can change these once your tenancy starts. Until then, ask your landlord.</Note>
+      </> : <SettingsForm key={t.rev + ':' + tn.name + tn.phone + tn.channel + tn.format} done="Details saved"
+        fields={[
+          { name: 'name', label: 'Full name', required: true, value: tn.name || me.name, attrs: { autoComplete: 'name' } },
+          { name: 'email', label: 'Email', value: me.email, disabled: true, help: 'You sign in with this email.' },
+          { name: 'phone', label: 'Phone (optional)', type: 'tel', value: tn.phone, attrs: { autoComplete: 'tel' } },
+          { name: 'channel', label: 'How we contact you', type: 'select', options: CHANNELS, value: tn.channel || 'email' },
+          { name: 'format', label: 'Format', type: 'select', options: FORMATS, value: tn.format || 'standard' },
+        ]}
+        save={v => api('PUT', tPath(t, '/tenant/details'), { name: v.name, phone: v.phone, channel: v.channel, format: v.format })} />}
+      <p className="note"><PrivacyLink />, including your right to see, correct or delete it.</p>
+    </Panel>
+  );
   return (
     <>
       <div className="top"><div><h1>Settings</h1></div></div>
-      <Panel title="Your details">
-        {t.locked ? <>
-          <KeyVals label="Your details" items={[['Name', me.name], ['Email', me.email]]} />
-          <Note>You can change these once your tenancy starts. Until then, ask your landlord.</Note>
-        </> : <SettingsForm key={t.rev + ':' + tn.name + tn.phone + tn.channel + tn.format} done="Details saved"
-          fields={[
-            { name: 'name', label: 'Full name', required: true, value: tn.name || me.name, attrs: { autoComplete: 'name' } },
-            { name: 'email', label: 'Email', value: me.email, disabled: true, help: 'You sign in with this email.' },
-            { name: 'phone', label: 'Phone (optional)', type: 'tel', value: tn.phone, attrs: { autoComplete: 'tel' } },
-            { name: 'channel', label: 'How we contact you', type: 'select', options: CHANNELS, value: tn.channel || 'email' },
-            { name: 'format', label: 'Format', type: 'select', options: FORMATS, value: tn.format || 'standard' },
-          ]}
-          save={v => api('PUT', tPath(t, '/tenant/details'), { name: v.name, phone: v.phone, channel: v.channel, format: v.format })} />}
-      </Panel>
-      <Security />
-      <Panel title="Your information">
-        <p><PrivacyLink />, including your right to see, correct or delete it.</p>
-      </Panel>
+      <div className="tabs">
+        <TabGroup activeIndex={i} onActiveIndexChange={n => setUI({ tstab: T_TABS[n][0] })} role="tablist" aria-label="Settings sections">
+          {T_TABS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === i} />)}
+        </TabGroup>
+      </div>
+      <div role="tabpanel" aria-label={T_TABS[i][1]}>{body}</div>
     </>
   );
 }
