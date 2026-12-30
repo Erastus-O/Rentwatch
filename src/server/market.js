@@ -189,6 +189,39 @@ export function makeMarket(db, { outbox, availabilityOf = () => null } = {}) {
       return { ...l, openViewings: freeSlots(r.id).length };
     });
   }
+  /* ---------- the tenant's Marketplace (Founder, 30 Dec 2026) ----------
+     A current tenant sees the live adverts of the landlord they rent from (the organisation of their tenancy): never
+     another landlord's, never a draft, let or withdrawn advert, never the landlord's tenancy link or viewing blocks. With
+     each advert, the tenant's own upcoming viewing and enquiry on it, so the page says "you have a viewing" instead of
+     offering another. Applying is not here: Lettings has its own page where it runs. */
+  const ownLive = (user, id) => {
+    const org = tenantOrg(user);
+    const r = org && db.get(`SELECT * FROM listings WHERE id = ? AND status = 'live' AND org_id = ?`, String(id || ''), org);
+    if (!r) throw notFound();
+    return r;
+  };
+  // The tenant's own upcoming viewings with this landlord: booked in the app (user_id) or, with the same email, on the
+  // website before they signed in.
+  const tenantViewings = (user, org) => db.all(`SELECT b.*, l.doc, l.status AS listing_status FROM viewing_bookings b JOIN listings l ON l.id = b.listing_id
+      WHERE b.org_id = ? AND l.org_id = ? AND b.status = 'booked' AND b.start_at > ? AND (b.user_id = ? OR lower(b.email) = ?) ORDER BY b.start_at`,
+    org, org, londonStamp(), user.id, String(user.email || '').toLowerCase())
+    .map(r => { const d = JSON.parse(r.doc); return { id: r.id, listingId: r.listing_id, start: r.start_at, mins: r.mins, title: d.title || 'A home', area: d.area || '', listed: r.listing_status === 'live' }; });
+  function tenantMarket(user) {
+    if (user?.role !== 'tenant' || !user.tenancy_id) throw notFound();
+    const org = tenantOrg(user);
+    if (!org) throw notFound();
+    const viewings = tenantViewings(user, org);
+    const enquiries = enquiriesOf(user).filter(e => db.get('SELECT org_id FROM listings WHERE id = ?', e.listingId)?.org_id === org);
+    const listings = market(user).map(l => ({ ...l, viewing: viewings.find(v => v.listingId === l.id) || null }));
+    return { landlord: db.get('SELECT name FROM orgs WHERE id = ?', org)?.name || '', listings, viewings, enquiries };
+  }
+  const tenantSlots = (user, id) => { ownLive(user, id); return freeSlots(id); };
+  // Booked with the details on the tenant's account (bookViewing takes the name and email from it).
+  function tenantBook(user, id, body) {
+    ownLive(user, id);
+    return bookViewing(id, { start: body?.start, phone: body?.phone, note: body?.note }, user);
+  }
+
   // The public website's list: live adverts only, with what a visitor needs to decide whether to enquire and the cover
   // photo. Never the landlord's tenancy link, enquiries, drafts or anything private; enquiring needs a tenant account.
   function publicHomes() {
@@ -433,5 +466,5 @@ export function makeMarket(db, { outbox, availabilityOf = () => null } = {}) {
     return { ok: true, emailed: status === 'replied' && !!e.email };
   }
 
-  return { publicHomes, enquireGuest, addAvailability, removeAvailability, freeSlots, bookViewing, updateBooking, bookingsFor, listBookings, rescheduleSlots, reschedule, cancelBooking, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
+  return { tenantMarket, tenantSlots, tenantBook, publicHomes, enquireGuest, addAvailability, removeAvailability, freeSlots, bookViewing, updateBooking, bookingsFor, listBookings, rescheduleSlots, reschedule, cancelBooking, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
 }

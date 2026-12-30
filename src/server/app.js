@@ -321,6 +321,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('GET', '/api/public/homes/:id/slots', ({ params }) => ({ slots: market.freeSlots(params.id) }), { auth: false });
   route('POST', '/api/public/homes/:id/bookings', ({ user, params, body }) => ({ ok: true, booking: market.bookViewing(params.id, body, user) }), { auth: false, bodyLimit: 8 * 1024 });
   route('POST', '/api/public/homes/:id/enquiries', ({ params, body }) => market.enquireGuest(params.id, body), { auth: false, bodyLimit: 8 * 1024 });
+  // The tenant's Marketplace (Founder, 30 Dec 2026): their own landlord's live adverts, their viewings on them, and
+  // booking a viewing with their account's details. Anyone else, and any other landlord's or non-live advert: 404.
+  route('GET', '/api/tenant/market', ({ user }) => market.tenantMarket(user));
+  route('GET', '/api/tenant/market/:id/slots', ({ user, params }) => ({ slots: market.tenantSlots(user, params.id) }));
+  route('POST', '/api/tenant/market/:id/viewings', ({ user, params, body }) => ({ ok: true, booking: market.tenantBook(user, params.id, body) }), { bodyLimit: 4096 });
   // Email alerts for new homes: create (sends a confirmation email), confirm, and stop.
   route('POST', '/api/public/alerts', ({ body }) => alerts.create(body), { auth: false, bodyLimit: 4 * 1024 });
   route('POST', '/api/public/alerts/confirm', ({ body }) => alerts.confirm(body.token), { auth: false, bodyLimit: 1024 });

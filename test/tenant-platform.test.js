@@ -269,18 +269,19 @@ test('settings: the tenant saves their name, phone and contact preferences, with
 });
 
 /* ---------------- navigation ---------------- */
-test('navigation: #dashboard, #rent-account and #settings; old tenant links (#account, #pay, #homes, #applications) still land', () => {
-  for (const v of ['dashboard', 'rent-account', 'settings', 'homes', 'applications', 'checks']) assert.equal(tenantPage(v), v);
+test('navigation: #dashboard, #rent-account, #marketplace and #settings; old tenant links (#account, #pay, #homes, #applications) still land', () => {
+  for (const v of ['dashboard', 'rent-account', 'marketplace', 'settings', 'homes', 'applications', 'checks']) assert.equal(tenantPage(v), v);
   assert.equal(tenantPage('account'), 'rent-account', 'the old Rent account link');
   for (const v of ['portfolio', 'tenancy', 'guide', undefined, '']) assert.equal(tenantPage(v), 'dashboard', `a landlord page (${v}) opens the Dashboard`);
   assert.equal(returnPage('verify-return'), 'checks'); assert.equal(returnPage('deposit-return'), 'checks'); assert.equal(returnPage('pay-cancelled'), 'checks');
   assert.equal(returnPage('home?dd=done'), 'rent-account'); assert.equal(returnPage('dashboard'), null);
   // The app recognises every tenant page in the address bar, keeps #pay opening the payment form on the Dashboard,
-  // and the navigation has exactly the three tenant items.
+  // and the navigation has exactly the four tenant items (Marketplace, 30 Dec 2026: shown once the tenant has moved in).
   const app = readFileSync(new URL('../web/App.jsx', import.meta.url), 'utf8'), nav = readFileSync(new URL('../web/nav.jsx', import.meta.url), 'utf8');
   assert.match(app, /const NAV = \[\.\.\.PAGES, \.\.\.TENANT_PAGES, \['applications'\], \['homes'\], \['checks'\], \['account'\]\];/);
   assert.match(app, /v === 'pay'\) \{[^\n]*sessionStorage\.setItem\('rw_pay', '1'\)[^\n]*view: 'dashboard'/);
-  assert.match(nav, /TENANT_PAGES = \[\['dashboard', 'Dashboard', [^\]]+\], \['rent-account', 'Rent account', [^\]]+\], \['settings', 'Settings', [^\]]+\]\];/);
+  assert.match(nav, /TENANT_PAGES = \[\['dashboard', 'Dashboard', [^\]]+\], \['rent-account', 'Rent account', [^\]]+\], \['marketplace', 'Marketplace', [^\]]+\], \['settings', 'Settings', [^\]]+\]\];/);
+  assert.match(nav, /k !== 'marketplace' \|\| showMarket\(S\.tenancy\)/);
   assert.ok(TENANT_VIEWS.every(v => tenantPage(v) === v));
 });
 

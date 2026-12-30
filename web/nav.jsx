@@ -10,7 +10,7 @@ import { MenuItem } from '@nokgridcore/ui/menu-item';
 import { Drawer } from '@nokgridcore/ui/drawer';
 import { Button } from '@nokgridcore/ui/button';
 import { bal } from '../src/shared/domain.js';
-import { tenantPage } from '../src/shared/tenant-platform.js';
+import { tenantPage, showMarket } from '../src/shared/tenant-platform.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
@@ -18,16 +18,16 @@ export const PAGES = [
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
-// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Settings. Homes to rent is on the Dashboard
-// under Moving out once the tenancy is ending; the checks journey opens from the Dashboard's To do list.
-export const TENANT_PAGES = [['dashboard', 'Dashboard', 'LayoutDashboard'], ['rent-account', 'Rent account', 'Receipt'], ['settings', 'Settings', 'Settings']];
+// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Marketplace (homes advertised by the tenant's own
+// landlord, once they have moved in), Settings. The checks journey opens from the Dashboard's To do list.
+export const TENANT_PAGES = [['dashboard', 'Dashboard', 'LayoutDashboard'], ['rent-account', 'Rent account', 'Receipt'], ['marketplace', 'Marketplace', 'Store'], ['settings', 'Settings', 'Settings']];
 const HOMES = ['homes', 'Homes to rent', 'Search'];
 // Shown only when the server has Lettings on (demo mode, test data). The landlord's Lettings applications are a tab of
 // Bookings (Founder, 29 Dec 2026), so landlords have no separate Lettings item.
 const LETTINGS_TENANT = ['applications', 'Applications', 'ClipboardList'];
 // No tenancy: homes (and applications where Lettings runs). Waiting for the landlord's set-up: nothing to open yet.
 const tenantItems = S => (!S.tenancy ? (S.lettings ? [LETTINGS_TENANT] : [HOMES]) : S.tenancy.setupWaiting ? [TENANT_PAGES[0]]
-  : [...TENANT_PAGES, ...(S.lettings && !S.tenancy.locked ? [LETTINGS_TENANT] : [])]);
+  : [...TENANT_PAGES.filter(([k]) => k !== 'marketplace' || showMarket(S.tenancy)), ...(S.lettings && !S.tenancy.locked ? [LETTINGS_TENANT] : [])]);
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
 // A link-style menu item: a real <a href="#…"> for keyboards and screen readers, handled in the page.
@@ -60,7 +60,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
             {tenantItems(S).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null, from: null })} />)}
+              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : k === 'marketplace' ? ['marketplace', 'homes'].includes(ui.view) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null, from: null })} />)}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

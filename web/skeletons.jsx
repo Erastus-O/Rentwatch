@@ -102,6 +102,7 @@ const TENANT = {
   settings: () => <><SkTop title="Settings" sub={false} /><SkTabs labels={TENANT_TABS} /><SkPanel><SkFields n={4} /></SkPanel></>,
   checks: () => <ChecksSkeleton />,
   homes: () => <><SkTop title="Homes to rent" /><SkSearch /><SkCards n={3} /></>,
+  marketplace: () => <><SkTop title="Marketplace" /><SkCards n={3} /></>, // web/tenant-market.jsx ListSkeleton
   applications: () => <><SkTop title="Applications" /><SkPanel title="Find a home" intro><SkTable cols={[{ label: 'Home', grow: 3 }, { label: 'Area', grow: 2 }, { label: 'Rent', num: true }, { label: '' }]} rows={5} widths={['70%', '60%', '50%', '']} /></SkPanel></>,
 };
 // The tenant's checks journey and the landlord's verification review: a back link, the title, then the steps.

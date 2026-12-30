@@ -1,0 +1,87 @@
+/* The tenant's Marketplace (web/tenant-market.jsx). Tokens only (docs/DESIGN-SYSTEM.md). Phones get 44px controls from
+   the tenant pages' own rule (.tp, web/app.css). */
+.tm { --tm-ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+.tm h1, .tm .lcard h3, .tm-title { overflow-wrap: anywhere; }
+
+/* One calm line about moving (notice on the current home). */
+.tm-moving { display: flex; align-items: flex-start; gap: 10px; max-width: 72ch; margin: 0; padding: 10px 14px; border-radius: var(--nok-spacing-radius-md);
+  background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); font-size: 14px; line-height: 1.5; }
+.tm-moving > :first-child { flex-shrink: 0; margin-top: 2px; }
+.tm-act .tm-moving { margin-top: var(--nok-space-3); }
+
+/* Sorting and the bedrooms filter, only when there are enough homes to need them. */
+.tm-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: var(--nok-space-5); }
+.tm-sort { width: 220px; max-width: 100%; }
+.tm-count { margin: var(--nok-space-5) 0 0; font-variant-numeric: tabular-nums; }
+.tm-controls + .tm-count { margin-top: 12px; }
+.tm-grid { margin-top: 12px; }
+/* Cards: two lines of the description, so every card in a row ends at the same place. */
+.tm-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 6px 0 2px; font-size: 13px; line-height: 1.5; color: var(--nok-color-text-secondary); }
+
+/* The tenant's upcoming viewings. */
+.tm-views { list-style: none; margin: 0; padding: 0; display: grid; }
+.tm-views li { display: grid; grid-template-columns: 12em minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--nok-color-border-default); }
+.tm-views li:first-child { border-top: 0; padding-top: 0; }
+.tm-views li:last-child { padding-bottom: 0; }
+.tm-when { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.tm-when span, .tm-what small { color: var(--nok-color-text-secondary); font-size: 13px; }
+.tm-what { display: flex; flex-direction: column; min-width: 0; }
+@media (max-width: 640px) {
+  .tm-views li { grid-template-columns: minmax(0, 1fr) auto; }
+  .tm-when { grid-column: 1 / -1; flex-direction: row; gap: 8px; }
+}
+
+/* No homes: what will be here, and a way to look again. */
+.tm-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.tm-empty h2 { margin: 4px 0 0; }
+.tm-empty p { margin: 0 0 8px; max-width: 60ch; color: var(--nok-color-text-secondary); }
+.tm-empty-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--nok-spacing-radius-md);
+  background: var(--rw-primary-tint); color: var(--nok-color-text-brand); }
+
+/* One home: photos and the action side by side; on phones the action comes straight after the photos. */
+.tm-head { flex: 1 1 320px; min-width: 0; }
+.tm-head .note { margin: 2px 0 0; }
+.tm-detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); grid-template-areas: 'media act' 'about act'; gap: 0 var(--nok-space-5); align-items: start; }
+.tm-media { grid-area: media; min-width: 0; }
+.tm-media .lphoto-hero { margin-top: 0; }
+.tm-act { grid-area: act; min-width: 0; position: sticky; top: var(--nok-space-5); }
+.tm-act > .panel:first-child { margin-top: 0; }
+.tm-about { grid-area: about; min-width: 0; }
+@media (max-width: 900px) {
+  .tm-detail { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'media' 'act' 'about'; }
+  .tm-act { position: static; margin-top: var(--nok-space-5); }
+}
+.tm-panel h2 { margin-top: 0; }
+.tm-panel h2:focus { outline: none; }
+.tm-panel h2:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 4px; border-radius: 4px; }
+.tm-panel .kv { margin-top: 0; }
+.tm-panel .gate + .note, .tm-enq { margin-top: 12px; }
+.tm-quote { overflow-wrap: anywhere; }
+.tm-apply { margin: 16px 0 0; }
+
+/* Viewing times, a day at a time. A time is a toggle (aria-pressed): pick one, then Continue. */
+.tm-days { display: flex; flex-direction: column; gap: 16px; margin: 12px 0; }
+.tm-day h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.tm-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; }
+.tm-time { min-height: 44px; padding: 0 8px; border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-md);
+  background: var(--nok-color-background-surface); color: var(--nok-color-text-primary); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms var(--tm-ease-out); }
+@media (hover: hover) and (pointer: fine) { .tm-time:hover { background: var(--nok-color-background-sunken); } }
+.tm-time:active { transform: scale(0.97); }
+.tm-time:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
+/* Chosen: the brand tint with a plum outline, and a heavier weight that doesn't change the cell's width. */
+.tm-time.on { background: var(--rw-primary-tint); border-color: var(--nok-color-border-focus); color: var(--nok-color-text-brand); font-weight: 600; }
+.tm-time-sk { height: 44px; border-radius: var(--nok-spacing-radius-md); }
+.tm-vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tm-fields { display: grid; gap: 12px; margin: 16px 0; }
+.tm-confirm { margin-top: 16px; }
+
+/* The booked viewing, right after booking: a short settle into place (occasional, state change). */
+.tm-enter { animation: tm-in 220ms var(--tm-ease-out) both; }
+@keyframes tm-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes tm-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .tm-enter { animation-name: tm-fade; }
+  .tm-time { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+  .tm-time:active { transform: none; }
+}
