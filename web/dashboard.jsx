@@ -111,14 +111,16 @@ function IncomeChart({ chart }) {
   const [table, setTable] = useState(false);
   const M = chart.months, g = chart.growth, a = chart.arrearsTrend;
   const empty = !M.some(m => m.income || m.arrears);
-  const gLabel = g.basis === null ? 'No growth rate yet' : `${g.pct > 0 ? '+' : ''}${g.pct}%`;
+  // Figures in the big number, words underneath; no tiles until rent is recorded (CTO, Founder 30 Dec 2026).
+  if (empty) return <Panel title="Rental income and arrears"><p className="dash-empty">Trends appear after a month of rent is recorded.</p></Panel>;
+  const gLabel = g.basis === null ? '—' : `${g.pct > 0 ? '+' : ''}${g.pct}%`;
   return (
     <Panel title="Rental income and arrears">
       <div className="dash-trend">
         <div><span className="dash-trend-k">Income growth</span><b className={g.pct > 0 ? 'up' : g.pct < 0 ? 'down' : ''}>{gLabel}</b>
-          <span className="dash-trend-s">{g.basis === 'year' ? `${g.toLabel} so far vs ${g.fromLabel} (same month last year)` : g.basis === 'month' ? `${g.toLabel} so far vs ${g.fromLabel} (previous month; no income a year ago)` : 'No income in the months to compare'}</span></div>
-        <div><span className="dash-trend-k">Arrears trend</span><b className={a.direction === 'up' ? 'down' : a.direction === 'down' ? 'up' : ''}>{a.direction === 'up' ? `Up ${gbp(a.change)}` : a.direction === 'down' ? `Down ${gbp(-a.change)}` : 'No change'}</b>
-          <span className="dash-trend-s">{gbp(a.now)} owed today, against {gbp(a.prev)} at the end of {a.prevLabel}</span></div>
+          <span className="dash-trend-s">{g.basis === 'year' ? `${g.toLabel} so far vs ${g.fromLabel} (same month last year)` : g.basis === 'month' ? `${g.toLabel} so far vs ${g.fromLabel} (previous month; no income a year ago)` : 'No earlier month with rent to compare with'}</span></div>
+        <div><span className="dash-trend-k">Arrears trend</span><b className={a.direction === 'up' ? 'down' : a.direction === 'down' ? 'up' : ''}>{a.direction === 'up' ? `Up ${gbp(a.change)}` : a.direction === 'down' ? `Down ${gbp(-a.change)}` : gbp(0)}</b>
+          <span className="dash-trend-s">{a.direction === 'up' || a.direction === 'down' ? `${gbp(a.now)} owed today, against ${gbp(a.prev)} at the end of ${a.prevLabel}` : `Unchanged: ${gbp(a.now)} owed today, same as at the end of ${a.prevLabel}`}</span></div>
       </div>
       <Row className="dash-toggle" role="group" aria-label="Show the figures as">
         <Btn kind={table ? 'tertiary' : 'secondary'} size="xs" aria-pressed={!table} onClick={() => setTable(false)}>Chart</Btn>
