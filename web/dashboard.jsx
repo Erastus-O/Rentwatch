@@ -39,17 +39,18 @@ export function Dashboard() {
 
   const K = d.kpis, pct = K.dueThisMonth ? Math.round(K.receivedThisMonth / K.dueThisMonth * 100) : null;
   const occ = K.occupancy;
+  // Figures in the big number, words underneath (Founder, 30 Dec 2026); a brand-new account sees one line instead.
+  const fresh = !K.active && !occ.homes;
   return (
     <>
       {head}
       <CompleteDetails />
-      <Figs items={[
-        [pct === null ? gbp(K.receivedThisMonth) : `${pct}%`, 'Rent collected', false, `${gbp(K.receivedThisMonth)} of ${gbp(K.dueThisMonth)} due in ${K.month.split(' ')[0]}`],
+      {fresh ? <Note>Rent, arrears and occupancy figures appear once you add a home and a tenancy.</Note> : <Figs items={[
+        [pct === null ? gbp(K.receivedThisMonth) : `${pct}%`, 'Rent collected', false, K.dueThisMonth ? `${gbp(K.receivedThisMonth)} of ${gbp(K.dueThisMonth)} due in ${K.month.split(' ')[0]}` : `No rent due in ${K.month.split(' ')[0]}`],
         [gbp(K.owed), 'Arrears', K.owed > 0, `${K.owing} of ${K.active} tenanc${K.active === 1 ? 'y owes' : 'ies owe'} rent`],
-        [occ.pct === null ? '—' : `${occ.pct}%`, 'Occupancy', false, `${occ.let} of ${occ.homes} home${occ.homes === 1 ? '' : 's'} let`],
-        K.money.on ? [gbp(K.money.available), 'Money available', false, `${gbp(K.money.pending)} clearing · ${PAYOUT[K.money.interval] || ''}`] : ['Not set up', 'Rent collection', false, 'Connect Stripe to take rent'],
-      ]} />
-      {!K.money.on && <Note>Tenants can pay you in RentWatch once you connect Stripe. <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Set up rent payments</Btn></Note>}
+        [occ.pct === null ? '—' : `${occ.pct}%`, 'Occupancy', false, occ.homes ? `${occ.let} of ${occ.homes} home${occ.homes === 1 ? '' : 's'} let` : 'No homes added yet'],
+        K.money.on ? [gbp(K.money.available), 'Money available', false, `${gbp(K.money.pending)} clearing · ${PAYOUT[K.money.interval] || ''}`] : ['—', 'Money available', false, 'Not set up: connect Stripe to take rent'],
+      ]} />}
 
       <IncomeChart chart={d.chart} />
 
@@ -118,7 +119,7 @@ function IncomeChart({ chart }) {
     <Panel title="Rental income and arrears">
       <div className="dash-trend">
         <div><span className="dash-trend-k">Income growth</span><b className={g.pct > 0 ? 'up' : g.pct < 0 ? 'down' : ''}>{gLabel}</b>
-          <span className="dash-trend-s">{g.basis === 'year' ? `${g.toLabel} so far vs ${g.fromLabel} (same month last year)` : g.basis === 'month' ? `${g.toLabel} so far vs ${g.fromLabel} (previous month; no income a year ago)` : 'No earlier month with rent to compare with'}</span></div>
+          <span className="dash-trend-s">{g.basis === 'year' ? `${g.toLabel} so far vs ${g.fromLabel} (same days last year)` : g.basis === 'month' ? `${g.toLabel} so far vs ${g.fromLabel} (same days last month; no income a year ago)` : 'No earlier month with rent to compare with'}</span></div>
         <div><span className="dash-trend-k">Arrears trend</span><b className={a.direction === 'up' ? 'down' : a.direction === 'down' ? 'up' : ''}>{a.direction === 'up' ? `Up ${gbp(a.change)}` : a.direction === 'down' ? `Down ${gbp(-a.change)}` : gbp(0)}</b>
           <span className="dash-trend-s">{a.direction === 'up' || a.direction === 'down' ? `${gbp(a.now)} owed today, against ${gbp(a.prev)} at the end of ${a.prevLabel}` : `Unchanged: ${gbp(a.now)} owed today, same as at the end of ${a.prevLabel}`}</span></div>
       </div>

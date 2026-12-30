@@ -349,11 +349,11 @@ function InventoryList({ ctx, homes, add }) {
 
   return (
     <>
-      <Figs items={[
+      {!all.length && !noCheckin ? <Note>Booking and report figures appear once you book an inventory.</Note> : <Figs items={[
         [upcoming.length, 'Upcoming bookings'],
         [waiting, 'Reports awaiting the tenant', waiting > 0],
         [noCheckin, 'Homes without a check-in', noCheckin > 0],
-      ]} />
+      ]} />}
 
       <div className="tf-bar tf-bar-add">
         <div className="tf-search">

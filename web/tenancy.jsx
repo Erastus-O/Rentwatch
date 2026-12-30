@@ -47,7 +47,7 @@ export function Tenancy() {
         <div>
           <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go(ui.back || 'portfolio')}>Back</Btn>
           <h1>{t.address}</h1>
-          <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month · {t.status}</p>
+          <p className="sub">{t.tenant.name} · {gbp(t.rent)} a month · {t.status} · Possession: {legalStage(t)}</p>
         </div>
         <Row className="tight">
           <Btn kind="link" icon="Download" iconPosition="left" onClick={() => downloadStatement(t).catch(e => toast(e.message))}>Export statement (CSV)</Btn>
@@ -67,7 +67,6 @@ export function Tenancy() {
       <Figs items={[
         [b < 0 ? gbp(-b) : gbp(b), b < 0 ? 'Credit' : 'Balance owed', b > 0],
         [(Math.max(0, b) / t.rent).toFixed(1), 'Months of rent'],
-        [legalStage(t), 'Possession'],
       ]} />
       <div className="tabs">
         <TabGroup activeIndex={tabIndex} onActiveIndexChange={i => setUI({ tab: TABS[i][0] })} role="tablist" aria-label="Tenancy sections">

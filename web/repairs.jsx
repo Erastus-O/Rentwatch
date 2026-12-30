@@ -175,7 +175,7 @@ export function RepairList({ ctx, homes, onBook, onOpen, add }) {
   const spent = all.filter(x => (x.r.order?.paidAt || 0) > Date.now() - 365 * 864e5).reduce((n, x) => n + totalPaid(x.r), 0);
   return (
     <>
-      <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />
+      {!all.length ? <Note>Repair figures appear once a tenant reports a repair or you book one.</Note> : <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />}
       <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.repQ || ''} placeholder="Search by home, tenant, problem or reference" aria-label="Search repairs"

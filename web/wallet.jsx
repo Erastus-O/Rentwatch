@@ -58,13 +58,13 @@ export function Payments() {
         <div><h1>Payments</h1><Note>Rent paid in RentWatch and your withdrawals.</Note></div>
         <Btn kind="primary" size="md" icon="Banknote" iconPosition="left" onClick={withdraw} disabled={!w.payout || w.available < 100 || (w.stripe && w.schedule?.interval !== 'manual')}>Withdraw</Btn>
       </div>
-      <Figs items={[
+      {!w.payments.length && !w.withdrawals.length && !w.available && !w.pending && !w.withdrawn ? <Note>Payment figures appear once a tenant pays rent in RentWatch.</Note> : <Figs items={[
         [gbp(w.available), 'Available to withdraw'],
         [gbp(w.pending), 'Clearing'],
         [gbp(w.receivedThisMonth), 'Received this month'],
         [gbp(w.withdrawn), 'Withdrawn to date'],
         w.disputed ? [gbp(w.disputed), 'Under dispute', true] : null,
-      ]} />
+      ]} />}
       {w.owed > 0 && <Gate tone="block" title={`You owe ${gbp(w.owed)} back`}>Disputed money had already been withdrawn. It will be taken from your next payments before anything is available to withdraw.</Gate>}
       {w.payout
         ? w.stripe && w.schedule?.interval !== 'manual' ? <Note className="note wallet-to">Stripe pays out to <b>{w.payout.holder} ••••{w.payout.last4}</b> automatically ({w.schedule.interval === 'daily' ? 'every working day' : w.schedule.interval === 'weekly' ? 'once a week' : 'once a month'}). <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>

@@ -8,7 +8,7 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote, More } from '../admin/shared.jsx';
+import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote, More, Tiles, Facts } from '../admin/shared.jsx';
 import { ProjectView } from './project.jsx';
 
 export const money = p => (p === null || p === undefined ? '—' : '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 }));
@@ -175,7 +175,9 @@ function Billing({ me, reload }) {
   const e = me.entitlement, [err, setErr] = useState(''), [msg, setMsg] = useState(hashParam('checkout') === 'done' ? 'Thank you. Your plan activates as soon as the provider confirms the payment.' : '');
   const go = async () => { setErr(''); try { const r = await api('POST', '/api/v1/dev/billing/checkout'); if (r.url) location.href = r.url; else { setMsg(r.note || 'Payment pending.'); reload(); } } catch (x) { setErr(x.message); } };
   return (<>
-    <div className="ad-kpis"><div><b>{e.plan.name}</b><span>{money(e.plan.pence)} a month per organisation</span></div><div><b>{e.state.replace('_', ' ')}</b><span>Plan status</span></div><div><b>{e.paidThrough ? date(e.paidThrough) : e.trialEnds ? date(e.trialEnds) : '—'}</b><span>{e.paidThrough ? 'Paid through' : 'Trial ends'}</span></div><div><b>{e.active ? 'Active' : 'Read-only'}</b><span>Access</span></div></div>
+    {/* Figures in the tiles; the plan, its status and access go in the facts list (Founder, 30 Dec 2026). */}
+    <Tiles items={[[money(e.plan.pence), 'A month per organisation', false, `${e.plan.name} plan`], [e.paidThrough ? date(e.paidThrough) : e.trialEnds ? date(e.trialEnds) : '—', e.paidThrough ? 'Paid through' : 'Trial ends', false, e.paidThrough || e.trialEnds ? '' : 'No paid period or trial yet']]} />
+    <Facts items={[['Plan status', e.state[0].toUpperCase() + e.state.slice(1).replace('_', ' ')], ['Access', e.active ? 'Full' : 'Read-only']]} />
     <p className="ad-muted">Cancelling takes effect at the end of the paid period; afterwards you keep read and export access to your work.</p>
     <More label="About payment">Payment is taken on the provider's secure page. Your plan shows as pending until the provider confirms it. RentWatch for Developers never affects landlord or tenant accounts.</More>
     <Err>{err}</Err><Ok>{msg}</Ok>

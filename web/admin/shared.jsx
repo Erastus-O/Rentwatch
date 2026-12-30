@@ -42,6 +42,10 @@ export const LegalNote = () => (
     the <a href={legalHref('privacy')} target="_blank" rel="noopener noreferrer">Privacy notice</a>.</p>
 );
 // Detail that experienced users rarely need, folded under the line it explains (rules, how something is calculated).
+// Figure tiles: [value, label, bad, subtitle]. The value is always a figure ('—' when there is none, with the reason as
+// the subtitle); states and names go in a facts list, not a tile (Founder, 30 Dec 2026).
+export const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad, sub]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span>{sub && <small>{sub}</small>}</div>)}</div>;
+export const Facts = ({ items }) => <dl className="ad-facts ad-facts-wide">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 export const More = ({ label = 'How this works', children }) => <details className="ad-more"><summary>{label}</summary><p className="ad-muted">{children}</p></details>;
 export const Pri = ({ p }) => <Badge variant={PRI[p]} appearance="tinted" size="small" label={p} />;
 export const Tag = ({ tone = 'neutral', children }) => <Badge variant={tone} appearance="tinted" size="small" label={String(children)} />;

@@ -69,12 +69,12 @@ export function Marketplace() {
       <div className="top">
         <div><h1>Marketplace</h1><Note>Live adverts appear on the RentWatch website and in the tenant app.</Note></div>
       </div>
-      <Figs items={[
+      {!L.length ? <Note>Advert, enquiry and viewing figures appear once you create a listing.</Note> : <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
         [L.filter(l => l.status === 'draft').length, 'Drafts'],
         [all.filter(x => x.e.status === 'new').length, 'New enquiries', all.some(x => x.e.status === 'new')],
         [L.reduce((n, l) => n + upcoming(l).length, 0), 'Viewings booked'],
-      ]} />
+      ]} />}
       {/* New listing sits on the filter row (Founder, 29 Dec 2026). */}
       <div className="mk-bar">
         <div className="chips" role="group" aria-label="Filter listings">

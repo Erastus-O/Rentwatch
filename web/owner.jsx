@@ -201,7 +201,8 @@ export function Portfolio() {
           <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenant</Btn>
         </Row>
       </div>
-      <Figs items={pf === 'all' ? [
+      {/* A brand-new account sees one line instead of a row of zeros (Founder, 30 Dec 2026). */}
+      {!props.length && !all.length ? <Note>Rent and tenancy figures appear once you add a property and a tenancy.</Note> : <Figs items={pf === 'all' ? [
         [props.length, 'Properties'],
         [lim ? `${active.length}/${lim}` : active.length, lim ? 'Active tenancies on the free trial' : 'Active tenancies'],
         [gbp(owed), 'Rent outstanding across all homes', owed > 0],
@@ -211,7 +212,7 @@ export function Portfolio() {
         [lim ? `${active.length}/${lim}` : active.length, lim ? 'Active tenancies on the free trial' : 'Active tenancies'],
         [gbp(viewOwed), 'Rent outstanding in this property', viewOwed > 0],
         [inView.filter(t => t.pause).length, 'Contact paused'],
-      ]} />
+      ]} />}
       {props.length > 1 && (
         <div className="pfilter" role="search" aria-label="Filter properties">
           <Field f={{ name: 'pf', label: 'Show', type: 'select', options: [['all', `All properties (${props.length})`], ...props.map(p => [p.id, `${label(p)} (${homesOf(p.id).length} home${homesOf(p.id).length === 1 ? '' : 's'})`])] }}
@@ -471,6 +472,9 @@ export function Billing({ embedded = false }) {
   const label = { trial: b.trialEnds < T0() ? 'Trial ended' : 'Free trial', pending: 'Payment pending', active: 'Active', past_due: 'Payment failed', grace_over: 'Inactive', cancelling: 'Cancels at period end', cancelled: 'Cancelled' }[b.state];
   const provider = e => act(() => api('POST', '/api/demo/billing-event', { type: e }), r => r.duplicate ? 'Duplicate provider event ignored' : 'Provider event received');
   const n = Math.max(1, active);
+  // Day and month only, so the date fits the tile on a phone (billing dates are weeks away, never years).
+  const dayMonth = d => fD(d).replace(/ \d{4}$/, '');
+  const left = b.trialEnds ? Math.round((Date.parse(b.trialEnds) - Date.parse(T0())) / 864e5) : 0;
   const checkout = plan => openDialog({
     title: `Start ${PLANS[plan].name}`, ok: 'Continue to checkout',
     intro: <><p><b>{gbp(PLANS[plan].price)} per tenancy a month</b>: {gbp(planCost(plan, active))} a month for your {n} active tenanc{n === 1 ? 'y' : 'ies'}. The amount follows the number of active tenancies. Renews monthly; cancel any time, effective at the end of the paid month.</p>
@@ -505,10 +509,15 @@ export function Billing({ embedded = false }) {
   return (
     <>
       {!embedded && <div className="top"><div><h1>Billing</h1></div></div>}
+      {/* Figures in the big number; the plan name and the subscription state go underneath (Founder, 30 Dec 2026). */}
       <Figs items={[
-        [PLANS[cur].name, cur === 'trial' ? `Up to ${TRIAL_LIMIT} active tenancies` : `${gbp(PLANS[cur].price)} per tenancy a month`],
-        [cur === 'trial' ? '£0' : gbp(b.monthly), cur === 'trial' ? 'During the trial' : `A month for ${n} active tenanc${n === 1 ? 'y' : 'ies'}`],
-        [label, b.state === 'trial' ? 'Trial ends ' + fD(b.trialEnds) : b.state === 'past_due' ? 'Grace period ends ' + fD(b.graceEnds) : b.periodEnd ? 'Period ends ' + fD(b.periodEnd) : 'Subscription', ['past_due', 'grace_over'].includes(b.state)],
+        cur === 'trial' ? [`${active}/${TRIAL_LIMIT}`, 'Active tenancies', false, `${PLANS.trial.name}: up to ${TRIAL_LIMIT}`]
+          : [gbp(PLANS[cur].price), `${PLANS[cur].name} plan`, false, 'Per tenancy a month'],
+        [cur === 'trial' ? '£0' : gbp(b.monthly), 'Monthly cost', false, cur === 'trial' ? 'During the trial' : `For ${n} active tenanc${n === 1 ? 'y' : 'ies'}`],
+        b.state === 'trial' ? [dayMonth(b.trialEnds), b.trialEnds < T0() ? 'Trial ended' : 'Trial ends', b.trialEnds < T0(), b.trialEnds < T0() ? 'Choose a plan to carry on' : `${left} day${left === 1 ? '' : 's'} left`]
+          : b.state === 'past_due' ? [dayMonth(b.graceEnds), 'Grace period ends', true, label]
+          : b.periodEnd ? [dayMonth(b.periodEnd), b.state === 'cancelling' ? 'Ends on' : 'Period ends', b.state === 'grace_over', label]
+          : ['—', 'Period ends', b.state === 'grace_over', label],
       ]} />
       <Panel title="Plans">
         <div className="plan-cards">{(cur === 'trial' ? ['trial', 'basic', 'premium'] : ['basic', 'premium']).map(card)}</div>

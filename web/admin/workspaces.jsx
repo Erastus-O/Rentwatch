@@ -10,7 +10,7 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More } from './shared.jsx';
+import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More, Tiles, Facts } from './shared.jsx';
 
 const Section = ({ title, intro, more, children, actions }) => (
   <section className="ad-section">
@@ -18,7 +18,6 @@ const Section = ({ title, intro, more, children, actions }) => (
     {children}
   </section>
 );
-const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span></div>)}</div>;
 const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
 
@@ -83,7 +82,8 @@ export function People() {
           {r.orgId && <Button size="sm" variant="tertiary" onClick={() => openOrg(r.orgId)}>Organisation</Button>}
           {r.tenancyId && <Button size="sm" variant="tertiary" onClick={() => go(`rent?t=${r.tenancyId}`)}>Tenancy</Button>}</td></tr>)} />}
     {org && <Section title={org.name} intro={`Organisation since ${date(org.createdAt)}`}>
-      <Tiles items={[[org.tenancies.length, 'Tenancies'], [org.subscription ? `${org.subscription.state}${org.subscription.plan ? ' · ' + org.subscription.plan : ''}` : '—', 'Subscription'], [org.receiving?.state || 'Not set up', 'Rent collection account']]} />
+      <Tiles items={[[org.tenancies.length, 'Tenancies'], [org.people.length, 'People']]} />
+      <Facts items={[['Subscription', org.subscription ? `${org.subscription.state}${org.subscription.plan ? ' · ' + org.subscription.plan : ''}` : 'None'], ['Rent collection', org.receiving?.state || 'Not set up']]} />
       <h3>People</h3>
       <Table cols={['Name', 'Role', 'Email']} rows={org.people.map(p => <tr key={p.id}><td>{p.name}</td><td><Tag>{p.role === 'owner' ? 'Landlord' : 'Tenant'}</Tag></td><td>{p.email}{p.verified ? '' : ' (not verified)'}</td></tr>)} />
       <h3>Tenancies</h3>
@@ -115,7 +115,8 @@ function TenancyView({ id, me }) {
   return (<>
     <Section title={t.address} intro={`${t.postcode || ''} · ref ${t.ref || '—'} · landlord ${t.landlord} · ${t.status}`}
       actions={t.canAct && <div className="ad-actions"><Button size="sm" variant="secondary" onClick={() => setForm('hold')}>Apply hold</Button><Button size="sm" variant="tertiary" onClick={() => setForm('review')}>Request review</Button><a className="ad-link" href={`/api/tenancies/${t.id}/statement.csv`} onClick={e => { e.preventDefault(); setMsg('Statements are generated from the landlord or tenant account; staff export comes later.'); }}>Statement</a></div>}>
-      <Tiles items={[[gbp(t.balance), t.balance > 0 ? 'Outstanding' : 'Balance', t.balance > 0], [gbp(t.rent), 'Monthly rent'], [t.tenant?.name || '—', `Tenant · ${t.tenant?.email || ''}`], [t.tenant?.contactPaused ? 'Paused' : 'Normal', 'Contact']]} />
+      <Tiles items={[[gbp(t.balance), t.balance > 0 ? 'Outstanding' : 'Balance', t.balance > 0], [gbp(t.rent), 'Monthly rent']]} />
+      <Facts items={[['Tenant', t.tenant ? `${t.tenant.name}${t.tenant.email ? ' · ' + t.tenant.email : ''}` : 'No tenant recorded'], ['Contact', t.tenant?.contactPaused ? 'Paused' : 'Normal']]} />
       {form === 'hold' && <ReasonForm label="Why this account needs a hold" submitLabel="Apply hold" onCancel={() => setForm(null)} onSubmit={async v => { await api('POST', `/api/v1/ops/tenancies/${t.id}/holds`, { reason: v.reason }); done('Hold applied.'); }} />}
       {form === 'review' && <ReasonForm label="What needs reviewing" fields={[{ name: 'title', label: 'Title' }, { name: 'priority', label: 'Priority', value: 'P2', options: [['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3']] }]} submitLabel="Open review case" onCancel={() => setForm(null)}
         onSubmit={async v => { const c = await api('POST', `/api/v1/ops/tenancies/${t.id}/review`, { title: v.title, reason: v.reason, priority: v.priority || 'P2' }); done(`Review case opened.`); setOpen(c.id); }} />}

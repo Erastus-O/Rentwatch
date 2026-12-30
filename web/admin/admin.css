@@ -22,6 +22,8 @@ body { margin: 0; background: var(--nok-color-background-canvas); color: var(--n
 .ad-kpis div { background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
 .ad-kpis b { font-size: 26px; }
 .ad-kpis span { color: var(--nok-color-text-secondary); font-size: 13px; }
+.ad-kpis small { color: var(--nok-color-text-secondary); font-size: 12px; }
+.ad-facts-wide div { grid-template-columns: 140px 1fr; }
 .ad-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .ad-filters > * { flex: 0 1 220px; min-width: 170px; }
 .ad-clip { max-width: 520px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
