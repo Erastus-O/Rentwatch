@@ -912,3 +912,8 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .dc-files { list-style: none; margin: var(--nok-space-2) 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--nok-color-text-secondary); }
 .dc-files li { display: flex; align-items: center; gap: var(--nok-space-2); }
 .dc-item .tv-docs { margin: var(--nok-space-3) 0 0; }
+/* Tab rows on phones wrap onto more lines instead of scrolling out of sight, so every tab shows (Founder, 30 Dec 2026). */
+@media (max-width: 760px) {
+  .tabs { overflow-x: visible; }
+  .tabs [role=tablist] { flex-wrap: wrap; width: 100%; row-gap: 2px; }
+}
