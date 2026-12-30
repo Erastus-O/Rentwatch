@@ -1,5 +1,12 @@
 {
   "skills": {
+    "design-anti-slop": {
+      "commit": "5937afd3cd2fd271d0655bf166c1e115dc817f4c",
+      "computedHash": "c27b799987433ef56eaffaafdea47a696d2cfefd41c57d1de2834d1358f27e7c",
+      "skillPath": "skills/design-anti-slop/SKILL.md",
+      "source": "prathameshagrawal/design-anti-slop",
+      "sourceType": "github"
+    },
     "supabase": {
       "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
       "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
