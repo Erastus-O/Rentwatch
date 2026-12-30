@@ -69,12 +69,12 @@ export function propertyDialog(ctx, p) {
     intro: p ? <Note>Changes to the address also update the homes in this property that are active or being set up.</Note>
       : <Note>A property is a building or house. Add the flats, rooms or the whole house as tenancies inside it.</Note>,
     fields: [
-      { name: 'address', label: 'Address (without the flat number)', required: true, value: p?.address || '', full: true, help: 'For example "88 Kirkstall Road, Leeds".' },
+      { name: 'address', label: 'Address (without the flat number)', required: true, value: p?.address || '', full: true },
       { name: 'postcode', label: 'Postcode', required: true, value: p?.postcode || '', attrs: { autoComplete: 'postal-code' } },
       { name: 'kind', label: 'Type of property', type: 'select', value: p?.kind || 'house', options: PROPERTY_KINDS },
       { name: 'authority', label: 'Local council', value: p?.authority || '' },
       { name: 'licensing', label: 'Licensing scheme', type: 'select', value: p?.licensing || 'none', options: LICENSING },
-      { name: 'name', label: 'Name (optional)', value: p?.name || '', help: 'For example "Kirkstall Mill". Shown instead of the address.' },
+      { name: 'name', label: 'Name (optional)', value: p?.name || '', help: 'Shown instead of the address.' },
       { name: 'notes', label: 'Notes (optional)', type: 'textarea', height: 72, value: p?.notes || '', help: 'Private to you.' },
     ],
     submit: v => ctx.run(() => p ? api('PUT', `/api/properties/${p.id}`, v) : api('POST', '/api/properties', v), p ? 'Property updated' : 'Property added'),
@@ -93,7 +93,7 @@ export function startAddTenant(ctx, preselect) {
   });
   ctx.openDialog({
     title: 'Add a tenant', ok: 'Continue',
-    intro: <p>Choose the property the new tenant is joining. You'll add the flat or room next.</p>,
+    intro: <p>Choose the property. You'll add the flat or room next.</p>,
     fields: [{ name: 'propertyId', label: 'Property', type: 'select', required: true, value: props.some(p => p.id === preselect) ? preselect : props[0].id,
       options: props.map(p => [p.id, `${p.name || p.address}, ${p.postcode}`]) }],
     extra: () => <Note>Not listed? Cancel, choose <b>Add property</b> on the Portfolio page, then add the tenant to it.</Note>,
@@ -195,7 +195,7 @@ export function Portfolio() {
       {/* No "Invitation pending" banners (Founder, 29 Dec 2026): the landlord is emailed when a tenant accepts. */}
       <CompleteDetails />
       <div className="top">
-        <div><h1>Portfolio</h1><Note>Your properties, those needing attention first. Select View to see the tenants in a property.</Note></div>
+        <div><h1>Portfolio</h1><Note>Properties needing attention come first.</Note></div>
         <Row>
           <Btn kind="secondary" size="md" icon="Building2" iconPosition="left" onClick={() => propertyDialog(ctx)}>Add property</Btn>
           <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={chooseProperty} disabled={full}>Add tenant</Btn>
@@ -270,8 +270,8 @@ function stepFields(s, t, u, props = [], verification = false, stripeIdentity = 
   ];
   if (s === 1) return [
     { name: 'propertyId', label: 'Property', type: 'select', required: true, value: t.propertyId || props[0]?.id || '', full: true,
-      options: props.map(p => [p.id, (p.name ? p.name + ' · ' : '') + p.address + ', ' + p.postcode]), help: 'Not listed? Save and exit, add the property on the Portfolio page, then come back.' },
-    { name: 'unit', label: 'Flat or room', value: t.unit || '', help: 'For example "Flat 2" or "Room 3". Leave blank if the tenant rents the whole house.' },
+      options: props.map(p => [p.id, (p.name ? p.name + ' · ' : '') + p.address + ', ' + p.postcode]), help: 'Not listed? Save and exit and add it on the Portfolio page.' },
+    { name: 'unit', label: 'Flat or room', value: t.unit || '', help: 'Leave blank for the whole house.' },
   ];  if (s === 2) return [
     { name: 'name', label: 'Tenant full name', required: true, value: t.tenant.name },
     { name: 'start', label: 'Tenancy start date', type: 'date', required: true, value: t.start },
@@ -282,9 +282,10 @@ function stepFields(s, t, u, props = [], verification = false, stripeIdentity = 
   if (s === 3) return [
     { name: 'rent', label: 'Monthly rent (£)', type: 'number', required: true, value: money(t.rent), attrs: { min: 1, step: '0.01' } },
     { name: 'firstDue', label: 'First rent due date', type: 'date', required: true, value: t.firstDue || t.start },
-    { name: 'ref', label: 'Payment reference (optional)', value: t.ref || '', help: 'The reference your tenant uses for bank transfers, so you can match them on your statement. Leave it blank and RentWatch makes one, such as SMITH-3FA2C1.' },
+    { name: 'ref', label: 'Payment reference (optional)', value: t.ref || '', help: 'Leave blank and RentWatch makes one.' },
     { name: 'deposit', label: 'Deposit (£)', type: 'number', value: money(t.deposit), attrs: { min: 0, step: '0.01' } },
-    { name: 'shortMonth', label: 'If the due day is the 29th to 31st, in shorter months rent is due on', type: 'select', full: true, options: [['last', 'the last day of that month'], ['next', 'the 1st of the next month']], value: t.shortMonth },
+    // Only asked when it matters: a due day from the 29th to the 31st (Founder, 30 Dec 2026: only what the landlord needs).
+    { name: 'shortMonth', label: 'In shorter months, rent is due on', type: 'select', full: true, options: [['last', 'the last day of that month'], ['next', 'the 1st of the next month']], value: t.shortMonth, when: v => Number(String(v.firstDue || '').slice(8, 10)) > 28 },
   ];
   if (s === 4) return EVID.flatMap(([k]) => {
     const e = t.evidence[k] || {};
@@ -303,7 +304,7 @@ function stepFields(s, t, u, props = [], verification = false, stripeIdentity = 
     { name: 'sendInvite', type: 'checkbox', label: 'Send the invitation when I confirm.', value: !!u.verified, disabled: !u.verified },
     // Tenant verification (release area 'verification'): only for a tenancy that hasn't started.
     ...(verification && t.start > T0() ? [{ name: 'verifyTenant', type: 'checkbox', label: 'Verify this tenant before letting', value: !!t.verify?.required,
-      help: 'The tenant completes checks after creating their account; you review the evidence and decide. The tenancy starts once you approve, record the signed agreement and record the initial rent. Right to Rent applies to every adult who will live here, whether or not you verify.' },
+      help: 'You review the tenant\'s checks and decide before the tenancy starts. Right to Rent applies to every adult who will live here, whether or not you verify.' },
     // Stripe Identity (test mode only, where it runs): on by default, per letting. The tenant still chooses.
     ...(stripeIdentity ? [{ name: 'stripeIdentity', type: 'checkbox', label: 'Ask the tenant to verify their identity with Stripe', value: t.verify ? t.verify.stripeIdentity !== false : true, when: v => !!v.verifyTenant, help: IDENTITY_LANDLORD_SWITCH }] : [])] : []),
   ];
@@ -366,14 +367,14 @@ function SetupStep({ t, s }) {
   };
 
   let body;
-  if (s === 0) body = <><h2>Is this tenancy in scope?</h2><p>The first release supports one type of tenancy. Anything else goes to specialist handling without legal calculations.</p><Fields fields={fields} values={v} set={set} /></>;
+  if (s === 0) body = <><h2>Is this tenancy in scope?</h2><p>Tick each that applies. Anything else goes to specialist handling.</p><Fields fields={fields} values={v} set={set} /></>;
   if (s === 1) body = <><h2>Property</h2><Fields fields={fields} values={v} set={set} cols={2} /></>;
   if (s === 2) body = <><h2>Agreement and tenant</h2><Fields fields={fields} values={v} set={set} cols={2} /></>;
   if (s === 3) body = <><h2>Rent</h2><Fields fields={fields} values={v} set={set} cols={2} />
     <Details summary="Opening arrears carried over (optional)"><Fields fields={extra} values={v} set={set} cols={2} /></Details>
     <Note>Rent in advance can no longer be demanded. The deposit cap is 5 weeks' rent. Rent is never charged while setup is incomplete.</Note></>;
   if (s === 4) body = <><h2>Compliance evidence</h2>
-    <p>Record what you already hold. Anything missing becomes a task with a named person, and you are reminded 30, 7 and 1 day before each review date. You can finish this later on the Evidence tab.</p>
+    <p>Record what you already hold. You can finish this later on the Evidence tab.</p>
     {EVID.map(([k, l, kind, why]) => (
       <Details key={k} open={k === 'deposit'} summary={<><b>{l}</b> <Tag c={kind === 'Statutory bar' ? 't-red' : 't-mute'}>{kind}</Tag></>}>
         <Note>{why}</Note>
@@ -385,10 +386,10 @@ function SetupStep({ t, s }) {
     ))}
     <section className="setup-doc" aria-labelledby="ci-h">
       <h3 id="ci-h">Check-in report</h3>
-      <DocumentBlock t={t} kind="checkin" canEdit intro={<p className="note">Upload the inventory report from move-in, with its photos. Your tenant can open it once they join RentWatch, and agree with it or add comments. It uploads straight away; you can skip this and add it later on the Evidence tab.</p>} />
+      <DocumentBlock t={t} kind="checkin" canEdit intro={<p className="note">The move-in inventory report with its photos. Optional; you can add it later.</p>} />
     </section></>;
   if (s === 5) body = <><h2>Invite the tenant</h2>
-    <p>Your tenant gets free access to their statement and can report a payment, ask for help or propose a plan. The invitation is single-use and expires after 48 hours.</p>
+    <p>The invitation is single-use and expires after 48 hours.</p>
     {!me.verified && <Gate tone="wait">Verify your email before you can invite a tenant. You can still finish setup.</Gate>}
     <Fields fields={fields} values={v} set={set} cols={2} /></>;
   if (s === 6) body = <><h2>Check and confirm</h2>
@@ -407,7 +408,7 @@ function SetupStep({ t, s }) {
   return (
     <>
       <div className="top">
-        <div><h1>{t.address || 'New tenancy'}</h1><Note>Your progress is saved after each step.</Note></div>
+        <div><h1>{t.address || 'New tenancy'}</h1></div>
         <Row className="tight">
           {t.deletable?.ok && <Btn kind="tertiary" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, () => go(ctx.ui.back || 'portfolio', { step: null, tid: null }))}>Delete tenancy</Btn>}
         </Row>
@@ -441,7 +442,7 @@ export function Evidence() {
   rows.sort((a, b) => ord[a.st] - ord[b.st]);
   return (
     <>
-      <div className="top"><div><h1>Evidence</h1><Note>Every compliance item across your active tenancies, with who is responsible and who checks it.</Note></div></div>
+      <div className="top"><div><h1>Evidence</h1><Note>Compliance items across your active tenancies.</Note></div></div>
       <div className="chips" role="group" aria-label="Filter">
         {FILTERS.map(([k, l]) => <Chip key={k} label={l} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ evf: k })} />)}
       </div>
@@ -503,8 +504,7 @@ export function Billing({ embedded = false }) {
   };
   return (
     <>
-      {embedded ? <Note>Your RentWatch subscription is separate from rent. Tenants never pay for RentWatch. Ending a subscription never ends a tenancy or erases an order.</Note>
-        : <div className="top"><div><h1>Billing</h1><Note>Your subscription is separate from rent. Tenants never pay. Ending a subscription never ends a tenancy or erases an order.</Note></div></div>}
+      {!embedded && <div className="top"><div><h1>Billing</h1></div></div>}
       <Figs items={[
         [PLANS[cur].name, cur === 'trial' ? `Up to ${TRIAL_LIMIT} active tenancies` : `${gbp(PLANS[cur].price)} per tenancy a month`],
         [cur === 'trial' ? '£0' : gbp(b.monthly), cur === 'trial' ? 'During the trial' : `A month for ${n} active tenanc${n === 1 ? 'y' : 'ies'}`],
@@ -512,22 +512,27 @@ export function Billing({ embedded = false }) {
       ]} />
       <Panel title="Plans">
         <div className="plan-cards">{(cur === 'trial' ? ['trial', 'basic', 'premium'] : ['basic', 'premium']).map(card)}</div>
-        <Note>Prices are per active tenancy a month. On the free trial and Basic, the payment provider's processing fee comes off each rent payment; on Premium, RentWatch covers it. All legal and court costs are quoted separately by your solicitor. Service costs for inventories and repairs may apply.</Note>
+        {/* Price terms one click away, wording unchanged (Founder, 30 Dec 2026). */}
+        <Details summary="About prices and your subscription">
+          <Note>Prices are per active tenancy a month. On the free trial and Basic, the payment provider's processing fee comes off each rent payment; on Premium, RentWatch covers it. All legal and court costs are quoted separately by your solicitor. Service costs for inventories and repairs may apply.</Note>
+          <Note>Your RentWatch subscription is separate from rent. Tenants never pay for RentWatch. Ending a subscription never ends a tenancy or erases an order. RentWatch never stores card details.</Note>
+        </Details>
         <Row>
           {b.state === 'pending' && <><Tag c="t-warn">Pending{b.pendingPlan ? ` (${PLANS[b.pendingPlan].name})` : ''}: waiting for confirmation from the payment provider</Tag>{sim && <Btn onClick={() => provider('paid')}>Simulate provider confirmation</Btn>}</>}
           {b.state === 'active' && <><Btn onClick={() => act(() => api('POST', '/api/billing/cancel'), () => 'Cancellation scheduled for the end of the paid month')}>Cancel at period end</Btn>{sim && <Btn kind="tertiary" onClick={() => provider('failed')}>Simulate failed renewal</Btn>}</>}
           {b.state === 'cancelling' && <Btn kind="primary" onClick={() => act(() => api('POST', '/api/billing/reactivate'), 'Reactivated')}>Reactivate</Btn>}
           {b.state === 'past_due' && sim && <><Btn kind="primary" onClick={() => provider('paid')}>Update payment and retry</Btn><Btn kind="tertiary" onClick={() => provider('graceover')}>Simulate grace period ending</Btn></>}
         </Row>
-        <Note>{sim ? 'Demo server: checkout and payment provider events are simulated, signed and checked like real ones. ' : ''}RentWatch never stores card details.</Note>
+        {sim && <Note>Demo server: checkout and payment provider events are simulated, signed and checked like real ones.</Note>}
       </Panel>
       <Panel title="Invoices">
         <Log empty="No invoices yet." items={b.invoices.slice().reverse().map(i => <li key={i.id}><time>{fD(i.d)}</time>{gbp(i.amt)} · {i.status} · {i.id}</li>)} />
       </Panel>
-      <Panel title="Account security">
+      {/* In Settings the Security tab has the same sign-out; shown here only on the stand-alone page. */}
+      {!embedded && <Panel title="Account security">
         <p>Signed in as {me.email}. Two-step sign-in is on.</p>
         <SignOutAll />
-      </Panel>
+      </Panel>}
     </>
   );
 }
@@ -559,12 +564,12 @@ export function Guide() {
           <li><b>For serious arrears, get housing advice</b> on the current ground, benefit delays, notice and court route. Keep proof of service, keep the account up to date, and never change the locks to force someone out.</li>
         </ol>
       </Panel>
-      <Panel title="Main risks and who owns them">
+      <Panel title="Main risks and who owns them" collapsible closed>
         <DataTable label="Risks" cols={[{ label: 'Risk' }, { label: 'Control', grow: 2 }, { label: 'Owner', grow: 0.8 }]} rows={risks.map(r => ({ key: r[0], cells: r }))} />
         <p>Rent is paid in RentWatch and confirmed by the payment provider, so a shortfall is never a guess from a missing bank entry. Even so, the first message to the tenant is neutral and offers ways to say they've paid or dispute it.</p>
       </Panel>
       {S.demo && <Panel title="Try the possession example"><p>Open 12 Hawthorn Grove (£950 a month, £2,850 owed). On its Evidence tab, record future review dates for the six overdue checks. Then open Possession, assign a reviewer, and walk through worksheet, approval, service, filing, order, enforcement and return using fictional references. To get past the notice period today, record a service date at least 28 days ago.</p></Panel>}
-      <Panel title="Sources">
+      <Panel title="Sources" collapsible closed>
         <ul className="links">{src.map(([l, u]) => <li key={u}><a href={u} rel="noopener noreferrer">{l}</a></li>)}</ul>
         <Note>Sources reviewed for the December 2026 design. Check current versions before use. Safeguards and prices are product proposals.</Note>
       </Panel>

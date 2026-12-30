@@ -123,7 +123,7 @@ export function Tenants() {
   return (
     <>
       <div className="top">
-        <div><h1>Tenants</h1><Note>Every tenant across your properties. Search, filter and sort to find who needs attention.</Note></div>
+        <div><h1>Tenants</h1><Note>Every tenant across your properties.</Note></div>
       </div>
 
       <div className="tf-bar tf-bar-add">

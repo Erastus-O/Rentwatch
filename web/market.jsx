@@ -67,7 +67,7 @@ export function Marketplace() {
       {/* The Premium notice sits above the title (Founder, 29 Dec 2026). */}
       {!premium && <PremiumGate what="Listing homes" go={go} />}
       <div className="top">
-        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where renters can ask a question or book a viewing in the times you open.</Note></div>
+        <div><h1>Marketplace</h1><Note>Live adverts appear on the RentWatch website and in the tenant app.</Note></div>
       </div>
       <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
@@ -109,8 +109,8 @@ function fieldsFor(l, tenancies) {
     { name: 'title', label: 'Advert title', required: true, value: l.title, full: true, attrs: { maxLength: 90 } },
     { name: 'type', label: 'Type of home', type: 'select', required: true, value: l.type, options: PROPERTY_TYPES },
     { name: 'furnished', label: 'Furnishing', type: 'select', value: l.furnished || 'unfurnished', options: FURNISHING },
-    { name: 'area', label: 'Area', required: true, value: l.area, help: 'For example "Headingley, Leeds". The street address is not shown.' },
-    { name: 'district', label: 'Postcode district', required: true, value: l.district, help: 'The first half of the postcode, such as LS6.' },
+    { name: 'area', label: 'Area', required: true, value: l.area, help: 'The street address is not shown.' },
+    { name: 'district', label: 'Postcode district', required: true, value: l.district, help: 'The first half of the postcode.' },
     { name: 'bedrooms', label: 'Bedrooms', type: 'number', required: true, value: l.bedrooms ?? '', help: '0 for a studio.' },
     { name: 'bathrooms', label: 'Bathrooms', type: 'number', value: l.bathrooms ?? '' },
     { name: 'rent', label: 'Rent a month (£)', required: true, value: toPounds(l.rent), help: 'One fixed price. You cannot accept offers above it.' },
@@ -123,7 +123,7 @@ function fieldsFor(l, tenancies) {
       ...Object.entries(AMENITIES).map(([k, d]) => ({ name: 'am_' + k, label: d.label, type: 'select', value: a[k] || '', options: [['', 'Not said'], ...d.options] })),
       ...AMENITY_EXTRAS.map(([k, label]) => ({ name: 'ex_' + k, label, type: 'checkbox', value: (a.extras || []).includes(k) })),
     ]; })(),
-    { name: 'features', label: 'Other features, separated by commas', value: (l.features || []).join(', '), full: true, help: 'For example: Near the station, South-facing, Recently refurbished.' },
+    { name: 'features', label: 'Other features, separated by commas', value: (l.features || []).join(', '), full: true },
     { name: 'description', label: 'Description', type: 'textarea', required: true, value: l.description, height: 150, help: 'Describe the home. Do not exclude people on benefits or with children.' },
     { name: 'bills', label: 'Bills are included in the rent', type: 'checkbox', value: !!l.bills },
   ];
@@ -270,7 +270,7 @@ function Bookings({ l }) {
   return (
     <>
       <Figs items={[[bookings.filter(b => b.status === 'booked' && b.start > now).length, 'Viewings booked'], [fromSettings ? (l.freeSlots ?? 0) : free, 'Free slots'], [bookings.filter(b => b.status === 'attended').length, 'Viewings done']]} />
-      <Panel title="Your availability" intro="The times you can show the home. Each block is split into viewing slots that renters can book.">
+      <Panel title="Your availability" intro="Each block is split into viewing slots renters can book.">
         {!live && <Note>{l.status === 'draft' ? 'Renters can book once the advert is live. You can open times now.' : 'This advert is not live, so no new viewings can be booked.'}</Note>}
         {fromSettings && <Gate tone="info" title="Renters book from your viewing availability">{avText}. No times are open on this advert, so renters choose from these, up to four weeks ahead. Times you open here replace them for this advert.{' '}<Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Change availability</Btn></Gate>}
         {l.slotSource === 'none' && !blocks.length && <Note>Or set your viewing availability once in Settings, Viewing availability: every advert without times of its own then offers it. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Set availability</Btn></Note>}

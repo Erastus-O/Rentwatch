@@ -321,7 +321,7 @@ export function LandlordLettings({ embedded = false } = {}) {
     <>
       {/* The mode notice sits above the title (Founder, 29 Dec 2026). */}
       {!embedded && <TestMode who="landlord" L={L} />}
-      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>}
+      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts. You decide each one, with written reasons.</Note></div></div>}
       <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
@@ -451,7 +451,9 @@ function ApplicationDecision({ a, act }) {
   const reasons = R.APPLICATION_REASONS.filter(r => r[2] === outcome);
   const submit = () => act(() => api('POST', `/api/lettings/applications/${a.id}/decisions`, { outcome, reasonCodes: codes, explanation: v.explanation, consideredAlternatives: v.alternatives }, { 'If-Match': `"${a.rev}"`, 'Idempotency-Key': newKey() }), 'Decision recorded. The applicant has been told.');
   return (
-    <Panel title="Your decision" intro="Decide on this application alone, from what it contains. Write to the applicants. Do not describe one person's income, history or circumstances in a way that another person on the application would not already know. Decisions must not rest on a protected characteristic, children or receiving benefits.">
+    <Panel title="Your decision" intro="Decide on this application alone, from what it contains.">
+      {/* The rules for deciding, wording unchanged, beside the decision (Founder, 30 Dec 2026). */}
+      <Details summary="Rules for deciding">Write to the applicants. Do not describe one person's income, history or circumstances in a way that another person on the application would not already know. Decisions must not rest on a protected characteristic, children or receiving benefits.</Details>
       <div className="lt-choices" role="radiogroup" aria-label="Decision">
         {R.APPLICATION_OUTCOMES.map(([k, l]) => <Radio key={k} className="lt-choice" label={l} name={'out' + a.id} checked={outcome === k} onChange={() => { setOutcome(k); setCodes([]); }} />)}
       </div>

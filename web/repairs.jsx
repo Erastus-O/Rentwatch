@@ -10,7 +10,7 @@ import {
 } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, StepProgress } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, StepProgress, Details } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC, viewDocument } from './documents.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
@@ -88,7 +88,7 @@ function visitDialog(ctx, t, r) {
     fields: [
       { name: 'visited', label: 'Date of the visit', type: 'date', required: true, value: repairVisit(r).date <= T0() ? repairVisit(r).date : T0() },
       ...(final ? [] : [{ name: 'outcome', label: 'What happened', type: 'select', required: true, value: 'fixed', options: [['fixed', 'Fixed during the visit'], ['quote', 'More work is needed: the tradesperson quoted']] }]),
-      { name: 'work', label: 'Work done, or work needed', type: 'textarea', required: true, height: 100, help: 'For example "Replaced the tap washer and dried out the cupboard".' },
+      { name: 'work', label: 'Work done, or work needed', type: 'textarea', required: true, height: 100 },
       ...(final ? [] : [{ name: 'amount', label: 'Quote for the further work (£, only if more work is needed)', type: 'number', attrs: { min: 1, step: '0.01' } }]),
       { name: 'reportRef', label: 'Job sheet or report reference (optional)' },
       { node: <FilePick label="Report or photos (optional)" onPick={f => { file = f; }} /> },
@@ -208,7 +208,8 @@ export function RepairList({ ctx, homes, onBook, onOpen, add }) {
           })} />
         <p className="note tbl-count">Showing {rows.length} of {all.length} repair{all.length === 1 ? '' : 's'}</p>
       </Panel>
-      <Note>Repairs are carried out by insured tradespeople from the RentWatch panel; gas work by a Gas Safe registered engineer. You approve any extra cost before it's done. Landlords must keep the structure, heating, hot water, water, gas and electrics in repair: check current GOV.UK guidance on repairs in rented homes.</Note>
+      {/* Wording unchanged, one click away (Founder, 30 Dec 2026). */}
+      <Details summary="Repairs and your duties"><Note>Repairs are carried out by insured tradespeople from the RentWatch panel; gas work by a Gas Safe registered engineer. You approve any extra cost before it's done. Landlords must keep the structure, heating, hot water, water, gas and electrics in repair: check current GOV.UK guidance on repairs in rented homes.</Note></Details>
     </>
   );
 }

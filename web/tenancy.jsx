@@ -56,7 +56,7 @@ export function Tenancy() {
       {t.pause && <Banner title="Contact paused">{pauseLabel(t.pause.reason)}: nothing is sent to the tenant and no possession step can be taken. <Btn kind="link" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Banner>}
       <TransferBanner t={t} />
       <EndingBanner ctx={ctx} t={t} />
-      {t.inventoryDue && <Panel title="Add the inventory report" intro="Add the inventory report so your tenant can see the condition of the home. Upload the check-in inventory with its photos here, or book an inventory clerk under Inventories. Your tenant sees it in their account and documents.">
+      {t.inventoryDue && <Panel title="Add the inventory report" intro="Upload the check-in inventory with its photos, or book a clerk under Inventories.">
         <DocumentBlock t={t} kind="checkin" canEdit />
       </Panel>}
       {INSURANCE_ON && <InsuranceBanner t={t} />}
@@ -157,6 +157,7 @@ function TenancyDetails({ t }) {
 }
 
 /* ---------- account ---------- */
+const RECENT = 12; // rent account rows shown before "Earlier entries"
 const LBL = { charge: 'Rent charge', receipt: 'Receipt', reversal: 'Correction', opening: 'Opening arrears' };
 const signed = p => (p < 0 ? '−' + gbp(-p) : gbp(p));
 
@@ -265,34 +266,43 @@ function Account({ t }) {
     });
   };
   const live = t.status === 'active';
+  const acctCols = [{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }];
+  const acctRow = e => ({
+    key: e.id, cls: e.reversed ? 'rev' : '',
+    cells: [
+      fD(e.d), entryLabel(e) + (e.reversed ? ' (reversed)' : ''),
+      <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
+      signed(e.p), cs[e.id] ? gbp(cs[e.id].paid) : '',
+      isDwp(e) ? <span className="an-stack"><Tag c={e.reversed ? 't-mute' : 't-ok'}>{e.reversed ? 'Reversed' : 'Received from DWP'}</Tag>{!e.reversed && towardsText(e) && <span className="note-i">Put towards {towardsText(e)}</span>}</span> : statusCell(cs[e.id]),
+      <Btn kind="link" onClick={() => view(e)} aria-label={`View ${entryLabel(e).toLowerCase()} of ${fD(e.d)}`}>View</Btn>,
+    ],
+  });
   return (
     <Panel title="Account">
       <Figs items={[[gbp(ch), 'Contractual rent charged'], [gbp(rc), 'Received'], [gbp(Math.max(0, -b)), 'Credits'], [gbp(Math.max(0, b)), 'Balance', b > 0]]} />
-      <DataTable label="Rent account"
-        cols={[{ label: 'Date', grow: 0.8 }, { label: 'Entry' }, { label: 'Source and reference', grow: 1.6 }, { label: 'Amount', num: true, grow: 0.7 }, { label: 'Paid', num: true, grow: 0.7 }, { label: 'Status', grow: 1.5 }, { label: 'Actions', grow: 0.5 }]}
+      {/* The latest year of entries; earlier ones one click away (Founder, 30 Dec 2026: only what the landlord needs now). */}
+      <DataTable label="Rent account" cols={acctCols}
         rows={[
           ...(live && !(endingNow(t) && nextDue(t) >= t.ending.end) ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent (not yet charged)', 'From agreement', gbp(t.rent), '', 'Not yet due', ''] }] : []),
-          ...rows.map(e => ({
-            key: e.id, cls: e.reversed ? 'rev' : '',
-            cells: [
-              fD(e.d), entryLabel(e) + (e.reversed ? ' (reversed)' : ''),
-              <span className="cell2">{e.src}{e.ref ? ' · ' + e.ref : ''}{e.rev ? ' · reverses entry of ' + fD(t.entries.find(x => x.id === e.rev)?.d) : ''}{e.note && <small>{e.note}</small>}</span>,
-              signed(e.p), cs[e.id] ? gbp(cs[e.id].paid) : '',
-              isDwp(e) ? <span className="an-stack"><Tag c={e.reversed ? 't-mute' : 't-ok'}>{e.reversed ? 'Reversed' : 'Received from DWP'}</Tag>{!e.reversed && towardsText(e) && <span className="note-i">Put towards {towardsText(e)}</span>}</span> : statusCell(cs[e.id]),
-              <Btn kind="link" onClick={() => view(e)} aria-label={`View ${entryLabel(e).toLowerCase()} of ${fD(e.d)}`}>View</Btn>,
-            ],
-          })),
+          ...rows.slice(0, RECENT).map(acctRow),
         ]} />
+      {rows.length > RECENT && <Details summary={`Earlier entries (${rows.length - RECENT})`}>
+        <DataTable label="Rent account, earlier entries" cols={acctCols} rows={rows.slice(RECENT).map(acctRow)} />
+      </Details>}
       {paid.length > 0 && <>
         <h3>Paid in RentWatch</h3>
         <DataTable label="Paid in RentWatch" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Method', grow: 0.9 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Provider fee', num: true, grow: 0.7 }, { label: 'You receive', num: true, grow: 0.9 }, { label: 'Wallet', grow: 1.4 }]}
           rows={paid.map(p => ({ key: p.id, onOpen: () => go('payments'), label: `${gbp(p.amount)} paid ${fD(p.paidOn)}. Open Payments.`,
             cells: [fD(p.paidOn), payLabel(p.method), gbp(p.amount), p.fee ? '−' + gbp(p.fee) : '—', p.state === 'failed' ? '—' : gbp(p.net),
               <span className="an-stack"><Tag c={PSTATE[p.state][1]}>{PSTATE[p.state][0]}</Tag><span className="note-i">{pnote(p)}</span></span>] }))} />
-        <Note>Confirmed by the payment provider and added to the account automatically. The provider fee is only what the payment provider charges to process each payment ({feeText}). RentWatch adds no fee of its own, and the tenant is never charged. <Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Note>
+        <Row><Btn kind="link" onClick={() => go('payments')}>Open Payments</Btn></Row>
       </>}
-      <Note>Status of each rent charge: <b>Confirmed</b> paid in full and the money has settled · <b>Clearing</b> paid in full, but the payment is still clearing · <b>Part-payment</b> less than the full rent was paid, so the rest is a shortfall · <b>Declined</b> nothing was received, because a payment didn't go through or none was made, so all of it is a shortfall. Payments count against the oldest rent first. A shortfall alerts you and sends the tenant a notice straight away.</Note>
-      <Note>One charge per rental period, created from the agreement. Payments made in RentWatch and Universal Credit from the DWP are both confirmed by the payment provider, and only it can reverse them. Plan instalments are never added to the debt.</Note>
+      {/* How the account works, wording unchanged, one click away (Founder, 30 Dec 2026). */}
+      <Details summary="How the account works">
+        {paid.length > 0 && <Note>Confirmed by the payment provider and added to the account automatically. The provider fee is only what the payment provider charges to process each payment ({feeText}). RentWatch adds no fee of its own, and the tenant is never charged.</Note>}
+        <Note>Status of each rent charge: <b>Confirmed</b> paid in full and the money has settled · <b>Clearing</b> paid in full, but the payment is still clearing · <b>Part-payment</b> less than the full rent was paid, so the rest is a shortfall · <b>Declined</b> nothing was received, because a payment didn't go through or none was made, so all of it is a shortfall. Payments count against the oldest rent first. A shortfall alerts you and sends the tenant a notice straight away.</Note>
+        <Note>One charge per rental period, created from the agreement. Payments made in RentWatch and Universal Credit from the DWP are both confirmed by the payment provider, and only it can reverse them. Plan instalments are never added to the debt.</Note>
+      </Details>
     </Panel>
   );
 }
@@ -303,11 +313,12 @@ function Recovery({ t }) {
     <>
       <TriggerMessage t={t} />
       <div id="plan-panel" />
-      <Panel collapsible title="Payment plan" intro="A fixed monthly amount towards the arrears, paid with the rent. Either side can propose; the tenant has to agree to a landlord's proposal. Until it is agreed the tenant pays the normal rent. No interest and no new debt.">
+      <Panel collapsible title="Payment plan" intro="A fixed monthly amount towards the arrears, paid with the rent.">
+        <Details summary="How plans work">Either side can propose; the tenant has to agree to a landlord's proposal. Until it is agreed the tenant pays the normal rent. No interest and no new debt.</Details>
         <PlanPanel t={t} side="owner" />
       </Panel>
       <div id="uc-panel" />
-      <Panel collapsible title="Universal Credit" intro="If the tenant gets Universal Credit and gives you access, you can ask the DWP to pay housing costs, or a deduction for arrears, straight to you. The tenant is told about every request."><UCPanel t={t} /></Panel>
+      <Panel collapsible title="Universal Credit" intro="With the tenant's access, ask the DWP to pay housing costs or an arrears deduction straight to you. The tenant is told about every request."><UCPanel t={t} /></Panel>
     </>
   );
 }
@@ -430,7 +441,7 @@ function UCPanel({ t }) {
   });
   return (
     <>
-      <p>Managed payments cover ongoing housing costs. Deductions recover existing arrears. They are separate requests. Two months' arrears is one DWP request route. Check the other criteria in current DWP guidance.</p>
+      <Details summary="About DWP requests">Managed payments cover ongoing housing costs. Deductions recover existing arrears. They are separate requests. Two months' arrears is one DWP request route. Check the other criteria in current DWP guidance.</Details>
       {two ? <Gate tone="ok">Arrears are {gbp(b)}, at least 2 months' rent. The two-month route is available.</Gate>
         : <Gate tone="wait">Arrears are {gbp(Math.max(0, b))}. The two-month route opens at {gbp(t.rent * 2)}.</Gate>}
       {accountNote}
@@ -472,15 +483,9 @@ function EvidenceTab({ t }) {
   const shown = EVID.filter(([k]) => evMatch(f, evStatus(t, k)) && (df === 'any' || (df === 'with') === hasDoc(k)));
   return (
     <>
-    <Panel title="Inventory reports" intro="The tenant can open the current report, and is told each time one is added or replaced. Replacing a report keeps the earlier version for you.">
-      <h3 className="doc-h">Check-in report</h3>
-      <DocSlot t={t} kind="checkin" canEdit={editable} />
-      <h3 className="doc-h">Mid-tenancy check report</h3>
-      <DocSlot t={t} kind="midterm" canEdit={editable} />
-      <h3 className="doc-h">Check-out report</h3>
-      <DocSlot t={t} kind="checkout" canEdit={editable} />
-    </Panel>
-    <Panel title="Evidence" intro="Each item with its document. The tenant can open every document and is told each time one is added or replaced, or its reference or dates change: in RentWatch, and by email unless contact is paused. Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.">
+    <Panel title="Evidence" intro="Each item with its document. A missing or overdue item blocks possession clearance.">
+      {/* The full explanation, wording unchanged, one click away (Founder, 30 Dec 2026). */}
+      <Details summary="Why this matters">The tenant can open every document and is told each time one is added or replaced, or its reference or dates change: in RentWatch, and by email unless contact is paused. Every item shows why it applies and who checks it. A missing, overdue or unexplained item blocks possession clearance. Statutory bars stop most possession claims. Statutory duties are product precautions for clearance; missing ones can lead to fines or counterclaims.</Details>
       <div className="ev-filters" role="group" aria-label="Filter evidence">
         <div className="chips" role="group" aria-label="Status">
           {EV_FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${EVID.filter(([x]) => evMatch(k, evStatus(t, x))).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ evtf: k })} />)}
@@ -505,6 +510,14 @@ function EvidenceTab({ t }) {
         );
       })}
     </Panel>
+    <Panel title="Inventory reports" intro="Your tenant can open the current report. Replacing one keeps the earlier version.">
+      <h3 className="doc-h">Check-in report</h3>
+      <DocSlot t={t} kind="checkin" canEdit={editable} />
+      <h3 className="doc-h">Mid-tenancy check report</h3>
+      <DocSlot t={t} kind="midterm" canEdit={editable} />
+      <h3 className="doc-h">Check-out report</h3>
+      <DocSlot t={t} kind="checkout" canEdit={editable} />
+    </Panel>
     </>
   );
 }
@@ -513,7 +526,7 @@ function EvidenceTab({ t }) {
 function Activity({ t }) {
   const list = (t.audit || []).slice().reverse();
   return (
-    <Panel title="Activity" intro="Every action with who did it and when. Internal entries never reach the tenant.">
+    <Panel title="Activity" intro="Internal entries never reach the tenant.">
       <Log empty="No activity." items={list.map((a, i) => (
         <li key={i}><time>{fT(a.t)}</time><b>{a.actor}</b>: {a.text} <Tag c={a.vis === 'shared' ? 't-ok' : 't-mute'}>{a.vis === 'shared' ? 'Shared with tenant' : 'Internal'}</Tag></li>
       ))} />

@@ -14,6 +14,9 @@ const SERVICE = [['hand delivery', 'Hand delivery'], ['first class post', 'First
 const OUTCOMES = [['outright', 'Outright possession order'], ['suspended', 'Suspended possession order'], ['adjourned', 'Adjourned'], ['dismissed', 'Dismissed'], ['withdrawn', 'Withdrawn or settled']];
 const CHECKS = [['ck_enf', 'Order is enforceable and the deadline has passed'], ['ck_occ', 'Tenant is still in occupation'], ['ck_nostay', 'No stay or appeal affects enforcement']];
 const Bad = ({ children }) => <span className="bad">{children}</span>;
+// A stage that can't be used yet starts folded to its title; its legal text stays inside, one click away, and it opens
+// as a normal panel once it is reached (Founder, 30 Dec 2026: only what the landlord needs to act now).
+const Stage = ({ off, ...p }) => <Panel {...p} off={off} collapsible={!!off} closed={!!off} />;
 
 export function Possession({ t }) {
   const { act, run, openDialog, toast, S } = useApp();
@@ -69,7 +72,7 @@ export function Possession({ t }) {
           : <Gate tone="ok">Cleared for a notice worksheet. This is reassessed on every change.</Gate>}
       </Panel>
 
-      <Panel title="2. Notice worksheet (Form 3A)" off={!(!blocks.length || nd)} intro="Each version is bound to the ledger revision. Approval is for one version only and lapses if the account changes.">
+      <Stage title="2. Notice worksheet (Form 3A)" off={!(!blocks.length || nd)} intro="Each version is bound to the ledger revision. Approval is for one version only and lapses if the account changes.">
         {nd && <>
           <p>Version {nd.v}, created {fT(nd.t)}, ledger revision {nd.rev}{nd.rev !== t.rev && <> <Bad>(stale: the account has changed)</Bad></>}. {nd.approved ? <>Approved by {nd.approved.by} {fT(nd.approved.t)}{nd.rev !== t.rev && <> <Bad>(approval revoked)</Bad></>}.</> : 'Not approved.'}</p>
           <Draft label="Notice worksheet" text={noticeText(t, nd)} toast={toast} />
@@ -78,9 +81,9 @@ export function Possession({ t }) {
           <Btn kind="primary" onClick={() => draft('notice')} disabled={blocks.length > 0 || !!L.service}>{nd ? 'Create new version' : 'Create worksheet'}</Btn>
           {nd && !approvedNow(t, 'notice') && nd.rev === t.rev && !L.service && <Btn onClick={() => act(() => api('POST', tPath(t, `/drafts/notice/${nd.v}/approve`)), 'Approved')} disabled={!L.reviewer || blocks.length > 0}>Reviewer approves version {nd.v}</Btn>}
         </Row>
-      </Panel>
+      </Stage>
 
-      <Panel title="3. Service" off={!(approvedNow(t, 'notice') || L.service)} intro="Record how the authorised person served the notice. Creating a draft is never service.">
+      <Stage title="3. Service" off={!(approvedNow(t, 'notice') || L.service)} intro="Record how the authorised person served the notice. Creating a draft is never service.">
         {L.service && <Gate tone="ok">Served {fD(L.service.d)} by {L.service.method} on {L.service.recipient}. Evidence: {L.service.ev}. Four-week period ends <b>{fD(exp)}</b>.</Gate>}
         <Row><Btn onClick={() => event('Record service', [
           { name: 'date', label: 'Date served', type: 'date', value: T0(), required: true },
@@ -88,9 +91,9 @@ export function Possession({ t }) {
           { name: 'recipient', label: 'Served on', value: t.tenant.name, required: true },
           { name: 'evidence', label: 'Evidence (for example N215 reference, photo)', required: true },
         ], 'service')} disabled={!approvedNow(t, 'notice') || !!L.service || held}>Record service</Btn></Row>
-      </Panel>
+      </Stage>
 
-      <Panel title="4. Claim pack and filing" off={!L.service} intro="Standard possession claim: form N5 with N119 particulars, or Possession Claim Online if suitable. Ask for a money judgment and, for speed, permission to transfer enforcement to the High Court. An authorised person files and signs the statement of truth.">
+      <Stage title="4. Claim pack and filing" off={!L.service} intro="Standard possession claim: form N5 with N119 particulars, or Possession Claim Online if suitable. Ask for a money judgment and, for speed, permission to transfer enforcement to the High Court. An authorised person files and signs the statement of truth.">
         {L.service && exp > T0() && <Gate tone="wait">Too early: the notice period ends {fD(exp)}.</Gate>}
         {L.service && !g.ok && !L.filing && <Gate>Qualifying arrears are below 3 months. Clearance withdrawn: refer to your reviewer. Grounds are never switched automatically.</Gate>}
         {cd && <>
@@ -108,9 +111,9 @@ export function Possession({ t }) {
             { name: 'hc', label: 'Transfer to the High Court for enforcement requested in the claim', type: 'checkbox', value: true },
           ], 'filing')} disabled={!fileOK || !cd || cd.rev !== t.rev}>Record filing</Btn>
         </Row>
-      </Panel>
+      </Stage>
 
-      <Panel title="5. Hearing and order" off={!L.filing}>
+      <Stage title="5. Hearing and order" off={!L.filing}>
         {L.filing && <p>Hearing: <b>{fD(L.hearing?.d)}</b>{L.hearing?.recheck && <> · retested {fT(L.hearing.recheck.t)}: {gbp(L.hearing.recheck.q)} qualifying, {L.hearing.recheck.ok ? <span className="ok">threshold met</span> : <Bad>below threshold</Bad>}{L.hearing.recheck.rev !== t.rev && <> <Bad>(account changed since: retest)</Bad></>}</>}</p>}
         {o && <Gate tone={o.type === 'outright' ? 'ok' : 'wait'}>Outcome: <b>{o.type}</b> on {fD(o.d)}{o.leaveBy && ', tenant to leave by ' + fD(o.leaveBy)}{o.terms && '. Terms: ' + o.terms}{o.type === 'suspended' && (o.breachConfirmed ? '. Breach confirmed by reviewer.' : '. Terms maintained, so enforcement is not available.')}</Gate>}
         <Row>
@@ -133,9 +136,9 @@ export function Possession({ t }) {
           ], 'breach')}>Record breach after fresh review</Btn>}
           {o && ['dismissed', 'withdrawn'].includes(o.type) && <Btn kind="tertiary" onClick={() => quick('close-claim')}>Close claim and start fresh review</Btn>}
         </Row>
-      </Panel>
+      </Stage>
 
-      <Panel title="6. Enforcement" off={!(enfReady(t) || E.confirmed)} intro="Before enforcement, confirm the order is enforceable, the deadline has passed, the tenant is still in occupation, and nothing stays or appeals it. The County Court bailiff is the default route. A High Court Enforcement Officer is usually faster, but needs a documented transfer, permission and a writ.">
+      <Stage title="6. Enforcement" off={!(enfReady(t) || E.confirmed)} intro="Before enforcement, confirm the order is enforceable, the deadline has passed, the tenant is still in occupation, and nothing stays or appeals it. The County Court bailiff is the default route. A High Court Enforcement Officer is usually faster, but needs a documented transfer, permission and a writ.">
         {o?.type === 'suspended' && !o.breachConfirmed && <Gate>A suspended order with maintained terms cannot reach enforcement.</Gate>}
         {o?.type === 'outright' && o.leaveBy >= T0() && <Gate tone="wait">The tenant has until {fD(o.leaveBy)} to leave.</Gate>}
         {E.stay && <Gate title="Stay recorded">Everything is frozen until the stay is lifted.</Gate>}
@@ -172,7 +175,7 @@ export function Possession({ t }) {
         </Row>
         {E.confirmed && <Gate tone="ok">Possession confirmed by {E.officer} on {fD(E.confirmed.d)}. Evidence {E.confirmed.ev}.</Gate>}
         {(E.officer || E.transfer || E.warrant) && <Details summary="Enforcement record"><Draft label="Enforcement record" text={enfText(t)} toast={toast} /></Details>}
-      </Panel>
+      </Stage>
 
       <Panel title="7. Return and closure" intro="A tenant can surrender voluntarily at any time. An order alone never closes a tenancy: only a verified return does.">
         {L.surrender && <Gate tone="ok">Voluntary surrender recorded {fD(L.surrender.d)} ({L.surrender.ev}).</Gate>}

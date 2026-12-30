@@ -200,12 +200,12 @@ function OwnerBanners() {
       submit: async () => { try { await api('POST', '/api/auth/verify', { token: r.demo.verifyToken }); await refresh(); toast('Email verified'); } catch (e) { return e.message; } },
     });
   });
-  return (
-    <>
-      {!me.verified && <Banner tone="wait">Verify your email to invite tenants. <Btn kind="link" onClick={resend}>Resend link</Btn></Banner>}
-      {b.state === 'trial' && b.trialEnds >= T0() && <Banner tone="info">Free trial: {dayDiff(T0(), b.trialEnds)} days left. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Choose a plan</Btn></Banner>}
-      {b.state === 'past_due' && <Banner>Your last payment failed. Grace period ends {fD(b.graceEnds)}. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Update payment</Btn></Banner>}
-      {blocked && <Banner>Subscription inactive. New tenancies and invitations are paused. Safety actions, plan responses and export still work.</Banner>}
-    </>
-  );
+  // One account notice at a time, the most urgent first (Founder, 30 Dec 2026: at most one notice in view).
+  const notices = [
+    blocked && <Banner key="b">Subscription inactive. New tenancies and invitations are paused. Safety actions, plan responses and export still work.</Banner>,
+    b.state === 'past_due' && <Banner key="p">Your last payment failed. Grace period ends {fD(b.graceEnds)}. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Update payment</Btn></Banner>,
+    !me.verified && <Banner key="v" tone="wait">Verify your email to invite tenants. <Btn kind="link" onClick={resend}>Resend link</Btn></Banner>,
+    b.state === 'trial' && b.trialEnds >= T0() && <Banner key="t" tone="info">Free trial: {dayDiff(T0(), b.trialEnds)} days left. <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>Choose a plan</Btn></Banner>,
+  ].filter(Boolean);
+  return notices[0] || null;
 }

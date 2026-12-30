@@ -42,7 +42,7 @@ function completeDialog(ctx, t, i) {
     fields: [
       ...(docKind ? [{ node: <FilePick label="Report document" onPick={f => { file = f; }} /> }] : []),
       { name: 'completed', label: 'Date carried out', type: 'date', required: true, value: i.date <= T0() ? i.date : T0() },
-      { name: 'reportRef', label: 'Report reference', help: 'For example "INV-2026-014". If you attach the document, its file name is used when this is empty.' },
+      { name: 'reportRef', label: 'Report reference', help: 'Leave empty to use the attached file\'s name.' },
       { name: 'summary', label: 'Condition summary', type: 'textarea', required: true, height: 110 },
       ...(i.type === 'checkout' ? [{ name: 'differences', label: 'Differences from the check-in', type: 'textarea', required: true, height: 90, help: 'Damage beyond fair wear and tear, missing items, cleaning. Write "None" if there are none.' }]
         : i.type === 'midterm' ? [{ name: 'differences', label: 'Repairs or issues found (optional)', type: 'textarea', height: 90, help: 'For example a leak, damp or a broken appliance, and who will fix it.' }] : []),
@@ -223,11 +223,11 @@ function BookFlow({ homes, done, pre }) {
             <Field f={{ name: 'time', label: 'Time', type: 'time', required: true }} value={b.time} onChange={v => up({ time: v })} />
           </div>
           <Note>{TYPE_NOTE[b.type]}</Note>
-          <Gate tone="info" title={`Carried out by a RentWatch inventory clerk: ${gbp(price)}`}>Every inventory is done by an independent clerk from the RentWatch panel, with a full photo report, so both sides can rely on it.</Gate>
+          <Note>Carried out by a RentWatch inventory clerk: <b>{gbp(price)}</b>, with a full photo report.</Note>
           {b.type !== 'midterm'
             ? <Field f={{ name: 'invite', label: 'Invite the tenant to attend', type: 'checkbox' }} value={b.invite} onChange={v => up({ invite: v })} />
             : <Note>The tenant is told about the visit straight away. That is their written notice.</Note>}
-          <Field f={{ name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'For example where the keys are. Not shown to the tenant.' }} value={b.notes} onChange={v => up({ notes: v })} />
+          <Field f={{ name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'Not shown to the tenant.' }} value={b.notes} onChange={v => up({ notes: v })} />
           <p className="err" role="alert">{err}</p>
           <Row>
             <Btn kind="tertiary" size="md" onClick={() => up({ step: 0 })}>Back</Btn>
@@ -293,7 +293,7 @@ export function Inventories() {
     <>
       {!premium && <PremiumGate what={sec ? 'Booking repairs' : 'Booking inventories'} go={go} />}
       <div className="top">
-        <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel. You approve any extra cost before it is done, and the tenant is told about every visit.' : 'Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.'}</Note></div>
+        <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel.' : 'Check-ins, mid-tenancy checks and check-outs: your main evidence in a deposit dispute.'}</Note></div>
       </div>
       <div className="tabs">
         <TabGroup activeIndex={sec} onActiveIndexChange={n => setUI({ invSec: SECTIONS[n][0] })} role="tablist" aria-label="Inventories and repairs">

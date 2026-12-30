@@ -55,7 +55,7 @@ export function Payments() {
   return (
     <>
       <div className="top">
-        <div><h1>Payments</h1><Note>Rent your tenants pay in RentWatch, and the money you move to your bank account.</Note></div>
+        <div><h1>Payments</h1><Note>Rent paid in RentWatch and your withdrawals.</Note></div>
         <Btn kind="primary" size="md" icon="Banknote" iconPosition="left" onClick={withdraw} disabled={!w.payout || w.available < 100 || (w.stripe && w.schedule?.interval !== 'manual')}>Withdraw</Btn>
       </div>
       <Figs items={[
@@ -87,7 +87,7 @@ export function Payments() {
               cells: [fD(e.d), <span className="cell2"><button type="button" className="an-link" onClick={() => go('tenancy', { tid: e.t.id, tab: 'recovery', preview: false, step: null })}>{short(e.t.address)}</button><small>{e.t.tenant?.name}</small></span>,
                 e.src === 'DWP managed payment' ? 'Managed payment' : 'Arrears deduction', e.ref, gbp(-e.p)] }))} />
         </Panel>
-        <Note>Universal Credit is paid by the DWP into the bank account connected to your RentWatch account, not into this wallet. Each payment is added to the tenant's rent account automatically, and the tenant gets a receipt.</Note>
+        <Note>Paid by the DWP into your connected bank account, not this wallet, and added to the rent account automatically.</Note>
       </> : tab === 0 ? <>
         <div className="tf-bar">
           <div className="tf-search"><SearchInput size="md" value={ui.wq || ''} placeholder="Search by home, tenant or method" aria-label="Search payments" onChange={e => setUI({ wq: e.target.value })} showClear={!!ui.wq} onClear={() => setUI({ wq: '' })} /></div>

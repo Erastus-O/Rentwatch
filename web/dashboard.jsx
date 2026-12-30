@@ -79,11 +79,11 @@ export function Dashboard() {
             </ul>
           ) : <p className="dash-empty">No viewings booked. <Btn kind="link" onClick={() => go('marketplace', { lid: null })}>Go to Marketplace</Btn></p>}
           <Note>{d.viewingsBooked > 5 ? `${d.viewingsBooked - 5} more booked. ` : ''}<Btn kind="link" onClick={() => go('bookings', { btab: 'viewings', bkq: '' })}>See all bookings</Btn></Note>
-          <Note>Viewing availability: {d.availability.set ? d.availability.text : 'not set, so renters book only the times you open on each advert'}. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>{d.availability.set ? 'Change' : 'Set availability'}</Btn></Note>
+          {!d.availability.set && <Note>Viewing availability not set. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Set availability</Btn></Note>}
         </Panel>
       </div>
 
-      <Panel title="Documents that need updating" intro="Certificates and records that are missing, have expired, or expire in the next 60 days, most urgent first.">
+      <Panel title="Documents that need updating">
         <DataTable label="Documents that need updating" empty="Everything is in date for the next 60 days."
           cols={[{ label: 'Document', grow: 2 }, { label: 'Home', grow: 1.8 }, { label: 'Due', grow: 1, min: 110 }, { label: 'Status', grow: 1.1, min: 130 }, { label: '', grow: 0.6 }]}
           rows={d.documents.map(x => ({ key: x.key, cells: [x.label, x.address, x.due ? fD(x.due) : '—',
@@ -91,7 +91,7 @@ export function Dashboard() {
             <Btn kind="tertiary" size="xs" onClick={() => open({ view: 'tenancy', tid: x.tid, tab: x.tab })} aria-label={`Update ${x.label} for ${x.address}`}>Update</Btn>] }))} />
       </Panel>
 
-      <Panel title="Recent activity">
+      <Panel title="Recent activity" collapsible closed>
         {d.activity.length ? (
           <ul className="dash-list dash-activity">
             {d.activity.map(e => <li key={e.id}><div><b>{e.text}</b><span>{fT(e.at)} · {e.actor}{e.address ? ` · ${e.address}` : ''}</span></div></li>)}
@@ -127,7 +127,7 @@ function IncomeChart({ chart }) {
           cols={[{ label: 'Month', grow: 1.2 }, { label: 'Rent received', num: true, min: 110 }, { label: 'Arrears at month end', num: true, min: 150 }]}
           rows={M.slice().reverse().map(m => ({ key: m.m, cells: [m.partial ? `${m.long} (so far)` : m.long, gbp(m.income), gbp(m.arrears)] }))} />
       ) : (
-        <ChartFrame title="Last 12 months" subtitle="Rent received each month, and what tenants owed at each month end (today, for this month)" showSubtitle density="compact"
+        <ChartFrame title="Last 12 months" density="compact"
           state={empty ? 'empty' : 'default'} emptyText="No rent has been recorded yet." className="dash-chart">
           <div className="dash-plot" aria-hidden="true">
             <ChartLine categories={M.map(m => m.label)} showDots showLegend showYAxis formatValue={pounds}
@@ -135,7 +135,8 @@ function IncomeChart({ chart }) {
           </div>
         </ChartFrame>
       )}
-      <p className="dash-summary">{growthText(g)} {arrearsText(a)}</p>
+      {/* The same figures in words for screen readers; the trend boxes above show them on screen (Founder, 30 Dec 2026). */}
+      <p className="vh">{growthText(g)} {arrearsText(a)}</p>
     </Panel>
   );
 }

@@ -217,12 +217,11 @@ function Viewings({ data, reload }) {
 
   if (!all.length) return (
     <Panel title="No viewings booked yet">
-      <p>When renters book a viewing of one of your live adverts, from the RentWatch website or the tenant app, it appears here with their name, email and phone.</p>
+      <p>Viewings of your live adverts appear here.</p>
       <Row>
         <Btn kind="primary" size="md" onClick={() => go('marketplace', { lid: null })}>Go to Marketplace</Btn>
         <Btn kind="secondary" size="md" onClick={() => go('settings', { stab: 'viewings' })}>Set viewing availability</Btn>
       </Row>
-      <Note>Viewing availability in Settings sets the days and times renters can book on every advert without times of its own.</Note>
     </Panel>
   );
 
@@ -279,7 +278,7 @@ function Viewings({ data, reload }) {
                 <RowMenu label={`Actions for ${b.name}'s viewing on ${fD(b.start.slice(0, 10))}`} items={actionsFor(b, now)} />,
               ] };
             })} />
-          <Note>Contact details are what each renter gave when booking. Renters are emailed when they book, and when you move or cancel their viewing.</Note>
+          <Note>Renters are emailed when they book, and when you move or cancel their viewing.</Note>
         </Panel>
       )}
     </>
@@ -303,7 +302,7 @@ export function Bookings() {
       {/* Lettings' mode notice sits above the title (design system), only on its own tab. */}
       {tab === 'applications' && <TestMode who="landlord" L={lettingsMode === 'applications' ? { mode: 'applications', notice: APPLICATIONS_NOTICE } : null} />}
       <div className="top">
-        <div><h1>Bookings</h1><Note>{tab === 'applications' ? 'Applications for your live adverts, from renters who viewed the home. You review each one and decide with written reasons; nothing is decided automatically.' : 'Every viewing renters have booked on your adverts, from the RentWatch website or the tenant app. Reschedule or cancel a viewing and the renter is emailed.'}</Note></div>
+        <div><h1>Bookings</h1><Note>{tab === 'applications' ? 'Applications for your live adverts. You decide each one, with written reasons.' : 'Viewings renters have booked on your adverts.'}</Note></div>
       </div>
       {lettings && (
         <div className="tabs">

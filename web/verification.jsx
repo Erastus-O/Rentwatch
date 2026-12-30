@@ -456,7 +456,9 @@ function SummaryPanel({ a, tenant = false }) {
   if (!a) return null;
   const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">From: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
   return (
-    <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : a.note} collapsible={tenant} closed={tenant}>
+    <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : null} collapsible={tenant} closed={tenant}>
+      {/* The landlord's notice, wording unchanged, one click away (Founder, 30 Dec 2026). */}
+      {!tenant && <Details summary="About this summary">{a.note}</Details>}
       <h3>Not provided yet</h3>{list(a.missing, 'Nothing missing.')}
       <h3>Things that don’t match</h3>{list(a.discrepancies, 'None found.')}
       <h3>Affordability reference</h3><p>{a.affordability.text} <small className="note">From: {a.affordability.sources.join(', ')}</small></p>
@@ -697,14 +699,15 @@ export function LandlordVerification({ t }) {
           {t.deletable?.ok && <Btn kind="tertiary" className="btn-danger" icon="Trash2" iconPosition="left" onClick={() => deleteTenancyDialog(ctx, t, () => go(ui.back || 'portfolio', { tid: null }))}>Delete tenancy</Btn>}
         </Row>
       </div>
-      {j ? <Gate tone="info" title="Verification before letting">Your tenant completes their checks and signs the tenancy agreement. You review the evidence and decide. If you approve and sign, your tenant pays the deposit (to the custodial deposit scheme) and the first month’s rent (to your account), and the rent account opens. The tenancy starts on its start date. Right to Rent applies to every adult who will live here.</Gate>
-        : <Gate tone="info" title="Verification before letting">The tenancy starts once you approve, record the signed agreement and record the initial rent. Until then the tenant sees only their checks and no rent is charged. Right to Rent applies to every adult who will live here, whether or not you verify.</Gate>}
+      {/* How verification works, wording unchanged, folded so the next step is the one notice in view (Founder, 30 Dec 2026). */}
+      {j ? <Details summary="How verification before letting works">Your tenant completes their checks and signs the tenancy agreement. You review the evidence and decide. If you approve and sign, your tenant pays the deposit (to the custodial deposit scheme) and the first month’s rent (to your account), and the rent account opens. The tenancy starts on its start date. Right to Rent applies to every adult who will live here.</Details>
+        : <Details summary="How verification before letting works">The tenancy starts once you approve, record the signed agreement and record the initial rent. Until then the tenant sees only their checks and no rent is charged. Right to Rent applies to every adult who will live here, whether or not you verify.</Details>}
       {j?.ready && <Banner tone="ok" title={j.readySubject}>{j.tenantName} has completed their checks and signed the tenancy agreement ({fT(j.readyAt)}). Review the evidence and the {j.summaryName} below, record Right to Rent if you haven’t, then decide.</Banner>}
       {j?.agreed && <Banner tone="ok" title="Signed by you and your tenant">Next, your tenant pays {j.deposit.amount ? `the deposit (${j.deposit.status === 'protected' ? 'protected' : 'not paid yet'}) and ` : ''}the first month’s rent ({j.rent.paid ? 'paid' : 'not paid yet'}). The rent account opens once both are paid.{!j.rent.enabled && !j.rent.paid ? ' Switch on rent payments in Settings, Payments, so your tenant can pay you.' : ''}</Banner>}
       {s.reviewOpen && <Banner tone="wait" title="The tenant asked you to review your decision">{(() => { const rq = s.messages.filter(m => m.kind === 'review').slice(-1)[0]; return rq ? <><q>{rq.text}</q> </> : null; })()}Consider what they say and record the outcome. <Btn kind="link" onClick={() => simple('Review outcome', '/review-outcome', [{ name: 'outcome', label: 'Outcome', type: 'select', options: [['reopen', 'Reopen for a new decision'], ['upheld', 'The decision stands']], value: 'reopen' }, { name: 'text', label: 'What you considered and why', type: 'textarea', required: true }], 'Record')}>Record outcome</Btn></Banner>}
       {!s.tenantJoined && <Note>Waiting for {t.tenant.name} to accept the invitation and create their account.</Note>}
 
-      {report ? <Panel title={`Verification report, version ${s.report.version}`} intro={`Prepared ${fT(s.report.createdAt)}. Decisions are recorded against this version; any change makes a new version.`}>
+      {report ? <Panel title={`Verification report, version ${s.report.version}`} intro={`Prepared ${fT(s.report.createdAt)}. Any change makes a new version.`}>
         <Tbl label="Checks" cols={[{ h: 'Check', grow: 1.2 }, { h: 'Status' }, { h: 'Sources', grow: 2 }, { h: '' }]} rows={report.checks.map(c => [
           <b>{c.label}</b>, statusTag(c.status),
           c.kind === 'right_to_rent' ? `${c.recorded} of ${c.expected} adults recorded${c.tenantRoute ? ` · tenant chose: ${(V.RTR_ROUTES.find(r => r[0] === c.tenantRoute) || [])[1]}` : ''}` : c.sources.filter(x => x.type !== 'declared').map(x => x.type === 'document' ? `${x.evidence} (${fD(new Date(x.at).toISOString().slice(0, 10))})` : x.type === 'landlord' ? `Your review${x.text ? ': ' + x.text : ''}` : x.text).join(' · ') || (c.status === 'not_requested' ? '' : 'Answers only'),
@@ -746,7 +749,7 @@ export function LandlordVerification({ t }) {
         <Row><Btn onClick={reference}>{s.reference ? 'Update answers' : 'Record answers'}</Btn></Row>
       </Panel>}
 
-      {s.documents.length > 0 && <Panel title="Documents" intro="Open a document only when you need it. Each opening is logged and the tenant can see it.">
+      {s.documents.length > 0 && <Panel title="Documents" intro="Each opening is logged and the tenant can see it.">
         {s.documents.map(d => <div className="docrow" key={d.id}><span className="doc-meta"><b>{d.evidence}</b><small>{V.checkLabel(d.check)} · {d.name} · {kb(d.size)}{d.redacted ? ' · redacted by the tenant' : ''}{d.health ? ' · may contain health information' : ''}</small></span><Btn size="sm" onClick={() => openDoc(d)} aria-label={`Open ${d.name}`}>Open</Btn></div>)}
       </Panel>}
 
@@ -760,7 +763,7 @@ export function LandlordVerification({ t }) {
       </Row>}
       {['declined', 'lapsed'].includes(s.stage) && !s.reviewOpen && <Row><Btn kind="tertiary" onClick={() => simple('Reopen for a decision', '/reopen', [{ name: 'reason', label: 'Reason', type: 'textarea', required: true }], 'Reopen')}>Reopen</Btn></Row>}
 
-      {s.decisions.length > 0 && <Panel title="Decisions" collapsible>
+      {s.decisions.length > 0 && <Panel title="Decisions" collapsible closed>
         <Tbl label="Decisions" cols={[{ h: 'When' }, { h: 'Decision' }, { h: 'Report' }, { h: 'Reasons', grow: 2 }]} rows={s.decisions.slice().reverse().map(d => [fT(d.at), (V.OUTCOMES.find(o => o[0] === d.outcome) || [0, 'Lapsed'])[1], d.reportVersion ? `v${d.reportVersion}${d.stale ? ' (earlier version)' : ''}` : '—', `${d.reasons.map(V.reasonLabel).join('; ')}${d.reasons.length ? '. ' : ''}${d.explanation}`])} />
       </Panel>}
       {/* No Messages panel (Founder, 29 Dec 2026). What the landlord must still see from it: the tenant's comments on the
@@ -768,7 +771,7 @@ export function LandlordVerification({ t }) {
       {s.messages.some(m => m.kind === 'inventory') && <Panel title="Your tenant's comments on the check-in inventory">
         <ul className="tv-msgs">{s.messages.filter(m => m.kind === 'inventory').map(m => <li key={m.id}><small>{fT(m.at)}</small><p>{m.text.replace(/^Comment on the check-in inventory: /, '')}</p></li>)}</ul>
       </Panel>}
-      <Panel title="Access log" collapsible>
+      <Panel title="Access log" collapsible closed>
         <Tbl label="Access log" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={s.access.map(x => [fT(x.at), x.type === 'staff' ? `RentWatch operations (${x.reason})` : x.name, x.action])} empty="Nothing yet." />
       </Panel>
     </>

@@ -3,7 +3,7 @@
 import { T0, fD, gbp, bal, pence, DEDUCTIONS, INVENTORY_DEDUCTIONS, DEPOSIT_REPAY_DAYS, DEPOSIT_STATUS, depositCanStart, depositSummary, currentInventory } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Gate, Panel, Tag, KeyVals, DataTable } from './ui.jsx';
+import { Btn, Row, Note, Gate, Panel, Tag, KeyVals, DataTable, Details } from './ui.jsx';
 import { DocSlot } from './documents.jsx';
 
 const ROWS = 6;
@@ -60,7 +60,9 @@ export function DepositPanel({ t }) {
   if (!(t.deposit > 0) || (!depositCanStart(t) && !t.depositReturn)) return null;
   const s = depositSummary(t), co = currentInventory(t, 'checkout'), ready = co?.status === 'completed';
   return (
-    <Panel title="Deposit return" intro={`The ${gbp(t.deposit)} deposit is protected${t.evidence?.deposit?.ref ? ` (scheme reference ${t.evidence.deposit.ref})` : ''} and goes back through the scheme. Deductions for damage, cleaning or missing items rest on the check-out inventory compared with the check-in one. Once the tenant agrees, it must be repaid within ${DEPOSIT_REPAY_DAYS} days.`}>
+    <Panel title="Deposit return" intro={`The ${gbp(t.deposit)} deposit is protected${t.evidence?.deposit?.ref ? ` (scheme reference ${t.evidence.deposit.ref})` : ''} and goes back through the scheme.`}>
+      {/* The deposit rules, wording unchanged, beside the decision (Founder, 30 Dec 2026). */}
+      <Details summary="Deposit rules">Deductions for damage, cleaning or missing items rest on the check-out inventory compared with the check-in one. Once the tenant agrees, it must be repaid within {DEPOSIT_REPAY_DAYS} days.</Details>
       <h4 className="doc-h4">Check-out inventory</h4>
       {ready ? <><p>Completed {fD(co.completed)}{co.reportRef ? ` · report ${co.reportRef}` : ''}.{co.differences ? <> Differences from check-in: <b>{co.differences}</b></> : ''}</p><DocSlot t={t} kind="checkout" /></>
         : <Gate tone="wait" title="Not completed yet">{co?.status === 'booked' ? `Booked for ${fD(co.date)}.` : 'Not booked yet.'} Until it's done you can only keep money for unpaid rent.{(!co || co.status === 'cancelled') && <Row><Btn size="sm" onClick={() => ctx.go('inventories', { invBook: true, invPre: { type: 'checkout', tid: t.id } })}>Book check-out inventory</Btn></Row>}</Gate>}
