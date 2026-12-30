@@ -159,3 +159,9 @@ test('a new booking shows on the dashboard', async () => {
   const d = (await owner.get('/api/dashboard')).data;
   assert.ok(d.viewings.some(v => v.name === 'Nia Brook' && v.start === slot.start));
 });
+
+test('viewing availability not set is a Needs your attention item (30 Dec 2026)', () => {
+  const items = attentionItems([], { availabilitySet: false });
+  assert.deepEqual(items.map(i => [i.title, i.go.view, i.go.stab]), [['Set your viewing availability', 'settings', 'viewings']]);
+  assert.equal(attentionItems([], { availabilitySet: true }).length, 0);
+});

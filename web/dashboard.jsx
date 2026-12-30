@@ -82,7 +82,6 @@ export function Dashboard() {
             <Row><Btn kind="primary" size="sm" onClick={() => go('marketplace', { lid: null })}>Go to Marketplace</Btn></Row>
           </>}
           {d.viewingsBooked > 0 && <Note>{d.viewingsBooked > 5 ? `${d.viewingsBooked - 5} more booked. ` : ''}<Btn kind="link" onClick={() => go('bookings', { btab: 'viewings', bkq: '' })}>See all bookings</Btn></Note>}
-          {!d.availability.set && <Note>Viewing availability not set. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Set availability</Btn></Note>}
         </Panel>
       </div>
 

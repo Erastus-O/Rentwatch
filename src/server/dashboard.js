@@ -48,7 +48,7 @@ export function makeDashboard({ db, repo, wallet, settings, tenancyDelete, inven
       viewings, viewingsBooked,
       availability: { set: hasAvailability(av), text: availabilityText(av) },
       documents: documentsDue(tenancies, today, { rtr: rtrFollowUps(orgId) }),
-      attention: attentionItems(tenancies, { enquiries, today, paymentsOn: settings.payConfig(orgId).enabled }),
+      attention: attentionItems(tenancies, { enquiries, today, paymentsOn: settings.payConfig(orgId).enabled, availabilitySet: hasAvailability(av) }),
       activity: tenancyDelete.activity(user, { offset: 0, limit: 5 }).entries,
     };
   }

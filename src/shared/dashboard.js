@@ -101,7 +101,7 @@ export function documentsDue(tenancies, today = T0(), { rtr = [], days = DOC_WIN
 // Each item: { key, kind, title, detail, tid?, go: { view, ...ui } }, most pressing first.
 // tenancies may carry inventoryDue (worked out by the server from the documents); enquiries: unanswered marketplace
 // enquiries [{ id, listingId, title, name, kind, t }].
-export function attentionItems(tenancies, { enquiries = [], today = T0(), paymentsOn = true } = {}) {
+export function attentionItems(tenancies, { enquiries = [], today = T0(), paymentsOn = true, availabilitySet = true } = {}) {
   const out = [];
   const where = t => t.address || 'New tenancy';
   for (const t of tenancies) {
@@ -128,6 +128,8 @@ export function attentionItems(tenancies, { enquiries = [], today = T0(), paymen
   }
   for (const e of enquiries)
     out.push({ key: 'enq:' + e.id, kind: 'enquiry', rank: 6, title: `New ${e.kind === 'viewing' ? 'viewing request' : 'enquiry'}`, detail: `${e.title}. From ${e.name}, ${fD(new Date(e.t).toISOString().slice(0, 10))}`, go: { view: 'marketplace', lid: e.listingId, ltab: 'enquiries' } });
+  // Viewing availability not set: a task here, not a note under Upcoming viewings (Founder, 30 Dec 2026).
+  if (!availabilitySet) out.push({ key: 'availability', kind: 'setup', rank: 7, title: 'Set your viewing availability', detail: 'So renters can book viewings at times that suit you', go: { view: 'settings', stab: 'viewings' } });
   return out.sort((a, b) => a.rank - b.rank || (b.amount || 0) - (a.amount || 0) || a.key.localeCompare(b.key)).map(({ rank, amount, ...x }) => x);
 }
 
