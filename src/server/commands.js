@@ -48,7 +48,8 @@ export function newTenancyDoc({ orgId, actorName, propertyId = null }) {
 // the # so it never reaches a server log.
 export function inviteMessage(t, code, expires, appUrl = '') {
   const link = `${appUrl || ''}/app#invite=${encodeURIComponent(code)}`;
-  return `${t.orgName} has invited you to see your rent account for ${t.address}.\n\nYour code is ${code}. It works once and expires ${fT(expires)}.\n\nJoin on the RentWatch tenant platform:\n${link}\n\nThe link fills in your code; you'll confirm the postcode of the home you rent.`;
+  // Short (Founder, 30 Dec 2026): who, the link, the code and when it expires. The link fills in the code.
+  return `${t.orgName} has invited you to your rent account for ${t.address}.\n\nJoin here:\n${link}\n\nYou'll need the postcode of the home. Your code is ${code}. It works once and expires ${fT(expires)}.`;
 }
 export function issueInvite(t, ctx) {
   const { db } = ctx;

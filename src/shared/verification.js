@@ -61,16 +61,17 @@ export const held = t => !!(t?.verify?.required && t.verify.stage && t.verify.st
 export const FLOW_FULL = 'full';
 export const isFull = o => o?.flow === FLOW_FULL;
 export const FULL_KINDS = ['identity', 'right_to_rent', 'address', 'employment', 'income', 'credit', 'guarantor'];
-const FULL_LABELS = { identity: 'Identity verification', right_to_rent: 'Right to Rent', address: 'Address verification', employment: 'Current employment', income: 'Annual gross income', credit: 'Credit risk check', guarantor: 'Guarantor' };
+// Short step names (Founder, 30 Dec 2026: only what the tenant needs to move forward).
+const FULL_LABELS = { identity: 'Identity', right_to_rent: 'Right to Rent', address: 'Address', employment: 'Work', income: 'Income', credit: 'Credit check', guarantor: 'Guarantor' };
 export const CHECKS = [
-  ['personal', 'Personal information', (a, cond, o) => !isFull(o)],
+  ['personal', 'Your details', (a, cond, o) => !isFull(o)],
   ['right_to_rent', 'Right to Rent', () => true],
   ['identity', 'Identity', (a, cond, o) => isFull(o) || a.right_to_rent?.route === 'help' || !!o?.stripeIdentity],
   ['address', 'Address', () => true],
   ['employment', 'Work', () => true],
   ['income', 'Income', () => true],
   // Full journey: an answer is needed (consent and the check, or "I don't agree"); not consenting never blocks sending.
-  ['credit', 'Credit report (optional)', (a, cond, o) => isFull(o)],
+  ['credit', 'Credit report', (a, cond, o) => isFull(o)],
   ['rental_history', 'Rental history', (a, cond, o) => !isFull(o)],
   ['reference', 'Previous landlord', (a, cond, o) => !isFull(o)],
   // Full journey: always answered (add one, or say there is none); a guarantor is needed when the landlord asks.
@@ -142,6 +143,12 @@ export const STEP_NOTICES_FULL = {
   submit: 'Check your evidence is genuine and your own. After you send it, you read and sign the tenancy agreement. You can still add or correct evidence until your landlord decides.',
 };
 export const notices = o => (isFull(o) ? STEP_NOTICES_FULL : STEP_NOTICES);
+// One line above the form where the fields alone don't say what to do (Founder, 30 Dec 2026). The full notice above
+// stays one click away on the step ("Why we ask and who sees it"), unchanged and versioned (C14).
+export const STEP_LEADS = {
+  identity: 'Upload one identity document, such as a passport or photo driving licence.',
+  address: 'Upload one recent document showing your name and current address.',
+};
 
 /* ---------------- credit risk check (full journey; Founder 29 Dec 2026; Legal memo 29 Dec 2026, section 5) ----------------
    Optional, consent first (a separate, unticked box with Legal's wording), a SOFT search only. Then the credit provider
@@ -166,7 +173,7 @@ export const CREDIT_CHECK = Object.freeze({
   consent: `I agree to RentWatch carrying out a soft credit search with ${CREDIT_AGENCY} for this application. I can withdraw before the search is made.`,
   agree: 'Agree and continue', decline: 'No thanks, show me the other options',
   simulated: 'Simulated check: no search was made and no information was sent to a credit reference agency.',
-  share: 'Share with my landlord', explainLabel: 'Your explanation (optional): anything your landlord should know about this result',
+  share: 'Share with my landlord', explainLabel: 'Your explanation (optional)',
 });
 const money = p => '\u00a3' + (Number(p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 // The facts from a result (the only thing shown). result: { nameLinked, records: [{ type, date, amount, satisfied }], limitedHistory, simulated }.

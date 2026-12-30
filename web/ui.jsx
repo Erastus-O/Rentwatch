@@ -63,8 +63,9 @@ export function Figs({ items }) {
 
 /* ---------- panels ---------- */
 // collapsible: the title becomes a button that shows or hides the panel's content. It starts open.
-export function Panel({ title, children, off, intro, collapsible }) {
-  const [open, setOpen] = useState(true);
+// closed: a collapsible panel that starts folded (for what the reader rarely needs; Founder, 30 Dec 2026).
+export function Panel({ title, children, off, intro, collapsible, closed = false }) {
+  const [open, setOpen] = useState(!closed);
   if (collapsible) return (
     <section className={'panel collapsible' + (off ? ' off' : '') + (open ? ' is-open' : '')}>
       <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>

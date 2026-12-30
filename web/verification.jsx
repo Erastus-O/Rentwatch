@@ -14,6 +14,10 @@ import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Tag, Gate, Banner, KeyVals, DataTable, Details, Fields, useValues, trim } from './ui.jsx';
 import { readFile, DocumentBlock } from './documents.jsx';
 import { inviteDialog, deleteTenancyDialog } from './owner.jsx';
+import { siteOrigin } from './hosts.js';
+
+// The privacy notice on the website, opened in a new tab so nothing typed is lost.
+const PrivacyLink = () => <a href={`${siteOrigin()}/#privacy`} target="_blank" rel="noopener noreferrer">How we use your information</a>;
 
 const statusTag = s => { const [l, c] = V.REPORT_STATUS[s] || [s === 'submitted' ? 'Complete' : s === 'not_started' ? 'Not started' : s, s === 'submitted' ? 't-info' : 't-mute']; return <Tag c={c}>{l}</Tag>; };
 const stageTag = s => { const [l, c] = V.STAGES[s] || [s, 't-mute']; return <Tag c={c}>{l}</Tag>; };
@@ -39,15 +43,15 @@ function stepFields(kind, a = {}, full = false, guarantorRequired = false) {
       { name: 'explanation', label: 'Explanation', type: 'textarea', value: a.explanation, when: v => v.evidence === 'explain' },
     ];
     case 'income': return [
-      { name: 'annualGross', label: 'Annual gross income (£, before tax, from all sources)', type: 'number', required: true, value: pounds(a.annualGross), attrs: { min: 0, step: '1' }, when: v => !v.noIncome },
-      { name: 'noIncome', type: 'checkbox', label: 'I have no regular income (explain below, for example savings or a guarantor)', value: !!a.noIncome },
-      { name: 'note', label: 'Note (optional)', type: 'textarea', value: a.note },
+      { name: 'annualGross', label: 'Yearly income before tax (£)', type: 'number', required: true, value: pounds(a.annualGross), attrs: { min: 0, step: '1' }, when: v => !v.noIncome },
+      { name: 'noIncome', type: 'checkbox', label: 'I have no regular income', value: !!a.noIncome },
+      { name: 'note', label: a.noIncome ? 'How you will pay the rent (for example savings or a guarantor)' : 'Note (optional)', type: 'textarea', value: a.note },
     ];
     case 'guarantor': return [
       ...(guarantorRequired ? [{ node: <Note>Your landlord has asked for a guarantor.</Note> }] : [{ name: 'provide', label: 'Do you have a guarantor?', type: 'select', required: true, full: true, options: [['yes', 'Yes, I’ll add their details'], ['no', 'No']], value: a.provide }]),
       { name: 'name', label: 'Guarantor’s full name', required: true, value: a.name, when: v => guarantorRequired || v.provide === 'yes' },
       { name: 'email', label: 'Their email', type: 'email', required: true, value: a.email, when: v => guarantorRequired || v.provide === 'yes' },
-      { name: 'relationship', label: 'How you know them (for example parent, employer)', required: true, value: a.relationship, when: v => guarantorRequired || v.provide === 'yes' },
+      { name: 'relationship', label: 'How you know them', required: true, value: a.relationship, when: v => guarantorRequired || v.provide === 'yes' },
       { name: 'consent', type: 'checkbox', label: 'They agree to be my guarantor and to my landlord contacting them', value: !!a.consent, when: v => guarantorRequired || v.provide === 'yes' },
     ];
     default: break;
@@ -61,12 +65,12 @@ function stepFields(kind, a = {}, full = false, guarantorRequired = false) {
     ];
     case 'right_to_rent': return [
       { name: 'route', label: 'How can your landlord check your right to rent?', type: 'select', required: true, full: true, options: V.RTR_ROUTES, value: a.route },
-      { name: 'shareCode', label: 'Share code from GOV.UK (9 characters)', value: a.shareCode, when: v => v.route === 'share_code', help: a.shareCodeDeleted ? 'Your landlord has recorded the check, so your share code has been deleted.' : 'Get one at gov.uk/prove-right-to-rent.' },
-      { name: 'dob', label: 'Date of birth (for the share code check)', type: 'date', value: a.dob, when: v => v.route === 'share_code' },
-      { name: 'otherAdults', label: 'Other adults who will live with you (names, optional)', full: true, value: a.otherAdults, help: 'Your landlord must check every adult the same way.' },
+      { name: 'shareCode', label: 'Share code from GOV.UK (9 characters)', value: a.shareCode, when: v => v.route === 'share_code', help: a.shareCodeDeleted ? 'Deleted after your landlord recorded the check.' : 'Get one at gov.uk/prove-right-to-rent.' },
+      { name: 'dob', label: 'Date of birth', type: 'date', value: a.dob, when: v => v.route === 'share_code' },
+      { name: 'otherAdults', label: 'Other adults who will live with you (optional)', full: true, value: a.otherAdults },
       { name: 'note', label: 'Anything your landlord should know (optional)', type: 'textarea', value: a.note },
     ];
-    case 'identity': return [{ name: 'note', label: 'Note (optional)', value: a.note }];
+    case 'identity': return [];
     case 'address': return [
       { name: 'evidence', label: 'How will you show your current address?', type: 'select', required: true, full: true, options: [['document', 'Upload one recent document'], ['explain', 'I can’t: I’ll explain']], value: a.evidence },
       { name: 'explanation', label: 'Explanation', type: 'textarea', value: a.explanation, when: v => v.evidence === 'explain' },
@@ -96,13 +100,13 @@ function stepFields(kind, a = {}, full = false, guarantorRequired = false) {
       ]);
     }
     case 'credit': return [
-      { name: 'provide', label: 'Do you want to add a credit report summary?', type: 'select', required: true, options: [['yes', 'Yes, I’ll upload its summary page'], ['no', 'No']], value: a.provide },
+      { name: 'provide', label: 'Add a credit report summary?', type: 'select', required: true, options: [['yes', 'Yes, I’ll upload its summary page'], ['no', 'No']], value: a.provide },
       { name: 'note', label: 'Note (optional)', type: 'textarea', value: a.note },
     ];
     case 'rental_history': return [
       { name: 'firstTime', type: 'checkbox', label: 'I have not rented before', value: !!a.firstTime },
       { name: 'history', label: 'Previous tenancies: address, dates and rent', type: 'textarea', value: a.history, when: v => !v.firstTime },
-      { name: 'note', label: 'Anything else (optional; no health details or criminal records)', type: 'textarea', value: a.note },
+      { name: 'note', label: 'Anything else (optional)', type: 'textarea', value: a.note },
     ];
     case 'reference': return [
       { name: 'available', label: 'Can a previous landlord give a reference?', type: 'select', required: true, options: yes, value: a.available },
@@ -134,10 +138,12 @@ export function TenantVerification() {
   if (!v) return <Banner tone="wait" title="Verification">Your landlord asked you to complete some checks before your tenancy starts. Verification isn’t available right now; please try again later or contact your landlord.</Banner>;
   const shown = v.checks;
   const needsWork = c => (c.required && c.state !== 'submitted') || c.review === 'requested' || c.review === 'disputed';
-  const sel = shown.find(c => c.kind === ui.tvStep) || shown.find(needsWork) || shown[0];
   const counted = shown.filter(c => c.required || c.state === 'submitted');
   const done = counted.filter(c => c.state === 'submitted' && !['requested', 'disputed'].includes(c.review)).length;
   const editable = V.TENANT_EDIT.includes(v.stage);
+  // A step opens when it needs work or the tenant picks it. Every step done: the next thing is to send (or, once sent,
+  // nothing to do), so no finished step is reopened unasked (Founder, 30 Dec 2026).
+  const sel = shown.find(c => c.kind === ui.tvStep) || shown.find(needsWork) || (done === counted.length ? null : shown[0]);
   return <TenantVerificationBody v={v} t={t} shown={shown} sel={sel} counted={counted} done={done} editable={editable} setUI={setUI} />;
 }
 function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, setUI }) {
@@ -152,7 +158,10 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
         <p className="sub">{v.landlord} · {gbp(t.rent)} a month · starts {fD(t.start)}</p>
       </div></div>
       {j && <JourneyPhases j={j} />}
-      <Note>{v.notices.start}</Note>
+      {/* Only what the tenant needs to move forward (Founder, 30 Dec 2026): one line, with the start notice (CLO DPIA
+          7C, unchanged and versioned) one click away. */}
+      {v.stage === 'in_progress' && <p className="tv-lead">Complete each step, then send them to your landlord.</p>}
+      <Details summary="How this works"><p>{v.notices.start}</p><p><PrivacyLink /></p></Details>
       {j ? <JourneyStatus v={v} j={j} /> : <TenantStatus v={v} />}
       {j && j.agreed && <PayPanel j={j} />}
       {j && j.agreed && j.deposit.status === 'protected' && <DepositProtected d={j.deposit} />}
@@ -167,22 +176,24 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
         <div className="tv-layout">
           <nav className="tv-steps" aria-label="Verification steps">
             <ol>{shown.map(c => (
-              <li key={c.kind} className={c.kind === sel.kind ? 'now' : ''}>
-                <Btn kind="tertiary" size="sm" onClick={() => setUI({ tvStep: c.kind })} aria-current={c.kind === sel.kind ? 'step' : undefined}>{c.label}</Btn>
+              <li key={c.kind} className={c.kind === sel?.kind ? 'now' : ''}>
+                <Btn kind="tertiary" size="sm" onClick={() => setUI({ tvStep: c.kind })} aria-current={c.kind === sel?.kind ? 'step' : undefined}>{c.label}</Btn>
                 {c.review === 'requested' ? <Tag c="t-warn">Asked for</Tag> : c.review === 'disputed' ? <Tag c="t-warn">Questioned</Tag> : c.state === 'submitted' ? <Tag c="t-ok">Done</Tag> : c.state === 'draft' ? <Tag c="t-info">Saved</Tag> : c.required ? null : <Tag c="t-mute">Optional</Tag>}
               </li>))}</ol>
           </nav>
-          <TenantStep key={sel.kind + ':' + JSON.stringify(sel.answers) + sel.docCount} c={sel} v={v} next={() => { const i = shown.findIndex(c => c.kind === sel.kind); setUI({ tvStep: shown[i + 1]?.kind || 'submit' }); scrollTo(0, 0); }} />
+          {sel ? <TenantStep key={sel.kind + ':' + JSON.stringify(sel.answers) + sel.docCount} c={sel} v={v} next={() => { const i = shown.findIndex(c => c.kind === sel.kind); setUI({ tvStep: shown[i + 1]?.kind || 'submit' }); scrollTo(0, 0); }} />
+            : v.canSubmit ? <SubmitPanel v={v} /> : <p className="tv-pick">To correct something or add evidence, choose the step.</p>}
         </div>
-        {/* In line with the step box above (Founder, 30 Dec 2026). */}
-        {v.canSubmit && <div className="tv-under"><SubmitPanel v={v} /></div>}
+        {/* Send to your landlord: in the step column once every step is done; under a reopened step, in line with the
+            step box (Founder, 30 Dec 2026). Never shown before the steps are done, so it is never a dead end. */}
+        {sel && v.canSubmit && done === counted.length && <div className="tv-under"><SubmitPanel v={v} /></div>}
       </>}
       {v.reference && <Panel title="Your previous landlord’s reference">
         <KeyVals items={[['Tenancy', `${fD(v.reference.from)} to ${fD(v.reference.to)}`], ['Rent', money(v.reference.rent)], ['Rent paid on time', v.reference.paidOnTime], ['Arrears at the end', v.reference.arrearsAtEnd === 'yes' ? `Yes, ${money(v.reference.arrearsAmount)}` : 'No'], ['Deposit returned', v.reference.depositReturned], ...(v.reference.note ? [['Note', v.reference.note]] : [])]} />
         <Note>Tell your landlord if anything here is wrong.</Note>
       </Panel>}
       <div className={editable ? 'tv-under' : undefined}>
-        <Panel title="Who has opened your documents" collapsible>
+        <Panel title="Who has opened your documents" collapsible closed>
           {v.access.length ? <Tbl label="Document access" cols={[{ h: 'When' }, { h: 'Who' }, { h: 'What' }]} rows={v.access.map(a => [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')])} /> : <p>Nobody else has opened them yet.</p>}
         </Panel>
       </div>
@@ -199,11 +210,11 @@ function TenantStatus({ v }) {
     fields: [{ name: 'text', label: 'What do you think is wrong?', type: 'textarea', required: true }],
     submit: x => run(() => api('POST', '/api/verification/review-request', x), 'Sent to your landlord'),
   });
-  if (v.stage === 'submitted') return <Gate tone="info" title="With your landlord">Your landlord is reviewing your evidence. You can still correct or add evidence; the report updates.</Gate>;
-  if (v.stage === 'in_progress') return <Gate tone="info" title="Save and continue later">Your answers are saved each time you press Save. Complete each step, then send everything to your landlord.</Gate>;
+  if (v.stage === 'submitted') return <Gate tone="info" title="With your landlord">Your landlord is reviewing your evidence. You can still correct or add to it.</Gate>;
+  if (v.stage === 'in_progress') return null;
   if (!d) return null;
   const reasons = <ul>{d.reasons.map(r => <li key={r.code}>{r.label}</li>)}</ul>;
-  if (v.stage === 'approved' || v.stage === 'signed') return <Gate tone="ok" title="Approved">Your landlord approved your verification. Next, they arrange the tenancy agreement with you and record your first rent. Your rent account opens after that.</Gate>;
+  if (v.stage === 'approved' || v.stage === 'signed') return <Gate tone="ok" title="Approved">Next, your landlord arranges the tenancy agreement and records your first rent. Your rent account opens after that.</Gate>;
   if (v.stage === 'evidence_requested') return <Gate tone="wait" title="Your landlord asked for more evidence">{reasons}<p>{d.explanation}</p>{v.deadline && <p>Please add it by {fD(v.deadline)}, then send your checks again.</p>}</Gate>;
   if (v.stage === 'lapsed') return <Gate tone="wait" title="Lapsed">The evidence your landlord asked for didn’t arrive by the date given. This is not a decision against you. Contact your landlord if you still want to go ahead.</Gate>;
   return (
@@ -238,11 +249,14 @@ function StripeIdentityStep({ v, back }) {
       {rec?.notCompleted && <Gate tone="wait">{rec.notCompleted}</Gate>}
       {idv.canStart && !confirmed && <>
         <p>{sc.intro}</p>
-        {/* Collapsible (Founder, 30 Dec 2026); the consent tick below stays in view. */}
+        {/* Collapsible (Founder, 30 Dec 2026): Legal's 7A and 7B wording, unchanged, one click away beside the decision.
+            The consent tick (separate, unticked) stays in view. */}
         <Details summary="What happens if you use Stripe">
           <ul>{sc.whatHappens.map(x => <li key={x}>{x}</li>)}</ul>
-          <Note>{sc.notRightToRent}</Note>
+          <p>{sc.notRightToRent}</p>
           <p>{sc.changeMind}</p>
+          <h3>{alt.title}</h3><p>{alt.text}</p>
+          <p><PrivacyLink /></p>
         </Details>
         <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
         <Row>
@@ -251,9 +265,8 @@ function StripeIdentityStep({ v, back }) {
         </Row>
       </>}
       {idv.canRefresh && <Row><Btn onClick={() => act(() => api('POST', '/api/verification/identity/stripe/refresh'), 'Updated')}>Check again</Btn></Row>}
-      <Details summary={alt.title}><p>{alt.text}</p></Details>
-      {(!idv.canStart || confirmed) && <Row><Btn kind="secondary" onClick={other}>{sc.otherLabel}</Btn></Row>}
-      <small className="note">{sc.privacy} · Notice {idv.noticeVersion}</small>
+      {(!idv.canStart || confirmed) && <><Details summary={alt.title}><p>{alt.text}</p><p><PrivacyLink /></p></Details>
+        <Row><Btn kind="tertiary" onClick={other}>{sc.otherLabel}</Btn></Row></>}
     </section>
   );
 }
@@ -280,26 +293,34 @@ function TenantStep({ c, v, next }) {
   const altIdv = c.kind === 'identity' && v.identity?.route === 'upload' ? v.identity : null;
   const save = async submit => {
     setErr('');
-    try { await api('PUT', `/api/verification/checks/${c.kind}`, { answers: toAnswers(c.kind, trim(vals), full, gReq), submit }); await run(async () => {}, submit ? 'Step complete' : 'Saved. You can continue later.'); if (submit) next(); }
+    try { await api('PUT', `/api/verification/checks/${c.kind}`, { answers: toAnswers(c.kind, trim(vals), full, gReq), submit }); await run(async () => {}, submit ? 'Step complete' : 'Saved. You can finish later.'); if (submit) next(); }
     catch (e) { setErr(e.message); }
   };
   return (
     <section className="panel tv-step" aria-labelledby="tv-step-h">
-      <h2 id="tv-step-h">{c.label}</h2>
-      {c.notice && <Note>{c.notice}</Note>}
-      {c.kind === 'right_to_rent' && <Gate tone="info">This is not a check by RentWatch. Your landlord makes it and records the result.</Gate>}
-      {altIdv && <><p>{altIdv.alternative.text}</p><Note>{altIdv.alternative.cover}</Note>
-        {altIdv.canStart && <Row><Btn kind="tertiary" onClick={() => setToStripe(true)}>Use Stripe instead</Btn></Row>}</>}
+      {/* A landlord's request is the one notice shown above the title (design system: notices above titles). */}
       {c.reviewNote && ['requested', 'disputed'].includes(c.review) && <Gate tone="wait" title="From your landlord">{c.reviewNote}</Gate>}
+      <h2 id="tv-step-h">{c.label}</h2>
+      {V.STEP_LEADS[c.kind] && <p>{V.STEP_LEADS[c.kind]}</p>}
+      {/* The step's short notice (CLO DPIA 7C; Legal's memo 29 Dec 2026, 5.7), unchanged and versioned, one click away
+          above the form and the upload (Founder, 30 Dec 2026). */}
+      {(c.notice || altIdv || c.kind === 'right_to_rent') && <Details summary="Why we ask and who sees it">
+        {altIdv && <><p>{altIdv.alternative.text}</p><p>{altIdv.alternative.cover}</p></>}
+        {c.notice && <p>{c.notice}</p>}
+        {c.kind === 'right_to_rent' && <p>This is not a check by RentWatch. Your landlord makes it and records the result.</p>}
+        <p><PrivacyLink /></p>
+      </Details>}
       <form onSubmit={e => { e.preventDefault(); save(true); }} noValidate>
         <Fields fields={fields} values={vals} set={set} cols={2} />
         {(c.evidenceTypes || V.EVIDENCE_TYPES[c.kind] || []).length > 0 && (!full || !['income', 'guarantor'].includes(c.kind) || c.documents.length > 0 || c.kind === 'income') && <StepDocuments c={c} />}
-        {c.missing.length > 0 && <Note>Still needed: {c.missing.join('; ')}.</Note>}
+        {/* What is still missing, once the tenant has saved the step (not before they start). */}
+        {c.missing.length > 0 && c.state === 'draft' && <Note>Still needed: {c.missing.join('; ')}.</Note>}
         <p className="err" role="alert">{err}</p>
         <Row>
-          <Btn kind="tertiary" onClick={() => save(false)}>Save and continue later</Btn>
-          <Btn kind="primary" type="submit">Save and mark complete</Btn>
+          <Btn kind="primary" type="submit">Save and continue</Btn>
+          <Btn kind="tertiary" onClick={() => save(false)}>Finish later</Btn>
         </Row>
+        {altIdv?.canStart && <Row><Btn kind="link" onClick={() => setToStripe(true)}>Use Stripe instead</Btn></Row>}
       </form>
     </section>
   );
@@ -335,7 +356,7 @@ function StepDocuments({ c }) {
   };
   return (
     <div className="tv-docs">
-      <h3>Documents</h3>
+      <h3>{c.documents.length ? 'Your documents' : 'Upload a document'}</h3>
       {c.documents.map(d => (
         <div className="docrow" key={d.id}>
           <span className="doc-meta"><b>{d.name}</b><small>{d.evidence} · {kb(d.size)} · added {fT(d.at)}{d.redacted ? ' · redacted' : ''}</small></span>
@@ -346,14 +367,14 @@ function StepDocuments({ c }) {
         </div>))}
       <Fields cols={2} values={{ type, redacted, health }} set={k => x => (k === 'type' ? setType(x) : k === 'redacted' ? setRedacted(x) : setHealth(x))} fields={[
         { name: 'type', label: 'What is it?', type: 'select', options: types, full: true },
-        { name: 'redacted', type: 'checkbox', label: 'I have covered up details that aren’t needed (account numbers, spending, the type of a benefit, health details)' },
+        { name: 'redacted', type: 'checkbox', label: 'I have covered up information that isn’t needed' },
         { name: 'health', type: 'checkbox', label: V.STEP_NOTICES.health },
       ]} />
       <label className="file-btn">
         <input type="file" accept="application/pdf,image/jpeg,image/png" disabled={busy} aria-label="Choose a document" onChange={e => pick(e.target.files[0])} />
         <span>{busy ? 'Uploading…' : 'Choose a file'}</span>
       </label>
-      <small className="note">PDF, JPEG or PNG, up to 3 MB. Photo details such as location are removed.</small>
+      <small className="note">PDF, JPEG or PNG, up to 3 MB.</small>
     </div>
   );
 }
@@ -363,7 +384,7 @@ function SubmitPanel({ v }) {
   const [ok, setOk] = useState(false);
   return (
     <Panel title="Send to your landlord">
-      <Note>{v.notices.submit}</Note>
+      <Details summary="What happens next"><p>{v.notices.submit}</p></Details>
       <Fields fields={[{ name: 'ok', type: 'checkbox', label: 'My evidence is genuine and my own' }]} values={{ ok }} set={() => setOk} />
       <Row><Btn kind="primary" disabled={!ok} onClick={() => run(() => api('POST', '/api/verification/submit', { confirm: true }), 'Sent to your landlord')}>Send to my landlord</Btn></Row>
     </Panel>
@@ -375,18 +396,23 @@ function SubmitPanel({ v }) {
 // Where the tenant is: details (done when they joined), checks, signing, the landlord's signature, deposit and rent.
 function JourneyPhases({ j }) {
   const now = j.phases.findIndex(p => !p.done);
+  // On phones only the current stage shows, as one line (the full list takes three rows there).
   return (
-    <ol className="tj-phases" aria-label="Your progress">
-      {j.phases.map((p, i) => <li key={p.key} className={p.done ? 'done' : i === now ? 'now' : ''} aria-current={i === now ? 'step' : undefined}><span>{p.done ? '✓' : i + 1}</span>{p.label}</li>)}
-    </ol>
+    <>
+      <ol className="tj-phases" aria-label="Your progress">
+        {j.phases.map((p, i) => <li key={p.key} className={p.done ? 'done' : i === now ? 'now' : ''} aria-current={i === now ? 'step' : undefined}><span>{p.done ? '✓' : i + 1}</span>{p.label}</li>)}
+      </ol>
+      {now >= 0 && <p className="tj-phase-now">Stage {now + 1} of {j.phases.length}: <b>{j.phases[now].label}</b></p>}
+    </>
   );
 }
 function JourneyStatus({ v, j }) {
-  if (v.stage === 'in_progress') return <Gate tone="info" title="Your checks">Complete each check below, then send them to your landlord. Your answers are saved each time you press Save. Then you read and sign the tenancy agreement.</Gate>;
-  if (v.stage === 'agreed') return <Gate tone="ok" title="Your landlord approved and signed">Next, pay {j.deposit.amount ? 'the deposit and ' : ''}your first month’s rent. Your rent account opens once both are paid. Your tenancy starts on {fD(j.start)}.</Gate>;
+  if (v.stage === 'in_progress') return null;
+  if (v.stage === 'agreed') return <Gate tone="ok" title="Your landlord approved and signed">Next, pay {j.deposit.amount ? 'the deposit and ' : ''}your first month’s rent. Your rent account opens once {j.deposit.amount ? 'both are' : 'it is'} paid.</Gate>;
   if (v.stage === 'submitted') {
-    if (!j.agreement.signed) return <Gate tone="info" title={j.agreement.needsResign ? 'Please sign the agreement again' : 'Checks sent. Next: read and sign your tenancy agreement'}>{j.agreement.needsResign ? 'The tenancy agreement changed after you signed it. Read the new version and sign it again.' : 'Read your tenancy agreement, then tick the box to sign it.'}</Gate>;
-    return <Gate tone="ok" title="With your landlord">You have sent your checks and signed the agreement. Your landlord is reviewing your report. Nothing is paid until your landlord has approved and signed too. You can still correct or add evidence.</Gate>;
+    // The agreement panel below says what to do; its own notice covers a changed agreement.
+    if (!j.agreement.signed) return null;
+    return <Gate tone="ok" title="With your landlord">Your landlord is reviewing your checks. You pay nothing until they approve and sign. You can still correct or add evidence.</Gate>;
   }
   return <TenantStatus v={v} />;
 }
@@ -415,10 +441,10 @@ function AgreementPanel({ j }) {
       {a.needsResign && <Gate tone="wait" title="The agreement has changed">It changed after you signed. Read the new version and sign it again.</Gate>}
       {a.landlordAddressMissing && <Gate tone="wait" title="Not ready to sign">Your landlord hasn’t given an address for notices yet. We’ve asked them for it.</Gate>}
       <p><Btn kind="link" icon="FileText" iconPosition="left" onClick={open}>Read the tenancy agreement</Btn></p>
-      {j.preContract.length > 0 && <><p>Documents listed in clause 16:</p><ul>{j.preContract.map(d => <li key={d.label}>{d.label} {d.id && <Btn kind="link" size="xs" onClick={() => viewDoc(d)}>Open</Btn>}</li>)}</ul></>}
+      {j.preContract.length > 0 && <><p>Also read (clause 16):</p><ul>{j.preContract.map(d => <li key={d.label}>{d.label} {d.id && <Btn kind="link" size="xs" onClick={() => viewDoc(d)}>Open</Btn>}</li>)}</ul></>}
       <Note>{a.draft}</Note>
       {a.signed
-        ? <><Gate tone="ok" title="Signed">You signed on {fT(a.tenantSignedAt)}. If your landlord approves and signs, this becomes a binding tenancy agreement.</Gate>
+        ? <><Gate tone="ok" title="Signed">You signed on {fT(a.tenantSignedAt)}. It becomes binding once your landlord approves and signs.</Gate>
           {j.canWithdraw && <Row><Btn kind="tertiary" onClick={() => run(() => api('POST', '/api/verification/agreement/withdraw'), 'Signature withdrawn')}>Withdraw my signature</Btn></Row>}</>
         : <>
           <Fields fields={[{ name: 'ok', type: 'checkbox', label: a.tickLabel, disabled: !a.shown || busy || !j.canSign, help: !a.shown ? 'Open the agreement and read it first.' : a.tickNote }]} values={{ ok: false }} set={() => tick} />
@@ -430,12 +456,12 @@ function SummaryPanel({ a, tenant = false }) {
   if (!a) return null;
   const list = (items, empty) => (items.length ? <ul>{items.map(x => <li key={x.text}>{x.text} <small className="note">From: {x.sources.join(', ')}</small></li>)}</ul> : <p>{empty}</p>);
   return (
-    <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : a.note} collapsible={tenant}>
+    <Panel title={tenant ? a.tenantTitle : a.title} intro={tenant ? a.tenantNote : a.note} collapsible={tenant} closed={tenant}>
       <h3>Not provided yet</h3>{list(a.missing, 'Nothing missing.')}
       <h3>Things that don’t match</h3>{list(a.discrepancies, 'None found.')}
       <h3>Affordability reference</h3><p>{a.affordability.text} <small className="note">From: {a.affordability.sources.join(', ')}</small></p>
       {a.notes.length > 0 && <><h3>Other facts</h3>{list(a.notes, '')}</>}
-      <small className="note">{a.name} · rules version {a.version} · report version {a.reportVersion}</small>
+      {!tenant && <small className="note">{a.name} · rules version {a.version} · report version {a.reportVersion}</small>}
     </Panel>
   );
 }
@@ -468,13 +494,15 @@ function PayPanel({ j }) {
         ...(d.amount ? [['Deposit', `${gbp(d.amount)} · ${d.status === 'protected' ? `protected (${d.schemeRef})` : 'not paid yet'}`], ['Deposit goes to', d.schemeName]] : []),
         ['First month’s rent', `${gbp(r.amount)} · ${r.paid ? 'paid' : 'not paid yet'}`], ['Rent goes to', 'Your landlord’s own account'],
       ]} />
-      {d.amount > 0 && <p>{d.notRentWatch} The scheme holds it until the tenancy ends. The legal limit is {d.capWeeks} weeks’ rent ({gbp(d.cap)}).</p>}
-      <p>{r.toLandlord}</p>
       {!r.enabled && !r.paid && <Gate tone="wait">Your landlord hasn’t switched on rent payments in RentWatch yet. We’ve told them.</Gate>}
       <Row>
         {j.canPayDeposit && <Btn kind="primary" onClick={payDeposit}>Pay {gbp(d.amount)} deposit</Btn>}
         {j.canPayRent && <Btn kind={j.canPayDeposit ? 'secondary' : 'primary'} onClick={payRent}>Pay {gbp(r.amount)} first month’s rent</Btn>}
       </Row>
+      <Details summary="Where your money goes">
+        {d.amount > 0 && <p>{d.notRentWatch} The scheme holds it until the tenancy ends. The legal limit is {d.capWeeks} weeks’ rent ({gbp(d.cap)}).</p>}
+        <p>{r.toLandlord}</p>
+      </Details>
       <Note>{d.testNote}</Note>
     </Panel>
   );
@@ -532,20 +560,20 @@ function CreditStep({ c, j, next }) {
           <h3>Your result</h3>
           <ul>{cr.facts.map(f => <li key={f}>{f}</li>)}</ul>
           {a.sharedAt ? <Gate tone="ok" title="Shared with your landlord">{a.explanation ? `With your explanation: “${a.explanation}”` : 'Without an explanation.'}</Gate> : <>
-            <p>You see this first. Your landlord sees it only when you share it.</p>
+            <p>Only you can see this. Your landlord sees it when you share it.</p>
             <Fields fields={[{ name: 'why', label: sc.explainLabel, type: 'textarea' }]} values={{ why }} set={() => setWhy} />
             <Row><Btn kind="primary" disabled={!cr.canShare} onClick={() => go('/api/verification/credit/share', { explanation: why }, 'Shared with your landlord', true)}>{sc.share}</Btn></Row>
           </>}
         </> : <>
           <p>{sc.intro}</p>
-          <ul>{sc.points.map(x => <li key={x}>{x}</li>)}</ul>
+          {/* Legal's wording (memo 29 Dec 2026, 5.2), unchanged, one click away beside the consent tick (Founder, 30 Dec 2026). */}
+          <Details summary="What happens if you agree"><ul>{sc.points.map(x => <li key={x}>{x}</li>)}</ul><p><PrivacyLink /></p></Details>
           <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
           <Row>
             <Btn kind="primary" disabled={!ok || !cr.canRun} onClick={() => go('/api/verification/credit/check', { consent: true }, 'Soft search done: check your result')}>{sc.agree}</Btn>
             <Btn kind="secondary" disabled={!cr.canRun} onClick={() => go('/api/verification/credit/decline', {}, 'Recorded', true)}>{sc.decline}</Btn>
           </Row>
         </>}
-      <small className="note">Notice {V.CREDIT_NOTICE_VERSION}</small>
     </section>
   );
 }

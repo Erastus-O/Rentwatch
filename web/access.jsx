@@ -256,7 +256,7 @@ export function Access() {
   );
   if (a === 'invite') form = (
     <Form key="invite" title="Join your rent account" submitLabel="Check invitation"
-      intro={<p className="auth-sub">Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
+      intro={<p className="auth-sub">Use the code your landlord sent you.</p>}
       fields={[{ name: 'code', label: 'Invitation code', required: true, value: (() => { try { return sessionStorage.getItem('rw_invite_code') || ''; } catch { return ''; } })(), attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
       onSubmit={async v => { const r = await api('POST', '/api/invites/check', { code: v.code, postcode: v.postcode }); Object.assign(A_, { invite: r.invite, code: v.code, postcode: v.postcode }); to('invite-confirm'); }}
       after={demo && <Note>Demo: code MRGN-4567 for Morgan Reid, postcode LS3 1HS. If it has expired, the landlord can reissue it from the tenancy page.</Note>} />
@@ -267,18 +267,17 @@ export function Access() {
     const iv = A_.invite;
     form = (
       <Form key="tj" title="Your details" submitLabel="Create my account and continue"
-        intro={<><p className="auth-sub">Step 1 of 3: your details. Then your checks, then the deposit and your tenancy agreement.</p>
-          <div className="whois"><p><b>{iv.address}, {iv.postcode}</b></p><p>Rent {gbp(iv.rent)} a month. Landlord: {iv.landlord}.</p></div></>}
+        intro={<div className="whois"><p><b>{iv.address}, {iv.postcode}</b></p><p>Rent {gbp(iv.rent)} a month. Landlord: {iv.landlord}.</p></div>}
         fields={[
           { name: 'firstName', label: 'First name', required: true, attrs: { autoComplete: 'given-name', maxLength: 60 } },
           { name: 'lastName', label: 'Last name', required: true, attrs: { autoComplete: 'family-name', maxLength: 60 } },
-          { name: 'email', label: 'Email address', type: 'email', value: iv.email || '', help: 'From your invitation. Ask your landlord if it is wrong.', attrs: { readOnly: true, 'aria-readonly': true, autoComplete: 'email' } },
-          { name: 'phone', label: 'Phone number (optional)', type: 'tel', help: 'A UK number, for your landlord to contact you about the tenancy.', attrs: { autoComplete: 'tel', inputMode: 'tel', maxLength: 30 } },
+          { name: 'email', label: 'Email address', type: 'email', value: iv.email || '', help: 'Ask your landlord if this is wrong.', attrs: { readOnly: true, 'aria-readonly': true, autoComplete: 'email' } },
+          { name: 'phone', label: 'Phone number (optional)', type: 'tel', attrs: { autoComplete: 'tel', inputMode: 'tel', maxLength: 30 } },
           { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Password again', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
           { name: 'terms', type: 'checkbox', label: 'I\u2019m 18 or over, I accept the terms and I have read the privacy notice' },
         ]}
-        terms={<>Read the <LegalLink to="terms">RentWatch terms of use</LegalLink> (including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
+        terms={<>Read the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
         onSubmit={async (v, raw) => {
           if (!v.terms) throw new Error('Tick to confirm you are 18 or over, you accept the terms and you have read the privacy notice.');
           try {
@@ -302,7 +301,7 @@ export function Access() {
           { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
         ]}
-        terms={<>By creating your account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.3, 30 December 2026, including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
+        terms={<>By creating your account, you accept the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
         onSubmit={async (v, raw) => {
           try {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }

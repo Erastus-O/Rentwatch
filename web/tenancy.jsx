@@ -346,11 +346,14 @@ export function PlanPanel({ t, side, readOnly = false }) {
       : p.status === 'accepted' ? <>Agreed {fD(p.acceptedAt)} (version {p.v}): <b>{gbp(p.extra)} a month</b> on top of the rent, from {fD(p.first)}. Each month's instalment is included in the rent payment {you ? 'you are' : 'the tenant is'} asked for. Review {fD(p.review)}.</>
       : <>Version {p.v}: {p.status}.</>;
     out.push(<Gate key="g" tone={['accepted', 'completed'].includes(p.status) ? 'ok' : 'wait'} title={p.status === 'proposed' ? 'Proposed' : p.status === 'accepted' ? 'Agreed' : p.status === 'completed' ? 'Completed' : undefined}>{msg}</Gate>);
-    if (rows.length && ['proposed', 'accepted'].includes(p.status)) out.push(
-      <DataTable key="tbl" label="Payment plan schedule"
+    // The tenant sees the totals first and each instalment one click away (Founder, 30 Dec 2026); the landlord's view is unchanged.
+    const schedule = rows.length ? <DataTable key="tbl" label="Payment plan schedule"
         cols={[{ label: 'Due', grow: 0.9 }, { label: 'Rent', num: true, grow: 0.8 }, { label: 'Plan instalment', num: true, grow: 0.9 }, { label: 'Total to pay', num: true, grow: 0.9 }, { label: 'Status', grow: 0.9 }]}
-        rows={rows.map((r, i) => ({ key: r.d + i, cells: [fD(r.d), gbp(r.rent), gbp(r.instalment), <b>{gbp(r.total)}</b>, <Tag c={PLAN_ROW[r.key][1]}>{PLAN_ROW[r.key][0]}</Tag>] }))} />,
-      <Note key="tn">{rows.length} instalment{rows.length > 1 ? 's' : ''} clear {gbp(rows.reduce((a, r) => a + r.instalment, 0))} of arrears by {fD(rows[rows.length - 1].d)}, if the rent is also paid. After that, the rent of {gbp(t.rent)} only.</Note>);
+        rows={rows.map((r, i) => ({ key: r.d + i, cells: [fD(r.d), gbp(r.rent), gbp(r.instalment), <b>{gbp(r.total)}</b>, <Tag c={PLAN_ROW[r.key][1]}>{PLAN_ROW[r.key][0]}</Tag>] }))} /> : null;
+    if (rows.length && ['proposed', 'accepted'].includes(p.status)) out.push(
+      ...(side === 'tenant' ? [] : [schedule]),
+      <Note key="tn">{rows.length} instalment{rows.length > 1 ? 's' : ''} clear {gbp(rows.reduce((a, r) => a + r.instalment, 0))} of arrears by {fD(rows[rows.length - 1].d)}, if the rent is also paid. After that, the rent of {gbp(t.rent)} only.</Note>,
+      ...(side === 'tenant' ? [<Details key="tbl" summary={`See each instalment (${rows.length})`}>{schedule}</Details>] : []));
     if (p.status === 'proposed') {
       if (!readOnly) out.push(
         <Row key="r">

@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { ADVICE, T0, gbp, fD, fT, bal, nextDue, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals, Details } from './ui.jsx';
 import { PlanPanel } from './tenancy.jsx';
 import { DocumentBlock, downloadReceipt, viewDocument, DOC_KINDS } from './documents.jsx';
 import { TenantDeposit } from './deposit.jsx';
@@ -30,6 +30,7 @@ export function TenantHome({ t, preview = false }) {
     else setTimeout(() => document.getElementById('notices-h')?.scrollIntoView({ behavior: 'smooth' }), 0);
   }, []);
   const latest = notices[0];
+  const stRow = e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), TL[e.type], e.p < 0 ? '−' + gbp(-e.p) : gbp(e.p), gbp(e.run)] });
   const actionable = latest && b > 0 && !t.contactPaused && ['shortfall', 'notReceived', 'reminder'].includes(latest.kind);
 
   const paid = () => openDialog({
@@ -156,7 +157,8 @@ export function TenantHome({ t, preview = false }) {
         [gbp(t.rent), 'Monthly rent'],
         [ended ? 'Ended' : fD(nextDue(t)), 'Next rent due'],
       ]} />
-      {!ended && (
+      {/* The same actions sit on an actionable notification; show them once (Founder, 30 Dec 2026). */}
+      {!ended && !actionable && (
         <Row>
           {pay.enabled && <Btn kind="primary" size="md" icon="CreditCard" iconPosition="left" onClick={payRent} disabled={preview}>Pay rent</Btn>}
           <Btn kind={pay.enabled ? 'secondary' : 'primary'} size="md" icon="Check" iconPosition="left" onClick={paid} disabled={preview}>{pay.enabled ? 'I paid another way' : "I've paid"}</Btn>
@@ -164,6 +166,7 @@ export function TenantHome({ t, preview = false }) {
           <Btn size="md" icon="HelpCircle" iconPosition="left" onClick={help} disabled={preview}>Ask for help</Btn>
         </Row>
       )}
+      {!ended && actionable && <Row><Btn size="md" icon="HelpCircle" iconPosition="left" onClick={help} disabled={preview}>Ask for help</Btn></Row>}
       <TenantDirectDebit t={t} preview={preview} />
       <TenantDeposit t={t} preview={preview} />
       {ended && t.ret && <Panel title="Final statement"><Draft label="Final statement" text={finalStatement(t)} toast={toast} /></Panel>}
@@ -171,11 +174,13 @@ export function TenantHome({ t, preview = false }) {
         <DataTable label="Statement" cols={[{ label: 'Date' }, { label: 'Item', grow: 1.6 }, { label: 'Amount', num: true }, { label: 'Balance', num: true }]}
           rows={[
             ...(!ended ? [{ key: 'sched', cls: 'sched', cells: [fD(nextDue(t)), 'Scheduled rent, not yet due', gbp(t.rent), ''] }] : []),
-            ...rows.slice(0, 24).map(e => ({ key: e.id, cls: e.reversed ? 'rev' : '', cells: [fD(e.d), TL[e.type], e.p < 0 ? '−' + gbp(-e.p) : gbp(e.p), gbp(e.run)] })),
+            ...rows.slice(0, 6).map(stRow),
           ]} />
-        {rows.length > 24 && <Note>Showing the latest 24 entries. Download the statement for the full history.</Note>}
+        {/* The latest entries first; earlier ones one click away (Founder, 30 Dec 2026). */}
+        {rows.length > 6 && <Details summary="Earlier entries"><DataTable label="Earlier statement entries" cols={[{ label: 'Date' }, { label: 'Item', grow: 1.6 }, { label: 'Amount', num: true }, { label: 'Balance', num: true }]} rows={rows.slice(6, 24).map(stRow)} />
+          {rows.length > 24 && <Note>Download the statement for the full history.</Note>}</Details>}
       </Panel>
-      {((t.receipts || []).length > 0 || (t.payments || []).some(x => x.status !== 'succeeded')) && <Panel title="Your payments and receipts" intro="You get a receipt for every payment. Download one any time as proof of payment.">
+      {((t.receipts || []).length > 0 || (t.payments || []).some(x => x.status !== 'succeeded')) && <Panel title="Your payments and receipts">
         {(t.receipts || []).length > 0 && <DataTable label="Your receipts" cols={[{ label: 'Paid', grow: 0.9 }, { label: 'Receipt', grow: 1.1 }, { label: 'Amount', num: true, grow: 0.8 }, { label: 'Paid by', grow: 1.4 }, { label: 'Put towards', grow: 1.6 }, { label: '', grow: 0.9 }]}
           rows={t.receipts.map(r => ({ key: r.id, cells: [fD(r.paidOn), r.number, gbp(r.amount), r.method, r.toward,
             <Btn kind="secondary" size="xs" icon="Download" iconPosition="left" onClick={() => downloadReceipt(r).catch(e => toast(e.message))} disabled={preview} aria-label={`Download receipt ${r.number}`}>Receipt</Btn>] }))} />}
@@ -183,38 +188,38 @@ export function TenantHome({ t, preview = false }) {
           <DataTable label="Unfinished payments" cols={[{ label: 'Date', grow: 1.2 }, { label: 'Amount', num: true }, { label: 'Method' }, { label: 'Status' }]}
             rows={t.payments.filter(x => x.status !== 'succeeded').slice(0, 8).map(x => ({ key: x.id, cells: [fT(x.t), gbp(x.amount), payLabel(x.method), <Tag c={PAY_STATUS[x.status][1]}>{PAY_STATUS[x.status][0]}</Tag>] }))} /></>}
       </Panel>}
-      {(t.documents || []).some(d => DOC_KINDS[d.kind]) && <Panel title="Your documents" intro="Documents your landlord has given you about your home and tenancy. You're told each time one is added or updated.">
+      {(t.documents || []).some(d => DOC_KINDS[d.kind]) && <Panel title="Your documents">
         <DataTable label="Your documents" cols={[{ label: 'Document', grow: 1.8 }, { label: 'File', grow: 1.5 }, { label: 'Updated', grow: 1 }, { label: '', grow: 0.6 }]}
           rows={(t.documents || []).filter(d => d.status === 'current' && DOC_KINDS[d.kind]).map(d => ({ key: d.id, cells: [<b>{DOC_KINDS[d.kind]}</b>, d.name, fT(d.t),
             <Btn kind="link" onClick={() => viewDocument(ctx, t, d, { landlord: false }).catch(e => toast(e.message))} aria-label={`View ${DOC_KINDS[d.kind].toLowerCase()}`} disabled={preview}>View</Btn>] }))} />
       </Panel>}
-      {(t.inventories || []).length > 0 && <Panel title="Inventory" intro="The record of the home's condition when you moved in and when you leave. It decides what, if anything, comes off your deposit.">
+      {(t.inventories || []).length > 0 && <Panel title="Inventory">
         <TenantInventory t={t} preview={preview} />
       </Panel>}
-      {(t.status === 'active' || (t.repairs || []).length > 0) && <Panel title="Repairs" intro="Tell your landlord when something needs fixing, and follow it here: the visit, who's coming and what was done.">
+      {(t.status === 'active' || (t.repairs || []).length > 0) && <Panel title="Repairs">
         <TenantRepairs t={t} preview={preview} />
       </Panel>}
       <div id="tplan" />
-      {!ended && <Panel title="Repayment plan" intro="You can suggest what you can afford alongside your rent. Your landlord sees the same figures."><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
-      <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord.">
+      {!ended && <Panel title="Repayment plan" intro="Suggest what you can afford alongside your rent." collapsible closed={b <= 0}><PlanPanel t={t} side="tenant" readOnly={preview} /></Panel>}
+      <Panel title="Free, independent help" intro="These services are free, confidential and not connected to your landlord." collapsible closed>
         <ul className="links">{ADVICE.map(([n, u, ph]) => <li key={n}><a href={u} rel="noopener noreferrer">{n}</a>{ph ? ' · ' + ph : ''}</li>)}</ul>
         <p>If you get Universal Credit, you can let your landlord ask for your housing costs to be paid to them: see Universal Credit below. If you are in a debt respite scheme such as Breathing Space, tell us and contact will pause.</p>
       </Panel>
-      {!ended && <Panel title="Universal Credit">
+      {!ended && <Panel title="Universal Credit" collapsible closed={!uc.has}>
         <p>{!uc.has ? "You haven't said you get Universal Credit." : uc.shared ? 'You get Universal Credit and your landlord has access to it.' : "You get Universal Credit. Your landlord doesn't have access to it."}</p>
         {uc.shared && (uc.requests || []).length > 0 && <DataTable label="Universal Credit requests" cols={[{ label: 'Submitted', grow: 0.9 }, { label: 'Request', grow: 1.6 }, { label: 'DWP reference', grow: 1 }, { label: 'Decision', grow: 1.4 }]}
           rows={uc.requests.slice().sort((a, b) => (a.submitted < b.submitted ? 1 : -1)).map(r => ({ key: r.id, cells: [fD(r.submitted), UC_TYPE_LABEL[r.type], r.ref || '—', <span className="an-stack"><span>{UC_DECISION_LABEL[r.decision]}{r.decision === 'approved' && r.expected ? `: ${gbp(r.expected)} a month` : ''}</span>{r.decision === 'further' && r.further && <span className="note-i">{r.further}</span>}</span>] }))} />}
         <Row><Btn onClick={ucSetup} disabled={preview}>{!uc.has ? 'I get Universal Credit' : uc.shared ? 'Change or take away access' : 'Give my landlord access'}</Btn></Row>
       </Panel>}
-      {!ended && <Panel title="Your tenancy">
+      {!ended && <Panel title="Your tenancy" collapsible closed={!ending}>
         {ending ? <Gate tone="info" title={`Your tenancy ends on ${fD(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fD(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter 0808 800 4444."} Rent is due until then.</Gate>
           : <><p>You can end your tenancy by giving your landlord at least {END_RULES.tenantMonths} months' notice.</p><Row><Btn onClick={giveNotice} disabled={preview}>Give notice</Btn></Row></>}
       </Panel>}
-      {!ended && <Panel title="How we contact you">
+      {!ended && <Panel title="How we contact you" collapsible closed>
         <p>Channel: <b>{t.tenant.channel}</b> · format: <b>{t.tenant.format}</b></p>
         <Row><Btn onClick={contact} disabled={preview}>Change contact preferences</Btn></Row>
       </Panel>}
-      <Panel title="Messages and updates">
+      <Panel title="Messages and updates" collapsible closed>
         <Log empty="No messages." items={shared.map((a, i) => <li key={i}><time>{fT(a.t)}</time>{a.text}</li>)} />
       </Panel>
     </>

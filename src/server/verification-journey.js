@@ -174,7 +174,8 @@ export function makeJourney(db, h) {
       canPayDeposit: agreed && t.verify.stage === 'agreed' && dep.status !== 'protected' && dep.amount > 0,
       canPayRent: agreed && t.verify.stage === 'agreed' && !rent.paid && rent.enabled,
       credit: { screen: V.CREDIT_CHECK, testMode: !!credit.sandbox, answers: c, facts: c?.result ? V.creditFacts(c.result) : [], canRun: open && !c?.result && !c?.declined, canShare: open && !!c?.result && !c?.sharedAt, line: c ? V.creditLandlordLine(c) : null },
-      phases: [['details', 'Your details', true], ['checks', 'Your checks', sent], ['agreement', 'Sign the agreement', agr.signed], ['landlord', 'Your landlord signs', agreed], ['pay', 'Deposit and first rent', depositDone(t) && rent.paid]].map(([key, label, done]) => ({ key, label, done })),
+      // Short stage names, on one line each (Founder, 30 Dec 2026).
+      phases: [['details', 'Details', true], ['checks', 'Checks', sent], ['agreement', 'Sign', agr.signed], ['landlord', 'Landlord signs', agreed], ['pay', 'Pay', depositDone(t) && rent.paid]].map(([key, label, done]) => ({ key, label, done })),
       requireGuarantor: !!t.verify.requireGuarantor, ready: !!t.verify.reportReadyAt,
       summary: t.verify.reportStarted ? summaryFor(t) : null, summaryName: SUMMARY_NAME,
       preContract: clause16(t).map(d => ({ label: d.label, id: db.get(`SELECT id FROM documents WHERE tenancy_id = ? AND kind = ? AND status = 'current' ORDER BY created_at DESC LIMIT 1`, t.id, CLAUSE16.find(x => x[1] === d.label)[0])?.id })),

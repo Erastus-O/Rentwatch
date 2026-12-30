@@ -706,7 +706,12 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .tj-phases li.done span { background: var(--nok-color-text-success, #1a7f37); border-color: transparent; color: #fff; }
 .tj-phases li.now { color: var(--nok-color-text-primary); font-weight: 600; background: var(--nok-color-background-subtle, rgba(0,0,0,.06)); }
 .tj-phases li.now span { border-color: var(--nok-color-text-brand); color: var(--nok-color-text-brand); }
-@media (max-width: 700px) { .tj-phases { grid-template-columns: 1fr 1fr; } }
+.tj-phases li { white-space: nowrap; }
+/* Phones: one line for the current stage instead of the five-stage list (Founder, 30 Dec 2026). */
+.tj-phase-now { display: none; margin: var(--nok-space-3) 0; font-size: 14px; color: var(--nok-color-text-secondary); }
+.tj-phase-now b { color: var(--nok-color-text-primary); font-weight: 600; }
+@media (max-width: 700px) { .tj-phases { display: none; } .tj-phase-now { display: block; } }
+.tv-lead { margin: var(--nok-space-3) 0 var(--nok-space-2); }
 .ta-wrap { max-height: 60vh; overflow: auto; border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-radius-md, 8px); padding: var(--nok-space-3) var(--nok-space-4); background: var(--nok-color-background-default, #fff); }
 .ta-doc h3 { font-size: 15px; margin: var(--nok-space-3) 0 var(--nok-space-1); }
 .ta-doc p { margin: 0 0 var(--nok-space-1); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
@@ -860,3 +865,4 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .tv-under { margin-left: calc(280px + var(--nok-space-6)); }
 @media (max-width: 900px) { .tv-under { margin-left: 0; } }
 .tv-sp { margin-top: var(--nok-space-5); }
+.tv-pick { margin: var(--nok-space-2) 0; color: var(--nok-color-text-secondary); }
