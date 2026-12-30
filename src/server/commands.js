@@ -10,12 +10,16 @@ import {
   POLICY_TYPES, NOTIFY_METHODS, insuranceView, coversLegal,
   NOTICE, contactRestricted, journey, REMINDER_GAP_DAYS, UC_DECISION_LABEL, ucAccess, TRIGGER_MESSAGES, END_ROUTES, END_GROUNDS, END_RULES, earliestEnd, endingNow, DEDUCTIONS, INVENTORY_DEDUCTIONS, DEPOSIT_REPAY_DAYS, depositCanStart, depositSummary, triggerMessage,
 } from '../shared/domain.js';
+import { randomBytes } from 'node:crypto';
 import { uid, sha256, bad, conflict, HttpError } from './repo.js';
 import { inviteCode } from './auth.js';
 import { notifyOwner } from './settings.js';
 import { towards } from './receipts.js';
 
 const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+// A payment reference for bank transfers, made when the landlord leaves it blank (Founder, 29 Dec 2026: optional):
+// the tenant's surname and a short random part, as Get started does.
+const refFor = name => (String(name || '').split(/\s+/).pop().replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 8) || 'RENT') + '-' + randomBytes(3).toString('hex').toUpperCase();
 const need = (v, msg, max) => { const s = str(v, max); if (!s) throw bad(msg); return s; };
 const date = (v, msg) => { const s = str(v, 10); if (!isISODate(s)) throw bad(msg); return s; };
 const optDate = (v, msg) => { const s = str(v, 10); if (s && !isISODate(s)) throw bad(msg); return s; };
@@ -44,19 +48,23 @@ export function newTenancyDoc({ orgId, actorName, propertyId = null }) {
 // the # so it never reaches a server log.
 export function inviteMessage(t, code, expires, appUrl = '') {
   const link = `${appUrl || ''}/app#invite=${encodeURIComponent(code)}`;
-  return `${t.orgName} has invited you to see your rent account for ${t.address}.\n\nYour code is ${code}. It works once and expires ${fT(expires)}.\n\nJoin on the RentWatch tenant platform:\n${link}\n\nThe link fills in your code; you'll confirm the postcode of the home you rent.`;
+  // Short (Founder, 30 Dec 2026): who, the link, the code and when it expires. The link fills in the code.
+  return `${t.orgName} has invited you to your rent account for ${t.address}.\n\nJoin here:\n${link}\n\nYou'll need the postcode of the home. Your code is ${code}. It works once and expires ${fT(expires)}.`;
 }
 export function issueInvite(t, ctx) {
   const { db } = ctx;
   if (!ctx.user.verified) throw new HttpError(403, 'Verify your email before you invite a tenant.');
   // A tenancy held for tenant verification (src/server/verification.js) is invited before it starts.
   const verifying = ctx.verificationOn && t.verify?.required && t.verify.stage === 'awaiting_tenant';
-  if (t.status !== 'active' && !verifying) throw bad('Invite the tenant once the tenancy is active.');
+  // A tenancy from the landlord set-up (website /start, phase 2) is invited when the set-up completes, before the
+  // landlord confirms it in the app (the tenant then waits for the landlord to finish).
+  const fromSetup = t.status === 'draft' && t.fromOnboarding && !t.verify?.required;
+  if (t.status !== 'active' && !verifying && !fromSetup) throw bad('Invite the tenant once the tenancy is active.');
   if (t.tenantUser) throw bad('The tenant has already joined.');
   db.run('UPDATE invites SET cancelled_at = ? WHERE tenancy_id = ? AND used_at IS NULL AND cancelled_at IS NULL', now(), t.id);
   const code = ctx.fixedCode || inviteCode(), expires = now() + INVITE_HOURS * 36e5;
   db.run('INSERT INTO invites (hash, tenancy_id, channel, expires_at, created_at) VALUES (?,?,?,?,?)', sha256('invite:' + code), t.id, t.tenant.channel, expires, now());
-  t.invite = { expires, channel: t.tenant.channel, sentAt: now() };
+  t.invite = { expires, channel: t.tenant.channel, sentAt: now(), ...(ctx.fromSetup ? { fromSetup: true } : {}) };
   ctx.outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'invite', channel: t.tenant.channel, recipient: t.tenant.email || t.tenant.phone || 'post',
     subject: 'Your RentWatch invitation', body: inviteMessage(t, code, expires, ctx.appUrl), dedupe: 'invite:' + sha256(code) });
   ctx.audit(`Invitation sent by ${t.tenant.channel}. Any earlier invitation cancelled. Expires ${fT(expires)}.`);
@@ -106,10 +114,11 @@ export function setupStep(t, body, ctx) {
     const rent = money(d.rent, 'Enter the monthly rent.');
     const first = date(d.firstDue, 'Enter the first rent due date.');
     if (first < t.start) throw bad('The first due date must be on or after the start date.');
-    const ref = need(d.ref, 'Enter the payment reference the tenant uses.', 40);
+    const ref = str(d.ref, 40) || t.ref || refFor(t.tenant?.name);
     const deposit = money(d.deposit, 'Enter a valid deposit amount.', { min: 0, optional: true });
-    const cap = Math.floor(rent * 12 / 52 * 5);
-    if (deposit > cap) throw bad('The deposit is above the 5-week cap of ' + gbp(cap) + '.');
+    // Tenant Fees Act 2019: 5 weeks' rent, or 6 where the annual rent is £50,000 or more.
+    const cap = Math.floor(rent * 12 / 52 * (rent * 12 >= 5000000 ? 6 : 5));
+    if (deposit > cap) throw bad(`The deposit is above the ${rent * 12 >= 5000000 ? 6 : 5}-week cap of ${gbp(cap)}.`);
     const oa = money(d.openingAmount, 'Enter a valid opening arrears amount.', { min: 0, optional: true });
     if (oa > 0 && !str(d.openingSource)) throw bad('Say where the opening arrears figure comes from.');
     const dueDay = Number(first.slice(8, 10));
@@ -168,7 +177,9 @@ export function setupStep(t, body, ctx) {
     ctx.audit('Tenancy confirmed and activated. Monthly charges scheduled from ' + fD(t.firstDue) + '.');
     ctx.repo.sync(t);
     let invite = null;
-    if (t.sendInvite && ctx.user.verified) invite = issueInvite(t, ctx);
+    // Not again for a tenant who already joined, or whose set-up invitation (website /start) is still valid.
+    const setupInvite = t.invite?.fromSetup && t.invite.expires > now();
+    if (t.sendInvite && ctx.user.verified && !t.tenantUser && !setupInvite) invite = issueInvite(t, ctx);
     return { activated: true, invite };
   }
   t.setupStep = Math.max(t.setupStep || 0, s + 1);
@@ -666,7 +677,7 @@ export function transferTenancy(aid, body, { db, repo, outbox, actor }) {
   const firstDue = date(body.firstDue, 'Enter the first rent due date for the new home.');
   if (firstDue < move) throw bad('The first rent due date must be on or after the move date.');
   if (firstDue > addDays(move, 31)) throw bad('The first rent should fall due within a month of the move.');
-  const ref = need(body.ref, 'Enter the payment reference for the new home.', 40);
+  const ref = str(body.ref, 40) || A.ref || refFor(A.tenant?.name);
   const depositWay = oneOf(body.deposit, ['carry', 'separate'], 'Choose what happens to the deposit.');
   const deposit = depositWay === 'carry' ? A.deposit : money(body.depositAmount, 'Enter the deposit for the new home, or 0.', { min: 0, optional: true });
   const cap = Math.floor(rent * 12 / 52 * 5);
@@ -883,6 +894,24 @@ export function tenantHelp(t, body, ctx) {
   if (k === 'uc' && ucAccess(t) === 'none') t.uc = { ...(t.uc || {}), has: true, shared: false };
   ctx.audit('Tenant asked for help: ' + HELP[k] + '.' + (msg ? ` "${msg}"` : ''), 'shared');
 }
+// Settings (tenant platform, 30 Dec 2026): name and phone, with the contact channel and format. Text messages need a
+// phone number. The landlord sees the change in the shared activity.
+export function tenantDetails(t, body, ctx) {
+  const name = str(body.name, 120).replace(/\s+/g, ' ');
+  if (name.length < 2 || name.length > 80 || !/\p{L}/u.test(name)) throw bad('Enter your full name.');
+  const phone = str(body.phone, 40).replace(/\s+/g, ' ');
+  if (phone && (!/^\+?[0-9 ()-]{7,20}$/.test(phone) || phone.replace(/\D/g, '').length < 7)) throw bad('Enter a phone number with digits only, for example 07700 900123.');
+  const channel = body.channel == null ? t.tenant.channel : oneOf(body.channel, ['email', 'text', 'post'], 'Choose how we contact you.');
+  const format = body.format == null ? t.tenant.format : oneOf(body.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.');
+  if (channel === 'text' && !phone) throw bad('Add a mobile number to get text messages.');
+  const changed = [name !== t.tenant.name && 'name', phone !== (t.tenant.phone || '') && 'phone number', (channel !== t.tenant.channel || format !== t.tenant.format) && 'contact preferences'].filter(Boolean);
+  if (!changed.length) return { changed: [] };
+  Object.assign(t.tenant, { name, phone, channel, format });
+  if (ctx.user?.role === 'tenant') ctx.db.run('UPDATE users SET name = ? WHERE id = ?', name, ctx.user.id);
+  ctx.audit(`Tenant updated their ${changed.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`, 'shared');
+  return { changed };
+}
+
 export function tenantContact(t, body, ctx) {
   t.tenant.channel = oneOf(body.channel, ['email', 'text', 'post'], 'Choose a channel.');
   t.tenant.format = oneOf(body.format, ['standard', 'large print', 'easy read', 'translated'], 'Choose a format.');

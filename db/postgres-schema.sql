@@ -199,6 +199,13 @@ CREATE TABLE IF NOT EXISTS documents (
   uploaded_by TEXT NOT NULL, created_at BIGINT NOT NULL, notified_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS documents_tenancy ON documents(tenancy_id, kind, created_at);
+-- Who opened a tenant's details (src/server/views.js): the landlord's organisation or RentWatch staff, never the tenant.
+CREATE TABLE IF NOT EXISTS tenant_views (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, at BIGINT NOT NULL,
+  actor_role TEXT NOT NULL CHECK (actor_role IN ('landlord','staff')), actor_id TEXT NOT NULL, actor_name TEXT NOT NULL, what TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tenant_views_tenancy ON tenant_views(tenancy_id, at);
 CREATE TABLE IF NOT EXISTS listings (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY,
@@ -498,7 +505,7 @@ CREATE TABLE IF NOT EXISTS onboarding_drafts (
   id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, plan TEXT NOT NULL, doc TEXT NOT NULL, tenancies BIGINT NOT NULL,
   status TEXT NOT NULL, session TEXT, customer TEXT, subscription TEXT, email TEXT, period_end TEXT, org_id TEXT,
   user_id TEXT, code_hash TEXT, code_expires BIGINT, code_attempts BIGINT NOT NULL DEFAULT 0, code_sends BIGINT NOT NULL DEFAULT 0, code_sent_at BIGINT, verified_at BIGINT,
-  created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+  pay_status TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
 );
 
 -- lettings
@@ -679,7 +686,8 @@ CREATE TABLE IF NOT EXISTS google_logins (
   id_hash TEXT PRIMARY KEY,
   state_hash TEXT NOT NULL, nonce TEXT NOT NULL, verifier TEXT NOT NULL, redirect_uri TEXT NOT NULL,
   created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, used_at BIGINT,
-  user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT
+  user_id TEXT, handle_hash TEXT, handle_expires_at BIGINT, finished_at BIGINT,
+  intent TEXT, bind_hash TEXT, profile TEXT
 );
 
 -- verification
@@ -745,6 +753,35 @@ CREATE TABLE IF NOT EXISTS tv_deletions (
   id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, count BIGINT NOT NULL, rule TEXT NOT NULL, at BIGINT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS tv_agreements (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, seq BIGINT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('tenant_signed','withdrawn','final')),
+  template_version TEXT NOT NULL, terms_hash TEXT NOT NULL, doc_hash TEXT NOT NULL, content TEXT NOT NULL, tenant_name TEXT NOT NULL, tenant_signed_at BIGINT NOT NULL,
+  landlord_name TEXT, landlord_signed_at BIGINT, document_id TEXT, signer_user TEXT, tick_label TEXT, tick_version TEXT, unticked_default BIGINT, ip TEXT, user_agent TEXT,
+  deliveries TEXT, auth_method TEXT, decision_id TEXT, report_version BIGINT, final_hash TEXT, created_at BIGINT NOT NULL, UNIQUE (tenancy_id, seq)
+);
+CREATE TABLE IF NOT EXISTS tv_deposits (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, amount BIGINT NOT NULL, status TEXT NOT NULL CHECK (status IN ('started','protected','cancelled')),
+  provider TEXT NOT NULL, payment_ref TEXT NOT NULL UNIQUE, paid_at BIGINT, scheme TEXT, scheme_ref TEXT, transfer_ref TEXT, protected_at BIGINT, protect_by TEXT,
+  scheme_record TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_deposits_tenancy ON tv_deposits(tenancy_id, created_at);
+CREATE TABLE IF NOT EXISTS tv_assessments (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, report_version BIGINT, content TEXT NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tv_deliveries (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, item TEXT NOT NULL, label TEXT NOT NULL, hash TEXT, user_id TEXT NOT NULL, at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tv_deliveries_tenancy ON tv_deliveries(tenancy_id, at);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+
+-- landlordColumns (phase 1 of the landlord set-up)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS business_name TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS prs_registration TEXT;

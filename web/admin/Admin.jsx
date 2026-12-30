@@ -70,7 +70,7 @@ function Forgot({ onBack }) {
       <form className="ad-auth-card" onSubmit={submit} noValidate>
         <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         <h2 className="ad-h">Reset your password</h2>
-        <p className="ad-muted">Enter your staff email. We'll send a link that works once and expires in 30 minutes. You'll also need your authenticator app.</p>
+        <p className="ad-muted">The link works once and expires in 30 minutes. You'll also need your authenticator app.</p>
         <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
         {err && <p className="ad-err" role="alert">{err}</p>}
         {sent && <p className="ad-ok" role="status">If that email belongs to a staff account, we've sent a reset link. Check your inbox.</p>}
@@ -149,9 +149,9 @@ function Account() {
   };
   return (
     <form className="ad-card ad-account" onSubmit={submit} noValidate>
-      <p className="ad-muted">Use at least 12 characters; a password manager can make one. Changing it signs you out everywhere else.</p>
+      <p className="ad-muted">Changing it signs you out everywhere else.</p>
       <Input label="Current password" type="password" autoComplete="current-password" value={v.current} onChange={set('current')} required />
-      <Input label="New password" type="password" autoComplete="new-password" value={v.password} onChange={set('password')} required />
+      <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password} onChange={set('password')} required />
       <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm} onChange={set('confirm')} required />
       {msg && <p className={msg.err ? 'ad-err' : 'ad-ok'} role={msg.err ? 'alert' : 'status'}>{msg.text}</p>}
       <Button type="submit" disabled={busy}>Change password</Button>

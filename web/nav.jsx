@@ -10,17 +10,24 @@ import { MenuItem } from '@nokgridcore/ui/menu-item';
 import { Drawer } from '@nokgridcore/ui/drawer';
 import { Button } from '@nokgridcore/ui/button';
 import { bal } from '../src/shared/domain.js';
+import { tenantPage } from '../src/shared/tenant-platform.js';
 import { useApp } from './App.jsx';
 
 export const PAGES = [
-  ['portfolio', 'Portfolio', 'LayoutDashboard'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['inventories', 'Inventories', 'ClipboardCheck'],
+  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['portfolio', 'Portfolio', 'Building2'], ['tenants', 'Tenants', 'Users'], ['payments', 'Payments', 'Wallet'], ['analytics', 'Analytics', 'BarChart3'], ['marketplace', 'Marketplace', 'Store'], ['bookings', 'Bookings', 'CalendarDays'], ['inventories', 'Inventories', 'ClipboardCheck'],
   ['evidence', 'Evidence', 'ShieldCheck'],
   ['settings', 'Settings', 'Settings'],
 ];
-export const TENANT_PAGES = [['account', 'Rent account', 'Receipt'], ['homes', 'Homes to rent', 'Search']];
-// Shown only when the server has Lettings on (demo mode, test data).
-const LETTINGS_OWNER = ['lettings', 'Lettings', 'ClipboardList'];
+// The tenant platform (Founder, 30 Dec 2026): Dashboard, Rent account, Settings. Homes to rent is on the Dashboard
+// under Moving out once the tenancy is ending; the checks journey opens from the Dashboard's To do list.
+export const TENANT_PAGES = [['dashboard', 'Dashboard', 'LayoutDashboard'], ['rent-account', 'Rent account', 'Receipt'], ['settings', 'Settings', 'Settings']];
+const HOMES = ['homes', 'Homes to rent', 'Search'];
+// Shown only when the server has Lettings on (demo mode, test data). The landlord's Lettings applications are a tab of
+// Bookings (Founder, 29 Dec 2026), so landlords have no separate Lettings item.
 const LETTINGS_TENANT = ['applications', 'Applications', 'ClipboardList'];
+// No tenancy: homes (and applications where Lettings runs). Waiting for the landlord's set-up: nothing to open yet.
+const tenantItems = S => (!S.tenancy ? (S.lettings ? [LETTINGS_TENANT] : [HOMES]) : S.tenancy.setupWaiting ? [TENANT_PAGES[0]]
+  : [...TENANT_PAGES, ...(S.lettings && !S.tenancy.locked ? [LETTINGS_TENANT] : [])]);
 const initials = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
 
 // A link-style menu item: a real <a href="#…"> for keyboards and screen readers, handled in the page.
@@ -42,18 +49,18 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
   const page = ['tenancy', 'setup'].includes(ui.view) ? null : ui.view;
   return (
     <Sidebar className="sidebar" collapsed={collapsed} onCollapsedChange={onCollapsedChange} showBorder={false} aria-label="Main">
-      <SidebarHeader logo={<Logo height={30} />} title="RentWatch" showTitle={false} subtext={owner ? org.name : S.tenancy ? 'Tenant account' : 'Renter account'} showChevron={false} trailing={trailing} />
+      <SidebarHeader logo={<Logo height={30} />} title="RentWatch" showTitle={false} subtext={owner ? org.name : S.tenancy ? 'Tenant' : 'Renter account'} showChevron={false} trailing={trailing} />
       <SidebarContent>
         {owner ? (
           <SidebarGroup label="Landlord" showLabel>
-            {(S.lettings ? [...PAGES.slice(0, 5), LETTINGS_OWNER, ...PAGES.slice(5)] : PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={page === k || (k === 'portfolio' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
-              badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null })} />)}
+            {PAGES.map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={page === k || (k === 'bookings' && page === 'lettings') || (k === 'dashboard' && !page && !ui.tid) || (k === 'tenants' && !page && !!ui.tid)}
+              badge={k === 'tenants' && owing ? `${owing} owe` : undefined} badgeVariant="error" onSelect={() => nav(k, { lid: null, ...(k === 'bookings' ? { btab: 'viewings', lapp: null } : {}) })} />)}
           </SidebarGroup>
         ) : (
           <SidebarGroup label={S.tenancy ? 'Your tenancy' : 'Renting'} showLabel>
-            {(S.tenancy?.locked ? [['account', 'Your checks', 'ShieldCheck']] : S.lettings ? (S.tenancy ? [...TENANT_PAGES, LETTINGS_TENANT] : [LETTINGS_TENANT]) : TENANT_PAGES).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
-              active={k === 'homes' ? ui.view === 'homes' : k === 'applications' ? ui.view === 'applications' || !S.tenancy : ui.view !== 'homes' && ui.view !== 'applications'} onSelect={() => nav(k, { home: null })} />)}
+            {tenantItems(S).map(([k, l, icon]) => <Item collapsed={collapsed} key={k} href={'#' + k} label={l} icon={icon}
+              active={k === 'applications' ? ui.view === 'applications' || !S.tenancy : k === 'dashboard' ? ['dashboard', 'checks'].includes(tenantPage(ui.view)) : tenantPage(ui.view) === k} onSelect={() => nav(k, { home: null, from: null })} />)}
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>

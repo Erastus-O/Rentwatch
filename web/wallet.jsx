@@ -5,7 +5,7 @@ import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { Chip } from '@nokgridcore/ui/chip';
 import { SearchInput } from '@nokgridcore/ui/search-input';
-import { isPremium, gbp, fD, payLabel, PAY_FEES, CLEAR_DAYS, DISPUTE_FEE } from '../src/shared/domain.js';
+import { gbp, fD, payLabel } from '../src/shared/domain.js';
 import { api, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
@@ -55,16 +55,16 @@ export function Payments() {
   return (
     <>
       <div className="top">
-        <div><h1>Payments</h1><Note>Rent your tenants pay in RentWatch, and the money you move to your bank account.</Note></div>
+        <div><h1>Payments</h1><Note>Rent paid in RentWatch and your withdrawals.</Note></div>
         <Btn kind="primary" size="md" icon="Banknote" iconPosition="left" onClick={withdraw} disabled={!w.payout || w.available < 100 || (w.stripe && w.schedule?.interval !== 'manual')}>Withdraw</Btn>
       </div>
-      <Figs items={[
+      {!w.payments.length && !w.withdrawals.length && !w.available && !w.pending && !w.withdrawn ? <Note>Payment figures appear once a tenant pays rent in RentWatch.</Note> : <Figs items={[
         [gbp(w.available), 'Available to withdraw'],
         [gbp(w.pending), 'Clearing'],
         [gbp(w.receivedThisMonth), 'Received this month'],
         [gbp(w.withdrawn), 'Withdrawn to date'],
         w.disputed ? [gbp(w.disputed), 'Under dispute', true] : null,
-      ]} />
+      ]} />}
       {w.owed > 0 && <Gate tone="block" title={`You owe ${gbp(w.owed)} back`}>Disputed money had already been withdrawn. It will be taken from your next payments before anything is available to withdraw.</Gate>}
       {w.payout
         ? w.stripe && w.schedule?.interval !== 'manual' ? <Note className="note wallet-to">Stripe pays out to <b>{w.payout.holder} ••••{w.payout.last4}</b> automatically ({w.schedule.interval === 'daily' ? 'every working day' : w.schedule.interval === 'weekly' ? 'once a week' : 'once a month'}). <Btn kind="link" onClick={() => go('settings', { stab: 'payments' })}>Change in Settings</Btn></Note>
@@ -87,7 +87,7 @@ export function Payments() {
               cells: [fD(e.d), <span className="cell2"><button type="button" className="an-link" onClick={() => go('tenancy', { tid: e.t.id, tab: 'recovery', preview: false, step: null })}>{short(e.t.address)}</button><small>{e.t.tenant?.name}</small></span>,
                 e.src === 'DWP managed payment' ? 'Managed payment' : 'Arrears deduction', e.ref, gbp(-e.p)] }))} />
         </Panel>
-        <Note>Universal Credit is paid by the DWP into the bank account connected to your RentWatch account, not into this wallet. Each payment is added to the tenant's rent account automatically, and the tenant gets a receipt.</Note>
+        <Note>Paid by the DWP into your connected bank account, not this wallet, and added to the rent account automatically.</Note>
       </> : tab === 0 ? <>
         <div className="tf-bar">
           <div className="tf-search"><SearchInput size="md" value={ui.wq || ''} placeholder="Search by home, tenant or method" aria-label="Search payments" onChange={e => setUI({ wq: e.target.value })} showClear={!!ui.wq} onClear={() => setUI({ wq: '' })} /></div>
@@ -110,8 +110,6 @@ export function Payments() {
             }))} />
           <p className="note tbl-count">Showing {list.length} of {w.payments.length} payments</p>
         </Panel>
-        <Note>Payments clear before you can withdraw them: pay by bank in {CLEAR_DAYS.bank} day, cards in {CLEAR_DAYS.card} days. {isPremium(ctx.org.billing) ? 'On Premium, RentWatch covers the processing fee, so you receive the full amount. ' : 'The provider fee is only what the payment provider charges to process each payment, and RentWatch adds nothing; on Premium, RentWatch covers it. '}The fee is never charged to the tenant. The rates: {gbp(PAY_FEES.bank.fixed)} for pay by bank; {PAY_FEES.card.pct}% plus {gbp(PAY_FEES.card.fixed)} for cards. Each payment is already on the tenant's rent account.</Note>
-        <Note>Disputes: if a tenant's bank disputes a card payment, the money is taken back while the bank decides. The payment comes off the rent account until then. If the bank decides for you, it comes back. If not, it stays off and a {gbp(DISPUTE_FEE)} fee is charged. You may be asked for evidence such as the tenancy agreement and rent statement.</Note>
       </> : (
         <Panel>
           <DataTable label="Withdrawals" empty="No withdrawals yet."
@@ -120,7 +118,8 @@ export function Payments() {
               <span className="an-stack"><Tag c={WD[x.status][1]}>{WD[x.status][0]}</Tag><span className="note-i">{x.status === 'paid' ? `Arrived ${fD(x.arrives)}` : `Arrives by ${fD(x.arrives)}`}</span></span>, x.by || '—'] }))} />
         </Panel>
       )}
-      <Note className="note foot-note">The money is held by the regulated payment provider on your behalf, not by RentWatch.{ctx.demo ? ' Demo: payments and withdrawals are simulated; no money moves.' : ''}</Note>
+      {/* Fee, clearing, dispute and "held by the provider" notes removed (Founder, 29 Dec 2026). */}
+      {ctx.demo && <Note className="note foot-note">Demo: payments and withdrawals are simulated; no money moves.</Note>}
     </>
   );
 }

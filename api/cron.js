@@ -20,6 +20,8 @@ export default async function handler(req, res) {
   await step('outbox', () => d.outbox.process());
   await step('stripe inbox', () => d.collections.processInbox());
   await step('reconcile', () => d.collections.reconcile());
+  // Set-up records (Get started): deleted 30 days after last use (privacy notice v0.5, s.8).
+  await step('set-up retention', () => d.onboarding.sweep());
   // Lettings applicant-data retention (CLO DPIA section 7): does nothing until the periods are approved (R.APPLICANT_RETENTION).
   if (d.lettings) await step('lettings retention', () => d.lettings.retentionSweep());
   // Tenant verification (only where released and VERIFY_DOC_KEY is set): Right to Rent follow-up reminders to the

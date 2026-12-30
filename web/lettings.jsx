@@ -308,7 +308,8 @@ function nextForTenant(a) {
 }
 
 /* =================================== landlord =================================== */
-export function LandlordLettings() {
+// embedded: shown as the Applications tab of Bookings, which gives the page its title and the mode notice.
+export function LandlordLettings({ embedded = false } = {}) {
   const { ui, setUI } = useApp();
   const { L, err, act, dialog } = useLettings();
   if (err) return <Banner>{err}</Banner>;
@@ -318,9 +319,10 @@ export function LandlordLettings() {
   const A = L.applications;
   if (L.mode === 'applications') return (
     <>
-      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts, from renters who viewed the home (or recorded why they could not). You review each one and decide with written reasons; nothing is decided automatically.</Note></div></div>
-      <TestMode who="landlord" L={L} />
-      <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />
+      {/* The mode notice sits above the title (Founder, 29 Dec 2026). */}
+      {!embedded && <TestMode who="landlord" L={L} />}
+      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts. You decide each one, with written reasons.</Note></div></div>}
+      {!A.length ? <Note>Application figures appear once a renter applies to one of your live adverts.</Note> : <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />}
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
           rows={A.map(a => ({ key: a.id, label: 'Open application for ' + a.title, onOpen: () => setUI({ lapp: a.id }), cells: [<b>{a.title}</b>, a.people.find(p => p.role === 'lead')?.name, <StatusTag map={R.APP_STATUS} k={a.status} />, fT(a.updatedAt)] }))} />
@@ -329,9 +331,9 @@ export function LandlordLettings() {
   );
   return (
     <>
-      <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts: reservation, checks, the assessment report, your decision, the agreement and move-in. You decide; nothing is decided automatically.</Note></div></div>
-      <TestMode who="landlord" L={L} />
-      <Figs items={[[A.filter(a => ['initiated', 'reservation_pending'].includes(a.status)).length, 'New interest'], [A.filter(a => ['submitted', 'reviewing', 'info_required', 'conditional'].includes(a.status)).length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.tenancy && !['commenced', 'cancelled'].includes(a.tenancy.stage)).length, 'Agreements in progress'], [A.filter(a => a.tenancy?.stage === 'commenced').length, 'Started']]} />
+      {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts: reservation, checks, the assessment report, your decision, the agreement and move-in. You decide; nothing is decided automatically.</Note></div></div>}
+      {!embedded && <TestMode who="landlord" L={L} />}
+      {!A.length ? <Note>Application figures appear once a renter applies to one of your live adverts.</Note> : <Figs items={[[A.filter(a => ['initiated', 'reservation_pending'].includes(a.status)).length, 'New interest'], [A.filter(a => ['submitted', 'reviewing', 'info_required', 'conditional'].includes(a.status)).length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.tenancy && !['commenced', 'cancelled'].includes(a.tenancy.stage)).length, 'Agreements in progress'], [A.filter(a => a.tenancy?.stage === 'commenced').length, 'Started']]} />}
       <Panel title="Applications">
         <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Applicants apply from your live adverts."
           rows={A.map(a => ({ key: a.id, label: 'Open application for ' + a.title, onOpen: () => setUI({ lapp: a.id }), cells: [<b>{a.title}</b>, a.people.find(p => p.role === 'lead')?.name, <StatusTag map={R.APP_STATUS} k={a.status} />, fT(a.updatedAt)] }))} />
@@ -387,7 +389,7 @@ function LandlordApp({ a, L, act, dialog, back }) {
       </Panel>}
 
       {rep && <Panel title={`Assessment report, version ${a.report.version}`} intro={`${R.POLICIES[rep.policyVersion]?.label || rep.policyVersion}. Facts and figures only: no score, ranking or prediction.`}>
-        <Figs items={[[rep.verifiedGrossPence ? gbp(rep.verifiedGrossPence) : 'Not verified', 'Verified gross income a year'], [gbp(rep.requiredGrossPence), 'Policy figure (30 × rent)'], [rep.grossRatio ? rep.grossRatio.toFixed(2) + '×' : '—', 'Income to annual rent'], [rep.rentShareGross ? (rep.rentShareGross * 100).toFixed(1) + '%' : '—', 'Rent as a share of income'], [rep.marginPence != null ? gbp(rep.marginPence) : '—', 'Above or below the figure', rep.marginPence < 0]]} />
+        <Figs items={[rep.verifiedGrossPence ? [gbp(rep.verifiedGrossPence), 'Verified gross income a year'] : ['—', 'Verified gross income a year', false, 'Not verified yet'], [gbp(rep.requiredGrossPence), 'Policy figure (30 × rent)'], [rep.grossRatio ? rep.grossRatio.toFixed(2) + '×' : '—', 'Income to annual rent', false, rep.grossRatio ? '' : 'Needs verified income'], [rep.rentShareGross ? (rep.rentShareGross * 100).toFixed(1) + '%' : '—', 'Rent as a share of income', false, rep.rentShareGross ? '' : 'Needs verified income'], [rep.marginPence != null ? gbp(rep.marginPence) : '—', 'Above or below the figure', rep.marginPence < 0, rep.marginPence != null ? '' : 'Needs verified income']]} />
         <KeyVals items={[['Affordability', rep.affordability.replace(/_/g, ' ').toLowerCase()], ['Identity', rep.identity.toLowerCase()], ['Right to rent', rep.rightToRent.toLowerCase()], ['Credit', rep.credit.replace(/_/g, ' ').toLowerCase()], ['Rental history', rep.rentalHistory.toLowerCase() + (rep.rentalHistory === 'UNAVAILABLE' ? ' (not adverse)' : '')], ['Completeness', rep.completeness.toLowerCase()],
           ['Missing', rep.missingFacts.length ? rep.missingFacts.join(', ').replace(/_/g, ' ') : 'nothing'], ['Alternatives to consider', rep.alternatives.length ? rep.alternatives.join(', ').replace(/_/g, ' ').toLowerCase() : 'none']]} />
         {L.aiSwitch && <Advice a={a} act={act} />}
@@ -449,7 +451,9 @@ function ApplicationDecision({ a, act }) {
   const reasons = R.APPLICATION_REASONS.filter(r => r[2] === outcome);
   const submit = () => act(() => api('POST', `/api/lettings/applications/${a.id}/decisions`, { outcome, reasonCodes: codes, explanation: v.explanation, consideredAlternatives: v.alternatives }, { 'If-Match': `"${a.rev}"`, 'Idempotency-Key': newKey() }), 'Decision recorded. The applicant has been told.');
   return (
-    <Panel title="Your decision" intro="Decide on this application alone, from what it contains. Write to the applicants. Do not describe one person's income, history or circumstances in a way that another person on the application would not already know. Decisions must not rest on a protected characteristic, children or receiving benefits.">
+    <Panel title="Your decision" intro="Decide on this application alone, from what it contains.">
+      {/* The rules for deciding, wording unchanged, beside the decision (Founder, 30 Dec 2026). */}
+      <Details summary="Rules for deciding">Write to the applicants. Do not describe one person's income, history or circumstances in a way that another person on the application would not already know. Decisions must not rest on a protected characteristic, children or receiving benefits.</Details>
       <div className="lt-choices" role="radiogroup" aria-label="Decision">
         {R.APPLICATION_OUTCOMES.map(([k, l]) => <Radio key={k} className="lt-choice" label={l} name={'out' + a.id} checked={outcome === k} onChange={() => { setOutcome(k); setCodes([]); }} />)}
       </div>

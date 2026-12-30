@@ -10,7 +10,7 @@ import {
 } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, StepProgress, Details } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC, viewDocument } from './documents.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
@@ -88,7 +88,7 @@ function visitDialog(ctx, t, r) {
     fields: [
       { name: 'visited', label: 'Date of the visit', type: 'date', required: true, value: repairVisit(r).date <= T0() ? repairVisit(r).date : T0() },
       ...(final ? [] : [{ name: 'outcome', label: 'What happened', type: 'select', required: true, value: 'fixed', options: [['fixed', 'Fixed during the visit'], ['quote', 'More work is needed: the tradesperson quoted']] }]),
-      { name: 'work', label: 'Work done, or work needed', type: 'textarea', required: true, height: 100, help: 'For example "Replaced the tap washer and dried out the cupboard".' },
+      { name: 'work', label: 'Work done, or work needed', type: 'textarea', required: true, height: 100 },
       ...(final ? [] : [{ name: 'amount', label: 'Quote for the further work (£, only if more work is needed)', type: 'number', attrs: { min: 1, step: '0.01' } }]),
       { name: 'reportRef', label: 'Job sheet or report reference (optional)' },
       { node: <FilePick label="Report or photos (optional)" onPick={f => { file = f; }} /> },
@@ -157,7 +157,7 @@ const actionFor = (ctx, t, r, size = 'xs') => (
 );
 
 /* ---------- the list ---------- */
-export function RepairList({ ctx, homes, onBook, onOpen }) {
+export function RepairList({ ctx, homes, onBook, onOpen, add }) {
   const { ui, setUI, go } = ctx;
   const all = homes.flatMap(t => (t.repairs || []).map(r => ({ t, r })));
   const f = FILTERS.some(x => x[0] === ui.repF) ? ui.repF : 'open';
@@ -175,12 +175,14 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
   const spent = all.filter(x => (x.r.order?.paidAt || 0) > Date.now() - 365 * 864e5).reduce((n, x) => n + totalPaid(x.r), 0);
   return (
     <>
-      <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />
-      <div className="tf-bar">
+      {!all.length ? <Note>Repair figures appear once a tenant reports a repair or you book one.</Note> : <Figs items={[[reported, 'Reported by tenants', reported > 0], [open, 'Visits booked'], [quotes, 'Quotes to approve', quotes > 0], [gbp(spent), 'Spent on repairs this year']]} />}
+      <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.repQ || ''} placeholder="Search by home, tenant, problem or reference" aria-label="Search repairs"
             onChange={e => setUI({ repQ: e.target.value })} showClear={!!ui.repQ} onClear={() => setUI({ repQ: '' })} />
         </div>
+        {add}
+        <div className="tf-break" />
         <div className="chips" role="group" aria-label="Show repairs">
           {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${all.filter(x => inFilter(k, x.r)).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ repF: k })} />)}
         </div>
@@ -206,7 +208,8 @@ export function RepairList({ ctx, homes, onBook, onOpen }) {
           })} />
         <p className="note tbl-count">Showing {rows.length} of {all.length} repair{all.length === 1 ? '' : 's'}</p>
       </Panel>
-      <Note>Repairs are carried out by insured tradespeople from the RentWatch panel; gas work by a Gas Safe registered engineer. You approve any extra cost before it's done. Landlords must keep the structure, heating, hot water, water, gas and electrics in repair: check current GOV.UK guidance on repairs in rented homes.</Note>
+      {/* Wording unchanged, one click away (Founder, 30 Dec 2026). */}
+      <Details summary="Repairs and your duties"><Note>Repairs are carried out by insured tradespeople from the RentWatch panel; gas work by a Gas Safe registered engineer. You approve any extra cost before it's done. Landlords must keep the structure, heating, hot water, water, gas and electrics in repair: check current GOV.UK guidance on repairs in rented homes.</Note></Details>
     </>
   );
 }
@@ -255,8 +258,8 @@ export function RepairFlow({ homes, done, pre }) {
       <div className="top"><div>
         <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={done}>Back</Btn>
         <h1>{rep ? 'Book the reported repair' : 'Book a repair'}</h1>
-        <ol className="stepnames" aria-label="Steps">{STEPS.map((s, k) => <li key={s} className={k < b.step ? 'done' : k === b.step ? 'now' : ''} aria-current={k === b.step ? 'step' : undefined}>{k + 1}. {s}</li>)}</ol>
       </div></div>
+      <StepProgress steps={STEPS} at={b.step} label="Booking progress" />
 
       {b.step === 0 && (
         <Panel title="What needs fixing?">

@@ -55,7 +55,8 @@ export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, 
     business_profile: { name, product_description: 'Residential rent collected through RentWatch', mcc: '6513' },
     capabilities: { card_payments: { requested: true }, transfers: { requested: true }, bacs_debit_payments: { requested: true }, pay_by_bank_payments: { requested: true } },
   });
-  const onboardingLink = acct => call('POST', '/account_links', { account: acct, type: 'account_onboarding', refresh_url: `${publicUrl}/app#settings?stripe=refresh`, return_url: `${publicUrl}/app#settings?stripe=return` });
+  // Back to Settings by default; the website set-up (src/server/onboarding.js) passes its own /start addresses.
+  const onboardingLink = (acct, { returnUrl, refreshUrl } = {}) => call('POST', '/account_links', { account: acct, type: 'account_onboarding', refresh_url: refreshUrl || `${publicUrl}/app#settings?stripe=refresh`, return_url: returnUrl || `${publicUrl}/app#settings?stripe=return` });
   const dashboardLink = acct => call('POST', `/accounts/${acct}/login_links`, {});
   const getAccount = acct => call('GET', `/accounts/${acct}`);
   // The landlord's configuration: how often Stripe pays out, and the text on the tenant's bank statement.

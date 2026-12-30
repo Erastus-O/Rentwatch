@@ -1,6 +1,7 @@
 // Sign in, sign up, recovery and tenant invitation screens: one short, centred form at a time, with the
 // way to the other screens in the top bar and under the form.
 import { useState } from 'react';
+import { pwStrength, PW_TIPS } from './password.js';
 import { Icon } from '@nokgridcore/ui/icon';
 import { Logo } from './brand/logo.jsx';
 import { siteOrigin } from './hosts.js';
@@ -17,7 +18,7 @@ const GROUP = { mfa: 'signin', recover: 'signin', 'recover-sent': 'signin', rese
 // Working data for the access flow lives in memory only, never in storage.
 const A_ = {};
 
-// The published terms and privacy notice on the website (version 0.3, 30 December 2026). They open in a new tab so the
+// The published terms and privacy notice on the website (version 0.5, 30 December 2026). They open in a new tab so the
 // form keeps what has been typed.
 const LEGAL = () => `${siteOrigin()}/`;
 const LegalLink = ({ to, children }) => <a href={LEGAL() + '#' + to} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -40,6 +41,7 @@ export async function takeEmailLink(v) {
 const GOOGLE_MESSAGES = {
   unknown: 'There is no RentWatch account for that Google email. Landlords create an account with Start free trial; tenants join with the invitation from their landlord.',
   unverified: 'Google has not verified that email address. Sign in with your email and password instead.',
+  unconfirmed: 'Verify your RentWatch email address first, then you can sign in using Google. Sign in with your email and password for now.',
   mismatch: 'That Google account is not the one linked to this RentWatch account. Sign in with your email and password.',
   expired: 'That Google sign-in expired or was already used. Try again.',
   cancelled: 'Google sign-in was cancelled.',
@@ -59,20 +61,8 @@ async function takeGoogleReturn(v) {
   } catch (e) { return { access: 'signin', message: e.message }; }
 }
 
-// Password strength. Only the length is required (the server checks it too); the rest is advice.
-const PW_TIPS = [
-  [p => p.length >= 10, 'Use at least 10 characters.'],
-  [p => /\d/.test(p), 'Add a number.'],
-  [p => /[^A-Za-z0-9]/.test(p), 'Add a symbol, such as ! or #.'],
-  [p => /[a-z]/.test(p) && /[A-Z]/.test(p), 'Mix capital and small letters.'],
-  [p => p.length >= 14, 'Longer is stronger: try 14 characters or more.'],
-];
-export function pwStrength(p = '') {
-  const score = PW_TIPS.filter(([ok]) => ok(p)).length;
-  const tone = !p ? 'empty' : p.length < 10 ? 'weak' : score >= 4 ? 'strong' : 'fair';
-  const tip = tone === 'strong' ? 'Strong password.' : PW_TIPS.find(([ok]) => !ok(p))?.[1];
-  return { score, tip, tone };
-}
+// Password strength (web/password.js, shared with the website's set-up page).
+export { pwStrength };
 function Meter({ value }) {
   const { score, tip, tone } = pwStrength(value);
   if (!value) return null;
@@ -142,6 +132,19 @@ const GoogleG = () => (
   </svg>
 );
 
+// "This invitation isn't for me": asks first (Founder, 30 Dec 2026), because cancelling can't be undone and a landlord
+// testing the link could cancel the real tenant's invitation. Shown on Is this you? and Your details.
+function RejectInvite({ label = "This invitation isn't for me" }) {
+  const { openDialog, toast, setUI } = useApp();
+  return <Btn kind="tertiary" onClick={() => openDialog({
+    title: 'Cancel this invitation?', ok: 'Yes, cancel the invitation', cancel: 'No, go back', danger: true, k: 'reject-invite', fields: [],
+    intro: <p>Only do this if the invitation isn't meant for you. The code stops working straight away and the landlord is told, so they can check the details and send a new one. If you're the tenant, go back and create your account instead.</p>,
+    submit: async () => {
+      try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; setUI({ access: 'invite' }); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
+    },
+  })}>{label}</Btn>;
+}
+
 export function Access() {
   const { ui, setUI, refresh, toast, demo, openDialog, lettings, lettingsMode, google } = useApp();
   // Lettings: a renter account to apply for homes. In the demo ('full') the same account later holds the rent account;
@@ -174,7 +177,7 @@ export function Access() {
       onSubmit={async (v, raw) => {
         const r = await api('POST', '/api/auth/signin', { email: v.email, password: raw.password });
         if (r.mfa) { A_.pending = r.pending; A_.mfaCode = r.demo?.code || null; A_.method = r.method || 'email'; A_.enrol = r.enrol || null; to('mfa'); return; }
-        setUI({ view: 'portfolio', preview: false }); await refresh();
+        setUI({ view: 'dashboard', preview: false }); await refresh();
       }}>
     </Form>
   );
@@ -186,7 +189,7 @@ export function Access() {
       fields={[{ name: 'code', label: '6-digit code', required: true, attrs: { inputMode: 'numeric', autoComplete: 'one-time-code' } }]}
       onSubmit={async v => {
         await api('POST', '/api/auth/mfa', { pending: A_.pending, code: v.code });
-        A_.pending = A_.mfaCode = A_.enrol = null; setUI({ view: 'portfolio', preview: false }); await refresh();
+        A_.pending = A_.mfaCode = A_.enrol = null; setUI({ view: 'dashboard', preview: false }); await refresh();
       }}>
       <Btn kind="secondary" size="md" className="auth-alt" onClick={() => to('signin')}>Back</Btn>
     </Form>
@@ -209,7 +212,7 @@ export function Access() {
         { name: 'password', label: 'Password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
         { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
       ]}
-      terms={<>By creating an account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.3, 30 December 2026) and how RentWatch uses personal information, as set out in the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
+      terms={<>By creating an account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.5, 30 December 2026) and how RentWatch uses personal information, as set out in the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
       onSubmit={async (v, raw) => {
         // Pressing the button is the acceptance described under it.
         const r = await api('POST', '/api/auth/signup', { name: v.name, email: v.email, password: raw.password, confirm: raw.confirm, terms: true, privacy: true });
@@ -253,12 +256,41 @@ export function Access() {
   );
   if (a === 'invite') form = (
     <Form key="invite" title="Join your rent account" submitLabel="Check invitation"
-      intro={<p className="auth-sub">Enter the code from your landlord's email or text. We check your address before showing any details.</p>}
+      intro={<p className="auth-sub">Use the code your landlord sent you.</p>}
       fields={[{ name: 'code', label: 'Invitation code', required: true, value: (() => { try { return sessionStorage.getItem('rw_invite_code') || ''; } catch { return ''; } })(), attrs: { autoComplete: 'off', placeholder: 'ABCD-1234' } }, { name: 'postcode', label: 'Postcode of the home you rent', required: true, attrs: { autoComplete: 'postal-code' } }]}
       onSubmit={async v => { const r = await api('POST', '/api/invites/check', { code: v.code, postcode: v.postcode }); Object.assign(A_, { invite: r.invite, code: v.code, postcode: v.postcode }); to('invite-confirm'); }}
       after={demo && <Note>Demo: code MRGN-4567 for Morgan Reid, postcode LS3 1HS. If it has expired, the landlord can reissue it from the tenancy page.</Note>} />
   );
-  if (a === 'invite-confirm') {
+  if (a === 'invite-confirm' && A_.invite?.journey === 'full') {
+    // The full tenant journey (landlord set-up tenancies), phase 1 of 3: your details. The email comes from the
+    // invitation and can't be changed here; the account is created, then the checks follow.
+    const iv = A_.invite;
+    form = (
+      <Form key="tj" title="Your details" submitLabel="Create my account and continue"
+        intro={<div className="whois"><p><b>{iv.address}, {iv.postcode}</b></p><p>Rent {gbp(iv.rent)} a month. Landlord: {iv.landlord}.</p></div>}
+        fields={[
+          { name: 'firstName', label: 'First name', required: true, attrs: { autoComplete: 'given-name', maxLength: 60 } },
+          { name: 'lastName', label: 'Last name', required: true, attrs: { autoComplete: 'family-name', maxLength: 60 } },
+          { name: 'email', label: 'Email address', type: 'email', value: iv.email || '', help: 'Ask your landlord if this is wrong.', attrs: { readOnly: true, 'aria-readonly': true, autoComplete: 'email' } },
+          { name: 'phone', label: 'Phone number (optional)', type: 'tel', attrs: { autoComplete: 'tel', inputMode: 'tel', maxLength: 30 } },
+          { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
+          { name: 'confirm', label: 'Password again', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
+          { name: 'terms', type: 'checkbox', label: 'I\u2019m 18 or over, I accept the terms and I have read the privacy notice' },
+        ]}
+        terms={<>Read the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
+        onSubmit={async (v, raw) => {
+          if (!v.terms) throw new Error('Tick to confirm you are 18 or over, you accept the terms and you have read the privacy notice.');
+          try {
+            await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, firstName: v.firstName, lastName: v.lastName, phone: v.phone, password: raw.password, confirm: raw.confirm, terms: true });
+            try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
+            for (const k of Object.keys(A_)) delete A_[k];
+            setUI({ access: 'tenant' }); await refresh();
+          } catch (e) { if (/valid|expired/.test(e.message) && !/email/i.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
+        }}>
+        <RejectInvite />
+      </Form>
+    );
+  } else if (a === 'invite-confirm') {
     const iv = A_.invite;
     if (!iv) { setTimeout(() => to('invite')); return null; }
     form = (
@@ -269,17 +301,15 @@ export function Access() {
           { name: 'password', label: 'Create a password', type: 'password', required: true, meter: true, attrs: { autoComplete: 'new-password', placeholder: 'At least 10 characters' } },
           { name: 'confirm', label: 'Confirm password', type: 'password', required: true, attrs: { autoComplete: 'new-password' } },
         ]}
-        terms={<>By creating your account, you accept the <LegalLink to="terms">RentWatch terms of use</LegalLink> (version 0.3, 30 December 2026, including Part C for tenants) and the <LegalLink to="privacy">privacy notice</LegalLink>. RentWatch is free for tenants.</>}
+        terms={<>By creating your account, you confirm you are 18 or over, accept the <LegalLink to="terms">terms of use</LegalLink> (Part C is for tenants) and have read the <LegalLink to="privacy">privacy notice</LegalLink>.</>}
         onSubmit={async (v, raw) => {
           try {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
             for (const k of Object.keys(A_)) delete A_[k];
-            await refresh();
+            setUI({ access: 'tenant' }); await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
         }}>
-        <Btn kind="tertiary" onClick={async () => {
-          try { await api('POST', '/api/invites/reject', { code: A_.code, postcode: A_.postcode }); A_.invite = null; to('invite'); toast('Thanks. The invitation is cancelled and the landlord has been told.'); } catch (e) { toast(e.message); }
-        }}>This isn't me</Btn>
+        <RejectInvite label="This isn't me" />
       </Form>
     );
   }
@@ -287,7 +317,7 @@ export function Access() {
   const resetDemo = () => openDialog({
     title: 'Reset the demo?', ok: 'Reset',
     intro: <p>This deletes everything on this demo server and restores the fictional Leeds account.</p>,
-    submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'portfolio' }); toast('Demo reset'); } catch (e) { return e.message; } },
+    submit: async () => { try { await api('POST', '/api/demo/reset'); setUI({ access: 'signin', view: 'dashboard' }); toast('Demo reset'); } catch (e) { return e.message; } },
   });
 
   // The other way in, under an "or" divider: what the social sign-in buttons are in other products.

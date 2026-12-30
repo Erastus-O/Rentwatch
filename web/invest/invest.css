@@ -35,3 +35,4 @@
 .ad-kpis b span.iv-up { color: var(--nok-color-text-success); } .ad-kpis b span.iv-down { color: var(--nok-color-text-error); }
 .iv-op .ad-muted svg { display: inline; vertical-align: -2px; }
 .iv-h { font-size: 18px; margin: 0; }
+.iv-auth-label { margin: 0; font-size: 13px; color: var(--nok-color-text-warning); background: var(--nok-color-background-warning); border: 1px solid var(--nok-color-border-warning); border-radius: 10px; padding: 8px 12px; }

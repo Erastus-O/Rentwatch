@@ -7,6 +7,7 @@ import { isPremium, londonStamp, slotText, blockSlots, VIEW_SLOT_MINS, VIEW_STAT
 import { api } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, Fields, useValues, PremiumGate } from './ui.jsx';
+import { availabilityText } from '../src/shared/availability.js';
 import { ListingCard, ListingPhoto, ListingFacts, Features, StatusTag, PhotoManager, where } from './listing.jsx';
 
 // Viewings still to come for a listing.
@@ -63,19 +64,23 @@ export function Marketplace() {
 
   return (
     <>
-      <div className="top">
-        <div><h1>Marketplace</h1><Note>Advertise homes to rent. Live adverts appear on the RentWatch website and in the tenant app, where renters can ask a question or book a viewing in the times you open.</Note></div>
-        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
-      </div>
+      {/* The Premium notice sits above the title (Founder, 29 Dec 2026). */}
       {!premium && <PremiumGate what="Listing homes" go={go} />}
-      <Figs items={[
+      <div className="top">
+        <div><h1>Marketplace</h1><Note>Live adverts appear on the RentWatch website and in the tenant app.</Note></div>
+      </div>
+      {!L.length ? <Note>Advert, enquiry and viewing figures appear once you create a listing.</Note> : <Figs items={[
         [L.filter(l => l.status === 'live').length, 'Live adverts'],
         [L.filter(l => l.status === 'draft').length, 'Drafts'],
         [all.filter(x => x.e.status === 'new').length, 'New enquiries', all.some(x => x.e.status === 'new')],
         [L.reduce((n, l) => n + upcoming(l).length, 0), 'Viewings booked'],
-      ]} />
-      <div className="chips" role="group" aria-label="Filter listings">
-        {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${k === 'all' ? L.length : L.filter(x => x.status === k).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ mf: k })} />)}
+      ]} />}
+      {/* New listing sits on the filter row (Founder, 29 Dec 2026). */}
+      <div className="mk-bar">
+        <div className="chips" role="group" aria-label="Filter listings">
+          {FILTERS.map(([k, l]) => <Chip key={k} label={`${l} (${k === 'all' ? L.length : L.filter(x => x.status === k).length})`} appearance={f === k ? 'selected' : 'outline'} aria-pressed={f === k} onClick={() => setUI({ mf: k })} />)}
+        </div>
+        <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={create} disabled={!premium}>New listing</Btn>
       </div>
       {shown.length ? (
         <div className="lgrid">
@@ -104,8 +109,8 @@ function fieldsFor(l, tenancies) {
     { name: 'title', label: 'Advert title', required: true, value: l.title, full: true, attrs: { maxLength: 90 } },
     { name: 'type', label: 'Type of home', type: 'select', required: true, value: l.type, options: PROPERTY_TYPES },
     { name: 'furnished', label: 'Furnishing', type: 'select', value: l.furnished || 'unfurnished', options: FURNISHING },
-    { name: 'area', label: 'Area', required: true, value: l.area, help: 'For example "Headingley, Leeds". The street address is not shown.' },
-    { name: 'district', label: 'Postcode district', required: true, value: l.district, help: 'The first half of the postcode, such as LS6.' },
+    { name: 'area', label: 'Area', required: true, value: l.area, help: 'The street address is not shown.' },
+    { name: 'district', label: 'Postcode district', required: true, value: l.district, help: 'The first half of the postcode.' },
     { name: 'bedrooms', label: 'Bedrooms', type: 'number', required: true, value: l.bedrooms ?? '', help: '0 for a studio.' },
     { name: 'bathrooms', label: 'Bathrooms', type: 'number', value: l.bathrooms ?? '' },
     { name: 'rent', label: 'Rent a month (£)', required: true, value: toPounds(l.rent), help: 'One fixed price. You cannot accept offers above it.' },
@@ -118,7 +123,7 @@ function fieldsFor(l, tenancies) {
       ...Object.entries(AMENITIES).map(([k, d]) => ({ name: 'am_' + k, label: d.label, type: 'select', value: a[k] || '', options: [['', 'Not said'], ...d.options] })),
       ...AMENITY_EXTRAS.map(([k, label]) => ({ name: 'ex_' + k, label, type: 'checkbox', value: (a.extras || []).includes(k) })),
     ]; })(),
-    { name: 'features', label: 'Other features, separated by commas', value: (l.features || []).join(', '), full: true, help: 'For example: Near the station, South-facing, Recently refurbished.' },
+    { name: 'features', label: 'Other features, separated by commas', value: (l.features || []).join(', '), full: true },
     { name: 'description', label: 'Description', type: 'textarea', required: true, value: l.description, height: 150, help: 'Describe the home. Do not exclude people on benefits or with children.' },
     { name: 'bills', label: 'Bills are included in the rent', type: 'checkbox', value: !!l.bills },
   ];
@@ -232,7 +237,9 @@ const MANAGE_TABS = [['listing', 'Listing'], ['bookings', 'Bookings'], ['enquiri
 const SOURCE = { website: 'RentWatch website', app: 'Tenant app' };
 const BOOK_FILTERS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['cancelled', 'Cancelled'], ['all', 'All']];
 function Bookings({ l }) {
-  const { ui, setUI, act, openDialog, run } = useApp();
+  const { S, ui, setUI, go, act, openDialog, run } = useApp();
+  // Without times of its own, an advert offers the landlord's viewing availability from Settings ('default').
+  const fromSettings = l.slotSource === 'default', avText = availabilityText(S.settings?.viewings);
   const now = londonStamp(), av = l.availability || [], bookings = l.bookings || [];
   const live = l.status === 'live', editable = l.status === 'draft' || l.status === 'live';
   const taken = new Set(bookings.filter(b => b.status === 'booked').map(b => b.start));
@@ -262,9 +269,11 @@ function Bookings({ l }) {
   const mark = (b, status) => act(() => api('PUT', `/api/viewings/${b.id}`, { status }), status === 'attended' ? 'Marked as attended' : 'Marked as not attended');
   return (
     <>
-      <Figs items={[[bookings.filter(b => b.status === 'booked' && b.start > now).length, 'Viewings booked'], [free, 'Free slots'], [bookings.filter(b => b.status === 'attended').length, 'Viewings done']]} />
-      <Panel title="Your availability" intro="The times you can show the home. Each block is split into viewing slots that renters can book.">
+      <Figs items={[[bookings.filter(b => b.status === 'booked' && b.start > now).length, 'Viewings booked'], [fromSettings ? (l.freeSlots ?? 0) : free, 'Free slots'], [bookings.filter(b => b.status === 'attended').length, 'Viewings done']]} />
+      <Panel title="Your availability" intro="Each block is split into viewing slots renters can book.">
         {!live && <Note>{l.status === 'draft' ? 'Renters can book once the advert is live. You can open times now.' : 'This advert is not live, so no new viewings can be booked.'}</Note>}
+        {fromSettings && <Gate tone="info" title="Renters book from your viewing availability">{avText}. No times are open on this advert, so renters choose from these, up to four weeks ahead. Times you open here replace them for this advert.{' '}<Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Change availability</Btn></Gate>}
+        {l.slotSource === 'none' && !blocks.length && <Note>Or set your viewing availability once in Settings, Viewing availability: every advert without times of its own then offers it. <Btn kind="link" onClick={() => go('settings', { stab: 'viewings' })}>Set availability</Btn></Note>}
         <DataTable label="Viewing times" empty="No viewing times open. Add some so renters can book."
           cols={[{ label: 'Date', grow: 1 }, { label: 'Times', grow: 1 }, { label: 'Each viewing', grow: 0.9 }, { label: 'Slots', grow: 1.2 }, { label: '', grow: 0.8 }]}
           rows={blocks.map(b => ({ key: b.id, cells: [fD(b.date), `${b.from} to ${b.to}`, `${b.slot} minutes`,

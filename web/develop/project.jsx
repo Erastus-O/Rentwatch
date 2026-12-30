@@ -8,7 +8,7 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
-import { api, when, date, Err, Ok, Tag, ReasonForm } from '../admin/shared.jsx';
+import { api, when, date, Err, Ok, Tag, ReasonForm, More } from '../admin/shared.jsx';
 import { money, ProjectStatus, Section, Table } from './Develop.jsx';
 
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
@@ -90,7 +90,7 @@ function Units({ p, me, save }) {
   const set = (i, k, val) => setRows(r => r.map((x, j) => (j === i ? { ...x, [k]: val } : x)));
   const can = me.can.details;
   return (<>
-    <p className="ad-muted">One row per home. Unit keys must be unique (for example A-101). Rents here are assumptions for the forecast, never tenancy charges.</p>
+    <p className="ad-muted">One row per home, each with its own key (for example A-101). Rents are forecast assumptions, never tenancy charges.</p>
     <Table cols={['Unit key', 'Type', 'Bedrooms', 'Rent assumption (£ a month)', '']} empty="No units yet." rows={rows.map((u, i) => <tr key={i}>
       <td><Input label="" aria-label="Unit key" value={u.key} disabled={!can} onChange={e => set(i, 'key', e.target.value)} /></td><td><Input label="" aria-label="Type" value={u.type} disabled={!can} onChange={e => set(i, 'type', e.target.value)} /></td>
       <td><Input label="" aria-label="Bedrooms" type="number" value={u.beds} disabled={!can} onChange={e => set(i, 'beds', e.target.value)} /></td><td><Input label="" aria-label="Rent" value={u.rent} disabled={!can} onChange={e => set(i, 'rent', e.target.value)} /></td>
@@ -134,7 +134,7 @@ function Files({ p, me, reload }) {
   };
   const current = (files || []).filter(f => f.status === 'current');
   return (<>
-    <p className="ad-muted">Planning decision, site control, funding evidence and milestone evidence. Files are checked by content (PDF, XLSX, JPEG, PNG; up to 3 MB). Replacing a file keeps the old version. Expired proof blocks review.</p>
+    <p className="ad-muted">PDF, XLSX, JPEG or PNG, up to 3 MB. Replacing a file keeps the old version. Expired proof blocks review.</p>
     {me.can.files && <form className="dv-grid" onSubmit={upload}>
       <Select label="What is it?" value={v.kind} onValueChange={k => setV(x => ({ ...x, kind: k }))}>{FILE_KINDS.map(([k, l]) => <Option key={k} value={k} label={l}>{l}</Option>)}</Select>
       <Input label="Expires on (if it does)" type="date" value={v.expiresOn || ''} onChange={e => setV(x => ({ ...x, expiresOn: e.target.value }))} />
@@ -161,7 +161,7 @@ function Budget({ p, me, save }) {
   const base = p.forecast.scenarios.base;
   return (<>
     {base && <div className="ad-kpis"><div><b>{money(base.total)}</b><span>Total cost</span></div><div><b>{money(base.committed)}</b><span>Committed capital</span></div><div><b className={base.gap ? 'ad-late' : ''}>{money(base.gap)}</b><span>Unfunded requirement</span></div><div><b>{money(base.cash.peakNeed)}</b><span>Peak cash need{base.cash.peakPeriod ? ` (month ${base.cash.peakPeriod})` : ''}</span></div></div>}
-    <Section title="Costs" intro="Gross cost is net plus non-recoverable tax, counted once per line. Phase each line across months (£, separated by commas) so the monthly totals balance. 'Unknown' is excluded from totals and is not the same as zero.">
+    <Section title="Costs" intro="Phase each line by month (£, comma-separated)." more="Gross cost is net plus non-recoverable tax, counted once per line. Phase each line across months (£, separated by commas) so the monthly totals balance. 'Unknown' is excluded from totals and is not the same as zero.">
       <div className="dv-rows">{costs.map((c, i) => <fieldset key={c.id || i} className="dv-row" disabled={!can}>
         <Select label="Category" value={c.category} onValueChange={v => sc(i, 'category', v)}>{['land', 'works', 'fees', 'finance', 'other'].map(k => <Option key={k} value={k} label={k}>{k}</Option>)}</Select>
         <Input label="Item" value={c.label} onChange={e => sc(i, 'label', e.target.value)} />
@@ -175,7 +175,7 @@ function Budget({ p, me, save }) {
       {can && <Button size="sm" variant="tertiary" onClick={() => setCosts(r => [...r, { category: 'works', label: '', net: '', tax: '', eligible: false, status: 'estimate', phasing: '' }])}>Add cost line</Button>}
       <div className="dv-grid dv-gap"><Input label="Contingency (% of eligible lines)" value={cont} disabled={!can} onChange={e => setCont(e.target.value)} /><Input label="Contingency phasing (£, comma-separated, optional)" value={contPh} disabled={!can} onChange={e => setContPh(e.target.value)} /></div>
     </Section>
-    <Section title="Funding sources" intro="Only committed sources with attached evidence reduce the gap. Indicative, expired or withdrawn funding is shown but excluded. Schedule draws by month for the cash forecast.">
+    <Section title="Funding sources" intro="Only committed sources with attached evidence reduce the gap." more="Indicative, expired or withdrawn funding is shown but excluded. Schedule draws by month for the cash forecast. Attach funding evidence under Summary → Evidence (type: Funding evidence) first.">
       <div className="dv-rows">{sources.map((s, i) => <fieldset key={s.id || i} className="dv-row" disabled={!can}>
         <Select label="Type" value={s.type} onValueChange={v => ss(i, 'type', v)}>{['equity', 'debt', 'grant', 'other'].map(k => <Option key={k} value={k} label={k}>{k}</Option>)}</Select>
         <Input label="Source" value={s.label} onChange={e => ss(i, 'label', e.target.value)} />
@@ -188,7 +188,6 @@ function Budget({ p, me, save }) {
         {can && <Button size="sm" variant="tertiary" onClick={() => setSources(r => r.filter((_, j) => j !== i))}>Remove</Button>}
       </fieldset>)}</div>
       {can && <Button size="sm" variant="tertiary" onClick={() => setSources(r => [...r, { type: 'equity', label: '', amount: '', status: 'indicative', evidenceFile: null, expiresOn: '', draws: '' }])}>Add funding source</Button>}
-      <p className="ad-muted">Attach funding evidence under Summary → Evidence (type: Funding evidence) first.</p>
     </Section>
     <Err>{err}</Err>
     {can ? <Button onClick={submit}>Save budget</Button> : <p className="ad-muted">Your role can read the budget. Finance editors and administrators change it.</p>}
@@ -222,7 +221,7 @@ function Forecast({ p, me, save }) {
       <Err>{err}</Err><div className="ad-actions"><Button size="sm" type="submit">Save scenario</Button><Button size="sm" variant="tertiary" type="button" onClick={() => setEdit(null)}>Cancel</Button></div>
     </form>}
     <Section title={`${r.label}: what the figures mean`}><ul className="dv-explain">{r.explain.map(t => <li key={t}>{t}</li>)}</ul></Section>
-    {r.cash.periods.length > 0 && <Section title="Monthly cash" intro="Closing cash = previous closing + scheduled inflows − scheduled costs. Negative months are a timing need even if total sources cover cost.">
+    {r.cash.periods.length > 0 && <Section title="Monthly cash" intro="Negative months are a timing need even if total sources cover cost." more="Closing cash = previous closing + scheduled inflows − scheduled costs.">
       <Table cols={['Month', 'Costs', 'Inflows', 'Closing balance', '']} rows={r.cash.periods.map(x => <tr key={x.period}><td>{x.period}</td><td>{money(x.cost)}</td><td>{money(x.inflow)}</td><td className={x.closing < 0 ? 'ad-late' : ''}>{x.closing < 0 ? '−' + money(-x.closing) : money(x.closing)}</td><td>{x.overFacility ? <Tag tone="warning">Above facility limit</Tag> : x.period === r.cash.peakPeriod ? <Tag tone="warning">Peak need</Tag> : ''}</td></tr>)} />
     </Section>}
     {r.operations && <Section title="Stabilised operation" intro="Before debt, tax and distributions. Not an investor payout.">
@@ -263,7 +262,8 @@ function Milestones({ p, me, save, reload }) {
   const set = (i, k, v) => setRows(r => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const call = async (path, body, text) => { setErr(''); setMsg(''); try { await api('POST', `/api/v1/dev/projects/${p.id}/milestones/${path}`, body); setAct(null); setMsg(text); reload(); } catch (x) { setErr(x.message); } };
   return (<>
-    <p className="ad-muted">Each milestone has an accountable person, dates, budget and evidence criteria. Dependencies cannot loop. Moving dates keeps the original baseline. Completion needs an independent reviewer and never releases money.</p>
+    <p className="ad-muted">Completion needs an independent reviewer and never releases money.</p>
+    <More>Each milestone has an accountable person, dates, budget and evidence criteria. Dependencies cannot loop. Moving dates keeps the original baseline.</More>
     <div className="dv-rows">{rows.map((m, i) => <fieldset key={m.id || i} className="dv-row" disabled={!can}>
       <Input label="Milestone" value={m.name} onChange={e => set(i, 'name', e.target.value)} />
       <Input label="Accountable person" value={m.owner} onChange={e => set(i, 'owner', e.target.value)} />
@@ -311,7 +311,7 @@ function Proposal({ p, me, reload, go }) {
         {me.can.programme && p.status === 'reviewed' && <Button size="sm" variant="tertiary" onClick={() => call(() => api('POST', `/api/v1/dev/projects/${p.id}/construction`), 'Construction started.')}>Start construction</Button>}
       </div>
     </Section>
-    <Section title="Snapshots" intro="A snapshot freezes this revision: scope, site, team, evidence index, costs, sources, gap, risks, scenarios, dates and assumptions. Internal notes are left out. Incomplete snapshots are marked Draft."
+    <Section title="Snapshots" intro="A snapshot freezes this revision. Internal notes are left out." more="It holds the scope, site, team, evidence index, costs, sources, gap, risks, scenarios, dates and assumptions. Incomplete snapshots are marked Draft."
       actions={me.can.packs && <Button size="sm" onClick={() => call(() => api('POST', `/api/v1/dev/projects/${p.id}/packs`), 'Snapshot prepared.')}>Prepare snapshot of revision {p.rev}</Button>}>
       <Err>{err}</Err><Ok>{msg}</Ok>
       {packs && <Table cols={['Snapshot', 'Status', 'Prepared', 'Review', 'Sharing', '']} empty="No snapshots yet." rows={packs.map(k => <tr key={k.id}>

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
-import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList } from './shared.jsx';
+import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList, Tiles } from './shared.jsx';
 
 const Section = ({ title, intro, children, actions }) => (
   <section className="ad-section">
@@ -14,7 +14,6 @@ const Section = ({ title, intro, children, actions }) => (
   </section>
 );
 const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
-const Tiles = ({ items }) => <div className="ad-kpis">{items.map(([v, l, bad]) => <div key={l}><b className={bad ? 'ad-late' : ''}>{v}</b><span>{l}</span></div>)}</div>;
 const CAT = { identity: 'Identity', right_to_rent: 'Right to rent', income: 'Income', credit: 'Credit', rental_history: 'Rental history' };
 const days = d => (d ? Math.round((Date.parse(d) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5) : null);
 const Due = ({ d }) => { const n = days(d); return d ? <span className={n !== null && n <= 2 ? 'ad-late' : ''}>{date(d)}{n !== null ? ` (${n < 0 ? `${-n} days ago` : n === 0 ? 'today' : `in ${n} days`})` : ''}</span> : '—'; };
@@ -58,7 +57,7 @@ export function Lettings({ me }) {
         [d.challenges.length, 'Challenges open', d.challenges.length > 0],
         [d.resolutions.length, 'Holding deposits to resolve', d.resolutions.some(r => days(r.due) <= 2)],
         [d.payments.unknown + d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds + (d.payments.unknownRefunds || 0) + (d.payments.overCapRefunds || 0), 'Payment exceptions', d.payments.quarantined + d.payments.isolated + d.payments.failedRefunds + (d.payments.unknownRefunds || 0) + (d.payments.overCapRefunds || 0) > 0],
-        [d.journalBalanced.total === 0 ? 'Balanced' : 'Check', 'Lettings journal', d.journalBalanced.total !== 0],
+        [gbp(d.journalBalanced.total), 'Lettings journal difference', d.journalBalanced.total !== 0, d.journalBalanced.total === 0 ? 'Balanced: debits equal credits' : 'Out of balance: check the journal'],
       ]} />
       <Section title="Lettings cases" intro="Claim a case before working it. Deadlines shown on the related record are statutory and are never paused."
         actions={<Button size="sm" variant="secondary" onClick={() => done(() => api('POST', '/api/v1/ops/lettings/sweep'), 'Deadlines checked and provider events reconciled.')}>Check deadlines now</Button>}>
@@ -120,8 +119,8 @@ export function Lettings({ me }) {
       </Section>
       <Section title="Payments (sandbox) and advisory AI">
         <Tiles items={[[d.payments.unknown, 'Outcome unknown'], [d.payments.quarantined, 'Quarantined events', d.payments.quarantined > 0], [d.payments.isolated, 'Late money kept apart', d.payments.isolated > 0], [d.payments.failedRefunds, 'Failed refunds', d.payments.failedRefunds > 0], [d.payments.unknownRefunds || 0, 'Refunds outcome unknown', d.payments.unknownRefunds > 0], [d.payments.overCapRefunds || 0, 'Refunds over the cap', d.payments.overCapRefunds > 0],
-          [d.ai.switchOn ? 'On (stub)' : 'Off', 'Advisory AI'], [d.ai.invalid, 'Advice hidden (failed checks)']]} />
-        <p className="ad-muted">Prompt {d.ai.promptVersion}, model {d.ai.modelVersion}. Switch it under Controls (two people to switch on). Advice never decides and is hidden if it fails validation.</p>
+          [d.ai.invalid, 'Advice hidden (failed checks)']]} />
+        <p className="ad-muted">Advisory AI is {d.ai.switchOn ? 'on (stub)' : 'off'}. Prompt {d.ai.promptVersion}, model {d.ai.modelVersion}. Switch it under Controls (two people to switch on). Advice never decides and is hidden if it fails validation.</p>
       </Section>
       <Section title="Funnel (aggregate, groups under 10 suppressed)">
         <Table cols={['Stage', 'Count']} rows={Object.entries(d.funnel).map(([k2, v]) => <tr key={k2}><td>{k2.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td>{v}</td></tr>)} />

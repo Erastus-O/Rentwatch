@@ -10,7 +10,7 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, useLoad, Err, Ok, Tag, LegalNote } from '../admin/shared.jsx';
+import { api, when, useLoad, Err, Ok, Tag, LegalNote, More } from '../admin/shared.jsx';
 import { pct } from '../../src/shared/invest-demo.js';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
@@ -57,6 +57,7 @@ function Access({ onDone }) {
   return (
     <main className="ad-auth"><div className="ad-auth-card iv-auth">
       <Brand />
+      <p className="iv-auth-label"><b>Illustration only. No investment is available.</b></p>
       {interest && mode !== 'mfa' && <p className="iv-pending">To register your interest, {mode === 'signup' ? 'create an account' : 'sign in'} first. We'll record it straight after.</p>}
       {mode === 'signin' && <form className="dv-form" onSubmit={run(async () => after(await api('POST', '/api/v1/invest/signin', { email: v.email, password: v.password })))}>
         <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
@@ -80,7 +81,7 @@ function Access({ onDone }) {
         <p className="ad-muted">We keep your name, email and the opportunities you mark, only for this account. <a href="/#for-investors">Back to For investors</a></p>
       </form>}
       {mode === 'forgot' && <form className="dv-form" onSubmit={run(async () => { await api('POST', '/api/v1/invest/reset/request', { email: v.email }); setMsg("If that email has an account, we've sent a link to reset your password. It works once and expires in 1 hour."); })}>
-        <p className="ad-muted">Enter the email you signed up with. We'll send you a link to choose a new password. You'll also need your authenticator app.</p>
+        <p className="ad-muted">We'll email you a link to choose a new password. You'll also need your authenticator app.</p>
         <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
         <Err>{err}</Err><Ok>{msg}</Ok>
         <Button type="submit" disabled={busy || !!msg}>Send reset link</Button>
@@ -148,10 +149,10 @@ function Portfolio() {
       <div><b>{money(p.paid)}</b><span>Distributions paid</span></div>
       <div><b className={p.totalReturnBp >= 0 ? 'iv-up' : 'iv-down'}>{p.totalReturnBp >= 0 ? '+' : ''}{pct(p.totalReturnBp)}</b><span>Total return (value change + distributions)</span></div>
     </div>
-    <section className="ad-section"><div className="ad-section-head"><div><h2>Portfolio value</h2><p className="ad-muted">Month-end valuations of all holdings. The line steps up when a new holding is bought. Valuations are estimates; you may not be able to sell at this value.</p></div></div>
+    <section className="ad-section"><div className="ad-section-head"><div><h2>Portfolio value</h2><p className="ad-muted">Valuations are estimates; you may not be able to sell at this value.</p></div></div>
       <Line points={p.history.filter(x => x.value > 0)} label="Portfolio value" />
     </section>
-    <section className="ad-section"><div className="ad-section-head"><div><h2>Holdings</h2><p className="ad-muted">Select a holding to see its performance and distributions.</p></div></div>
+    <section className="ad-section"><div className="ad-section-head"><div><h2>Holdings</h2></div></div>
       <div className="iv-alloc" aria-label="Allocation by holding">{p.holdings.map((h, i) => <span key={h.opportunityId} className={'c' + i} style={{ flex: h.value }} title={`${h.name}: ${pct(Math.round((h.value / p.value) * 10000))}`} />)}</div>
       <StaffTable cols={['Holding', 'Units', 'Invested', 'Value', 'Change', 'Distributions', 'Total return']} rows={<>
         {p.holdings.map((h, i) => <tr key={h.opportunityId} className="iv-row" onClick={() => { location.hash = 'holding?id=' + h.opportunityId; }}>
@@ -216,7 +217,7 @@ function Opportunities() {
   const list = (data?.opportunities || []).filter(o => show === 'all' || o.access === show);
   return (<>
     <div className="iv-filter">{(() => { const F = [['all', 'All'], ['public', 'Public'], ['private', 'Private']]; return <TabGroup appearance="elevated" width="intrinsic" activeIndex={Math.max(0, F.findIndex(([k]) => k === show))} onActiveIndexChange={i => setShow(F[i][0])} role="tablist" aria-label="Show">{F.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={show === k} />)}</TabGroup>; })()}</div>
-    <p className="ad-muted">Public opportunities would be open to anyone who passes the partner's checks; private ones only to eligible investors (for example certified sophisticated or high-net-worth). In this illustration both are fictional.</p>
+    <More label="Public and private">Public opportunities would be open to anyone who passes the partner's checks; private ones only to eligible investors (for example certified sophisticated or high-net-worth). In this illustration both are fictional.</More>
     <Err>{err}</Err><Ok>{msg}</Ok>
     <div className="iv-ops">{list.map(o => <OpportunityCard key={o.id} o={o} action={o.status === 'funded' ? <p className="ad-muted">Fully funded.</p> : o.interested
       ? <div className="iv-op-act"><Tag tone="success"><Icon name="Check" size="sm" aria-hidden="true" /> Interest registered</Tag><Button size="sm" variant="tertiary" onClick={() => act(o, false)}>Withdraw</Button></div>
@@ -228,7 +229,7 @@ function Interests({ me, reload }) {
   const withdraw = async id => { await api('POST', '/api/v1/invest/interests/withdraw', { opportunityId: id }); reload(); };
   return (<>
     {added && <Ok>Interest recorded. Nothing has been reserved and no money is taken.</Ok>}
-    <p className="ad-muted">The opportunities you've marked. If investing ever opens through an authorised partner, this is where you'd hear first. Registering interest is not a commitment.</p>
+    <p className="ad-muted">Registering interest is not a commitment.</p>
     <StaffTable cols={['Opportunity', 'Registered', '']} rows={<>
       {me.interests.length ? me.interests.map(i => <tr key={i.opportunityId}><td><b>{i.name}</b></td><td>{when(i.at)}</td><td><Button size="sm" variant="tertiary" onClick={() => withdraw(i.opportunityId)}>Withdraw</Button></td></tr>)
         : <tr><td colSpan={3} className="ad-muted">None yet. <a href="#opportunities">Browse opportunities</a></td></tr>}

@@ -17,7 +17,7 @@ Operator guide for the rent collection built from the Stripe brief of 24 Decembe
 
 | Switch | Default | Effect when off |
 |---|---|---|
-| `rent_collection` | off | No new debit or Pay now. Events, reconciliation, statements and support keep working |
+| `rent_collection` | off | No new debit or Pay now. Events, reconciliation, statements and support keep working. The website set-up (`/start`) also leaves out its "Rent payments" step (Stripe Connect from onboarding, 29 Dec 2026); landlords still connect Stripe in Settings, Rent payments |
 | `recovery_send` | off | Recovery messages are not delivered by a real provider |
 | `refunds` | off | Approved refunds are recorded but not sent to Stripe |
 

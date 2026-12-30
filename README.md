@@ -23,8 +23,9 @@ Open http://localhost:3000 for the public website and http://localhost:3000/app 
 | Tenant | jordan.ellis@example.com | tenant-demo-2026 |
 | Tenant invite | code `MRGN-4567`, postcode `LS3 1HS` | (valid for 40 hours after seeding) |
 | Tenant mid-verification (Flat 1, 9 Cardigan Road) | riley.morgan@example.com | tenant-verify-2026 |
+| Tenant at the landlord-report stage of the full journey (22 Ash Grove) | avery.quinn@example.com | tenant-journey-2026 |
 
-Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
+New landlords set up at http://localhost:3000/start: phase 1 is their details and an emailed code, which creates the account, or Sign up with Google (terms box ticked first), which creates it at once with no code; then plan, properties, tenancies (the tenant's email is required) and payment or the free trial, after which each tenant is emailed their invitation (`docs/landlord-setup.md`). Landlords sign in with a second step. In demo mode the 6-digit code is shown on screen. **Reset demo** on the sign-in page wipes the database and seeds it again.
 
 ```bash
 npm test
@@ -57,6 +58,23 @@ tenant completes checks and uploads evidence after creating their account, the l
 records each adult's Right to Rent check and decides with reasons, and the tenancy starts once the agreement is
 recorded as signed and the initial rent recorded. It runs only where the release area `verification` is not held back
 and `VERIFY_DOC_KEY` is set (`docs/tenant-verification.md`).
+
+Tenancies created by the landlord set-up follow the full tenant journey (Founder, 29 Dec 2026, reworked on Legal's
+memo): the tenant's details when joining (the invitation's email read-only), the checks (including an optional soft
+credit search after consent, simulated), the tenancy agreement signed by a tick (Legal's DRAFT template, with the
+landlord's address for service from the start), the RentWatch summary, the landlord's "Approve and sign", then the
+deposit (sandbox custodial scheme only) and the first month's rent (to the landlord's own account), after which the
+rent account opens (`docs/tenant-verification.md`, "The full tenant journey").
+
+## The tenant platform
+
+Tenants have three pages (Founder, 30 Dec 2026; `web/tenant.jsx`, `src/shared/tenant-platform.js`): **Dashboard**
+(paid to date, owed now and the next rent; a To do list with one action per task; the tenancy in brief; repairs and
+help folded), **Rent account** (statement, receipts, documents, messages, and what the landlord can see about the
+tenant, including who opened their verification documents) and **Settings** (name, phone and contact preferences,
+`PUT /api/tenancies/:id/tenant/details`; password; privacy notice). While verification is in progress the Dashboard
+shows the tasks ("Complete your checks", x of y done, which opens the checks journey) and the tenancy basics; the
+server's locked state adds only the due day, first due date and deposit amount, and still refuses every other route.
 
 ## Sign in using Google
 
@@ -93,6 +111,7 @@ The interface uses [`@nokgridcore/ui`](https://www.npmjs.com/package/@nokgridcor
 web/               React client built on the NokGridCore design system (@nokgridcore/ui)
   App.jsx          shell, dialogs, toasts, polling
   market.jsx       landlord Marketplace: adverts checked against the rules, enquiries and replies
+  bookings.jsx     landlord Bookings: every viewing across their adverts (table or calendar), reschedule and cancel (API /api/bookings, owner only); Lettings applications as a tab where Lettings runs
   inventory.jsx    landlord inventories: step-by-step booking with payment, filterable table, record reports
   documents.jsx    upload, replace and download check-in and check-out reports
   journey.jsx      recovery journey on each tenancy: the six steps and the next action
@@ -151,6 +170,7 @@ How the spec's rules are enforced:
 - **Receipts.** Every payment the tenant makes gets a numbered receipt, in RentWatch and by email (unless they asked for no contact): paid in RentWatch once the provider confirms it, or paid by the DWP once recorded. It says what the money was put towards (oldest rent first) and the balance after it, and the tenant or landlord can download it as a PDF from the tenant's payments panel or the landlord's Account tab. Numbers run per landlord per year. Receipts can't be switched off.
 - **Rent account.** One line per rent charge, with what has been paid towards it (oldest rent first) and a status: Confirmed (paid in full and settled), Clearing (paid in full, a payment still clearing), Part-payment (less than the full rent) or Declined (nothing received: a payment didn't go through, or none was made by the due date). Part-payment and Declined are shortfalls: a declined or part payment on the due date flags one at once. View on a charge shows its payments with their references and receipts, and is where a DWP payment is corrected. Rent charges come from the agreement and aren't corrected by hand.
 - **Documents.** On the Evidence tab each document sits with the item it belongs to: the check-in and check-out reports, and each evidence item (written terms, deposit protection, gas safety record, EICR, EPC, alarm test record, licence). Insurance papers sit on the Insurance tab. The landlord can view, upload and replace each one; earlier versions are kept for the landlord. The tenant can open the current version of everything except the insurance papers, and is told every time one is added or replaced, or its reference or dates change: in their RentWatch notifications always, and by email unless contact is paused or restricted.
+- **Deleting a tenancy.** Only a tenancy that isn't active and has no payment record at all (no payment on its rent account, no payment made or reported in RentWatch, no receipt, no Direct Debit, no deposit payment) can be deleted, whether it never started or has ended (`DELETE /api/tenancies/:id`, owner only, with the expected revision, an Idempotency-Key and a reason; `src/server/tenancy-delete.js`). Elsewhere, on the Tenants page and the tenancy page, Delete is greyed out and a tooltip (hover, keyboard focus or a tap) says why: "You can delete this tenancy once it has ended and has no payment records." or "Tenancies with payment records can't be deleted."; the server refuses with the same words (409). It also refuses, with the reason, for a landlord-signed agreement, a paid or protected deposit, a paid or booked inventory or repair, an insurance claim (an open one, once ended), a possession claim at court not closed, a lettings tenancy, an open review or staff case, and a tenant account used for another tenancy. The landlord chooses why (Set up by mistake, Tenant didn't go ahead, Duplicate, or Other with an explanation of up to 500 characters). Deleting removes the tenancy and its records (rent charges, documents, plans, invitations and queued messages, its activity, the verification records; Stripe is asked to redact any identity session), closes a tenant account made for it (sessions ended, sign-in details removed, a short neutral email) and keeps one activity entry with who, when, the address and the reason. **Settings, Activity log** (`GET /api/activity`) lists the landlord's activity entries newest first, 100 at a time.
 - **Ending a tenancy.** End tenancy on a tenancy records one of three routes: the tenant gave notice (at least two months; tenants can also give notice in their own account), an agreed ending (a surrender, with the written agreement), or the landlord needs the home back to sell or move in (a Section 8 notice on Form 3A, at least four months, not in the first 12 months; only a court can end it if the tenant stays). No rent falls due on or after the end date. A banner prompts for the check-out inventory and the keys back; recording the keys ends the tenancy, issues the final statement and limits the tenant's access. The tenant is told at each step, and the end date can be cancelled with a reason. Possession for rent arrears stays on the Possession tab. The notice periods are set by law: check current GOV.UK guidance.
 - **Deposit return.** Once a tenancy is ending, the landlord proposes how much of the deposit goes back, listing any deductions. Deductions for damage, cleaning or missing items need the completed check-out inventory (compared with the check-in one; fair wear and tear can't be charged); unpaid rent can be kept up to what's owed; the total can't exceed the deposit. The tenant sees the deductions and the check-out report and agrees or disputes. A dispute can be answered with a revised proposal or go to the deposit scheme's free dispute service. Once agreed, the landlord has 10 days to repay through the scheme and records it with the scheme's reference; money kept for unpaid rent goes onto the rent account with a receipt. The tenant is told at each step.
 - **Billing** changes only on an HMAC-signed provider event. Duplicate event IDs are ignored, and older events cannot overwrite newer state. A lapsed subscription blocks new tenancies and invitations, but never safety actions, plan responses or exports.
@@ -159,7 +179,7 @@ How the spec's rules are enforced:
 
 Stripe processes every payment (`src/server/stripe.js`) once `STRIPE_SECRET_KEY` is set.
 
-- **Rent** uses Stripe Connect. Each landlord connects an Express account from Settings, Rent payments; identity checks and bank details happen on Stripe's pages, and RentWatch learns the result from `account.updated`. Tenants pay through Stripe Checkout as a direct charge on the landlord's account, so the money and Stripe's fees are the landlord's and RentWatch never holds rent. Tenants are never charged a fee.
+- **Rent** uses Stripe Connect. Each landlord connects an Express account from Settings, Rent payments; identity checks and bank details happen on Stripe's pages, and RentWatch learns the result from `account.updated`. Tenants pay through Stripe Checkout as a direct charge on the landlord's account, so the money and Stripe's fees are the landlord's and RentWatch never holds rent. Tenants are never charged a fee. The website set-up (`/start`) can also start this as its last step, "Rent payments" (after the subscription payment, after Review for the free trial; `src/server/onboarding.js`, routes `/api/v1/onboarding/:id/payments*`): only where the operations switch `rent_collection` is on with a Stripe test key (or simulated on a demo server without Stripe), and "Set up later" always finishes the set-up.
 - **The landlord's payment configuration** is saved to their Stripe account: the payment methods tenants are offered (card with Apple Pay and Google Pay, pay by bank, Bacs Direct Debit) as a Payment Method Configuration; the payout schedule (every working day, weekly on a chosen day, monthly on a chosen date, or only when they withdraw); and the text on the tenant's bank statement.
 - **Events.** `POST /api/stripe/webhook` checks the `Stripe-Signature` header and applies each event once: `checkout.session.completed` and `checkout.session.async_payment_succeeded`/`_failed` (pay by bank and Direct Debit confirm later), `checkout.session.expired`, `payment_intent.payment_failed`, `charge.dispute.created`/`closed`, `payout.paid`/`failed`, `account.updated`, `invoice.paid`, `invoice.payment_failed` and `customer.subscription.deleted`. Nothing changes on the browser's return from Checkout alone. Receipts carry Stripe's actual fee, read from the payment's balance transaction.
 - **Withdrawals** are Stripe payouts when the landlord chose to withdraw themselves; automatic payouts are recorded from `payout.paid`.

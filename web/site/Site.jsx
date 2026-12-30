@@ -147,15 +147,6 @@ function TwoViews() {
           <div className="callout"><strong>Same figures</strong><span>Internal notes stay private. The balance and history are shared.</span></div>
         </div>
       </div>
-      <div className="three">
-        {[
-          ['Receipt', 'Reconcile every month', 'Match what arrived against what was due in a few minutes, with a clear next action.'],
-          ['ShieldAlert', 'Act early, calmly', 'Tenants can tell you they\'ve paid or query a charge. Ready-written messages go out in one click.'],
-          ['HandCoins', 'Plans both sides can keep', 'Affordable repayment plans that never add instalments to the debt.'],
-        ].map(([ic, t, d]) => (
-          <div key={t} className="mini"><Icon name={ic} size="md" color="brand" aria-hidden="true" /><b>{t}</b><p>{d}</p></div>
-        ))}
-      </div>
     </section>
   );
 }
@@ -171,47 +162,9 @@ function Grounded() {
     <section className="wrap section" aria-labelledby="grounded-title">
       <SectionHead id="grounded-title" title={<>Built around the steps landlords<br className="br-wide" /> in England already follow</>}
         sub="RentWatch keeps the records and prompts. A housing solicitor reviews anything before it is served or filed." />
-      <div className="stats">
-        <div><b>1</b><span>rent account, shared</span></div>
-        <div><b>7</b><span>guided setup steps</span></div>
-        <div><b>0%</b><span>taken from arrears</span></div>
-        <div><b>{PRICE_GBP}</b><span>per tenancy a month on Basic</span></div>
-      </div>
       <ul className="rules" aria-label="What RentWatch keeps track of">
         {rules.map(([ic, l]) => <li key={l}><Icon name={ic} size="sm" aria-hidden="true" />{l}</li>)}
       </ul>
-    </section>
-  );
-}
-
-/* ---------- why RentWatch ---------- */
-function Why() {
-  return (
-    <section className="wrap section" aria-labelledby="why-title">
-      <SectionHead id="why-title" title="Why landlords switch to RentWatch" sub="Most arrears start small. The difference is noticing early and keeping a fair record." />
-      <div className="compare">
-        <div className="cmp cmp-old">
-          <h3>Chasing rent in a spreadsheet</h3>
-          <ul className="ticks">
-            <Tick off>Shortfalls noticed weeks later</Tick>
-            <Tick off>Tenant and landlord disagree on the balance</Tick>
-            <Tick off>Agreements live in text messages</Tick>
-            <Tick off>Certificates expire without warning</Tick>
-            <Tick off>Paperwork scramble if it reaches court</Tick>
-          </ul>
-        </div>
-        <div className="cmp cmp-new">
-          <h3>Keeping track with RentWatch</h3>
-          <ul className="ticks">
-            <Tick>A shortfall flagged the day after rent is due</Tick>
-            <Tick>One statement you both see</Tick>
-            <Tick>Plans recorded, versioned and tracked</Tick>
-            <Tick>Evidence reminders before anything lapses</Tick>
-            <Tick>Working notes ready for your solicitor</Tick>
-          </ul>
-          <Cta kind="tertiary" className="btn-white" href={(START + '?plan=trial')} icon="ArrowRight">Start free trial</Cta>
-        </div>
-      </div>
     </section>
   );
 }
@@ -312,17 +265,13 @@ function Payments() {
     ['CreditCard', 'Card', `Debit or credit card. ${fee(PAY_FEES.card)} a payment; clears in ${CLEAR_DAYS.card} working days.`],
     ['Repeat', 'Direct Debit', `The tenant sets it up once and rent is collected on the due day. ${fee(PAY_FEES.bacs)}; clears in ${CLEAR_DAYS.bacs} working days.`],
   ];
-  const steps = ['The tenant pays in their RentWatch account, or by Direct Debit', 'The payment lands on the rent account and both of you see it', 'The tenant gets a receipt straight away', 'A shortfall is flagged the next day, with a message ready to send', 'Money is paid out to your bank on the schedule you choose'];
   return (
     <section className="wrap section" id="payments" aria-labelledby="pay-title">
-      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. You choose which ways to accept. On the free trial and Basic only the provider's processing fee is taken, and RentWatch adds nothing; on Premium, RentWatch covers it." />
-      <div className="pay-grid">
-        <div className="pay-ways">
-          {ways.map(([ic, t, d]) => (
-            <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>
-          ))}
-        </div>
-        <ol className="pay-steps">{steps.map((x, n) => <li key={x}><span>{n + 1}</span>{x}</li>)}</ol>
+      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. On the free trial and Basic only the provider's processing fee is taken, and RentWatch adds nothing; on Premium, RentWatch covers it." />
+      <div className="pay-ways">
+        {ways.map(([ic, t, d]) => (
+          <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>
+        ))}
       </div>
       <p className="homes-note">Universal Credit paid to you by the DWP arrives in the bank account connected to RentWatch and is added to the rent account automatically. Fees are the payment provider's and may change.</p>
     </section>
@@ -348,7 +297,7 @@ function Pricing() {
   ];
   return (
     <section className="wrap section" id="pricing" aria-labelledby="price-title">
-      <SectionHead id="price-title" pill="Pricing" title="Pay per tenancy. Tenants never pay." sub={`Start with a ${TRIAL_DAYS}-day free trial, no card needed. No percentage of arrears, no late fees, no referral fees.`} />
+      <SectionHead id="price-title" pill="Pricing" title="Pay per tenancy. Tenants never pay." sub={`${TRIAL_DAYS}-day free trial, no card needed.`} />
       <div className="plans">
         {plans.map(p => (
           <div key={p.name} className={'plan' + (p.featured ? ' featured' : '')}>
@@ -391,22 +340,18 @@ function Principle() {
 
 /* ---------- closing band ---------- */
 function Closing() {
-  const facts = ['One shared rent account', 'Shortfalls flagged the day after rent is due', 'Free for tenants', 'No percentage of arrears',
-    'Plans never added to the debt', 'Evidence reminders before anything lapses', 'Working notes for your solicitor'];
-  const strip = facts.map(f => <span key={f}><Icon name="CircleCheck" size="xs" aria-hidden="true" />{f}</span>);
   return (
     <section className="wrap" aria-labelledby="close-title">
       <div className="close-block">
         <div className="hero-in">
           <h2 id="close-title">Start with one tenancy today</h2>
-          <p>Set up takes about ten minutes. Try it free for {TRIAL_DAYS} days, or click around the demo first.</p>
+          <p>Try it free for {TRIAL_DAYS} days, or click around the demo first.</p>
           <div className="hero-ctas">
             <Cta kind="tertiary" size="lg" className="btn-white" href={(START + '?plan=trial')}>Start free trial</Cta>
             <Cta kind="tertiary" size="lg" className="btn-ghost" href={DEMO} icon="ArrowRight" {...ext(DEMO)}>Try the live demo</Cta>
           </div>
         </div>
         <div className="glow" aria-hidden="true" />
-        <div className="ticker" aria-label="Highlights"><div className="ticker-in"><div>{strip}</div><div aria-hidden="true">{strip}</div></div></div>
       </div>
     </section>
   );
@@ -451,7 +396,6 @@ function Landlords() {
       <Hero />
       <TwoViews />
       <Grounded />
-      <Why />
       <Sides />
       <Features />
       <Payments />

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { T0, addDays, gbp, fD, bal, pence, multiUnit, homeAddress, kindLabel } from '../src/shared/domain.js';
 import { api, tPath } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Gate, Panel, Note, KeyVals, Field } from './ui.jsx';
+import { Btn, Row, Gate, Panel, Note, KeyVals, Field, Details } from './ui.jsx';
 
 export function TransferFlow({ t, done }) {
   const ctx = useApp();
@@ -42,12 +42,13 @@ export function TransferFlow({ t, done }) {
         <h1>Transfer tenancy agreement</h1>
         <p className="sub">{t.tenant.name} is moving from {t.address} to another of your homes.</p>
       </div></div>
-      <Gate tone="info"><b>How it works.</b> Agree the move and the new terms with {t.tenant.name.split(' ')[0]} in writing first, and sign a new tenancy agreement for the new home. Then transfer on the day of the move: this tenancy ends that day with a final statement, and a new tenancy starts for the new home. {t.tenant.name.split(' ')[0]} keeps their RentWatch login and is told.</Gate>
+      {/* Folded, wording unchanged (Founder, 30 Dec 2026). */}
+      <Details summary="How it works">Agree the move and the new terms with {t.tenant.name.split(' ')[0]} in writing first, and sign a new tenancy agreement for the new home. Then transfer on the day of the move: this tenancy ends that day with a final statement, and a new tenancy starts for the new home. {t.tenant.name.split(' ')[0]} keeps their RentWatch login and is told.</Details>
 
       <Panel title="1. The new home">
         <div className="grid2">
           <Field f={{ name: 'propertyId', label: 'Property', type: 'select', required: true, options: props.map(p => [p.id, `${p.name || p.address} (${kindLabel(p.kind).toLowerCase()})`]) }} value={v.propertyId} onChange={x => up({ propertyId: x })} />
-          {multi ? <Field f={{ name: 'unit', label: 'Flat or room', required: true, help: 'For example "Flat 6".' }} value={v.unit} onChange={x => up({ unit: x })} /> : <div />}
+          {multi ? <Field f={{ name: 'unit', label: 'Flat or room', required: true }} value={v.unit} onChange={x => up({ unit: x })} /> : <div />}
         </div>
         {clash && <Gate tone="block">{to} already has a tenancy. Choose another home.</Gate>}
         {P && !clash && (!multi || v.unit.trim()) && <Note>Moving to <b>{to}</b>. Add its gas safety record, EPC and other evidence on the new tenancy afterwards: those belong to the home.</Note>}
@@ -58,7 +59,7 @@ export function TransferFlow({ t, done }) {
           <Field f={{ name: 'moveDate', label: 'Move date', type: 'date', required: true, attrs: { max: T0(), min: addDays(T0(), -14) }, help: 'Transfer on the day of the move, or up to 14 days after.' }} value={v.moveDate} onChange={x => up({ moveDate: x, firstDue: v.firstDue < x ? x : v.firstDue })} />
           <Field f={{ name: 'rent', label: 'Rent a month for the new home (£)', required: true }} value={v.rent} onChange={x => up({ rent: x })} />
           <Field f={{ name: 'firstDue', label: 'First rent due', type: 'date', required: true, attrs: { min: v.moveDate }, help: 'Rent for the new home from this date. No rent falls due on this tenancy from the move date.' }} value={v.firstDue} onChange={x => up({ firstDue: x })} />
-          <Field f={{ name: 'ref', label: 'Payment reference for the new home', required: true }} value={v.ref} onChange={x => up({ ref: x })} />
+          <Field f={{ name: 'ref', label: 'Payment reference for the new home (optional)', help: 'Leave it blank to keep the current reference.' }} value={v.ref} onChange={x => up({ ref: x })} />
         </div>
       </Panel>
 
@@ -82,7 +83,7 @@ export function TransferFlow({ t, done }) {
         {deposit > 0 && <Field f={{ name: 'protected', label: 'The deposit is protected for the new home (carried over with the scheme, or newly registered)', type: 'checkbox' }} value={v.protected} onChange={x => up({ protected: x })} />}
         </div>
         <Field f={{ name: 'agreementRef', label: 'Where the signed agreement is kept', required: true, help: 'For example "Signed 21 Dec, saved in Documents".' }} value={v.agreementRef} onChange={x => up({ agreementRef: x })} />
-        <Field f={{ name: 'keys', label: 'Keys (optional)', help: 'For example "Old keys handed back, new keys given on the day".' }} value={v.keys} onChange={x => up({ keys: x })} />
+        <Field f={{ name: 'keys', label: 'Keys (optional)' }} value={v.keys} onChange={x => up({ keys: x })} />
       </Panel>
 
       <Panel title="Summary">

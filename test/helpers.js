@@ -33,6 +33,7 @@ export function client(base) {
   }
   return {
     req,
+    cookie: () => cookie,
     get: p => req('GET', p),
     post: (p, b, h) => req('POST', p, b ?? {}, h),
     put: (p, b) => req('PUT', p, b ?? {}),

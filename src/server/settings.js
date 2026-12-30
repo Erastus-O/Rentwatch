@@ -1,7 +1,21 @@
 // Landlord settings: profile, business details, rent payment configuration and notifications.
-// Stored as one validated document per organisation.
-import { now } from '../shared/domain.js';
+// Stored as one validated document per organisation, except the details the landlord gives at sign-up (phase 1 of the
+// set-up, Founder 29 Dec 2026), which are columns: the owner's phone (users.phone), the business name
+// (orgs.business_name; orgs.name stays the trading name shown everywhere) and the landlord database registration
+// number (orgs.prs_registration). Those columns are the record; the document keeps a copy for older readers.
+import { now, T0 } from '../shared/domain.js';
 import { bad, HttpError } from './repo.js';
+import { cleanPhone, REG_MAX } from '../shared/signup.js';
+import { DEFAULT_AVAILABILITY, normaliseAvailability, cleanAvailability } from '../shared/availability.js';
+
+// Added to the users and orgs tables at start (ALTER TABLE in try/catch); written out here for the generated
+// Postgres schema.
+export const PG_LANDLORD_EXTRA = `ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS business_name TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS prs_registration TEXT;`;
+export function ensureLandlordColumns(db) {
+  for (const [t, c] of [['users', 'phone TEXT'], ['orgs', 'business_name TEXT'], ['orgs', 'prs_registration TEXT']]) { try { db.exec(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch { /* already there */ } }
+}
 
 const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const bool = v => v === true || v === '1' || v === 'true';
@@ -12,7 +26,9 @@ export const DEFAULT_SETTINGS = {
   // Rent payments go through the landlord's own Stripe account (see stripe.js). The landlord chooses the payment
   // methods tenants are offered, how often Stripe pays out to their bank, and the text on the tenant's statement.
   payments: { payout: null, stripe: null, methods: { bank: true, card: true, bacs: false }, payoutSchedule: { interval: 'daily', weekday: 'monday', monthDay: 1 }, descriptor: '', reminders: { enabled: true, days: 3 }, receipts: true },
-  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, inventory: true },
+  notifications: { paymentReceived: true, paymentFailed: true, shortfall: true, enquiry: true, viewing: true, inventory: true, invitations: true },
+  // Viewing availability (Founder, 29 Dec 2026): the days and times renters can book viewings (src/shared/availability.js).
+  viewings: DEFAULT_AVAILABILITY,
 };
 
 export const PAYOUT_LABEL = { daily: 'Every working day', weekly: 'Once a week', monthly: 'Once a month', manual: 'Only when I withdraw' };
@@ -21,15 +37,32 @@ const DESCRIPTOR = /^(?=.*[A-Za-z])[A-Za-z0-9 .\-]{5,22}$/;
 
 export function makeSettings(db, { demo, stripe }) {
   const live = !!stripe?.enabled;
+  ensureLandlordColumns(db);
   function get(orgId) {
     const r = db.get('SELECT doc FROM org_settings WHERE org_id = ?', orgId);
     const s = r ? JSON.parse(r.doc) : {}, D = DEFAULT_SETTINGS;
+    // The sign-up columns win over the document when they are set.
+    const c = db.get('SELECT u.phone, o.prs_registration, o.business_name FROM orgs o LEFT JOIN users u ON u.id = o.owner_id WHERE o.id = ?', orgId) || {};
+    const over = (v, fallback) => (v === null || v === undefined ? fallback : v);
     return {
-      profile: { ...D.profile, ...s.profile },
-      business: { ...D.business, ...s.business },
+      profile: { ...D.profile, ...s.profile, phone: over(c.phone, s.profile?.phone ?? D.profile.phone) },
+      business: { ...D.business, ...s.business, prsRegistration: over(c.prs_registration, s.business?.prsRegistration ?? D.business.prsRegistration), businessName: c.business_name || '' },
       payments: { ...D.payments, ...s.payments, methods: { ...D.payments.methods, ...s.payments?.methods }, payoutSchedule: { ...D.payments.payoutSchedule, ...s.payments?.payoutSchedule }, reminders: { ...D.payments.reminders, ...s.payments?.reminders } },
       notifications: { ...D.notifications, ...s.notifications },
+      viewings: normaliseAvailability(s.viewings),
     };
+  }
+  // "Complete your details" (Founder, 29 Dec 2026): a Google sign-up has only a name and email, so the app prompts for
+  // the phone and the landlord registration number until both are filled (or "not yet" is ticked) or it is dismissed.
+  function completeDetails(s) {
+    if (s.profile?.completeDetails !== true || s.profile?.completeDismissed) return false;
+    return !s.profile.phone || !(s.business?.prsRegistration || s.business?.noRegistration);
+  }
+  function getView(orgId) { const s = get(orgId); return { ...s, completeDetails: completeDetails(s) }; }
+  function dismissCompleteDetails(user) {
+    const s = get(user.org_id);
+    s.profile.completeDismissed = true;
+    save(user.org_id, s);
   }
   function save(orgId, s) {
     db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify(s), now());
@@ -38,11 +71,11 @@ export function makeSettings(db, { demo, stripe }) {
   function updateProfile(user, body) {
     const name = str(body.name, 120);
     if (!name) throw bad('Enter your name.');
-    const phone = str(body.phone, 30);
-    if (phone && !/^[+\d][\d\s()-]{6,}$/.test(phone)) throw bad('Enter a valid phone number, or leave it blank.');
+    let phone;
+    try { phone = cleanPhone(body.phone); } catch (e) { throw bad(e.message); }
     const s = get(user.org_id);
     s.profile.phone = phone;
-    db.tx(() => { db.run('UPDATE users SET name = ? WHERE id = ?', name, user.id); save(user.org_id, s); });
+    db.tx(() => { db.run('UPDATE users SET name = ?, phone = ? WHERE id = ?', name, phone, user.id); save(user.org_id, s); });
   }
 
   function updateBusiness(user, body) {
@@ -51,7 +84,9 @@ export function makeSettings(db, { demo, stripe }) {
     const b = {
       noticeAddress: str(body.noticeAddress, 300),
       companyNumber: str(body.companyNumber, 8).toUpperCase(),
-      prsRegistration: str(body.prsRegistration, 40),
+      prsRegistration: bool(body.noRegistration) ? '' : str(body.prsRegistration, REG_MAX),
+      // "I don't have a registration number yet" (it opens the notice in web/site/registration.js). Information only.
+      noRegistration: bool(body.noRegistration),
       redressScheme: str(body.redressScheme, 80),
       icoNumber: str(body.icoNumber, 12).toUpperCase(),
     };
@@ -60,7 +95,7 @@ export function makeSettings(db, { demo, stripe }) {
     if (b.icoNumber && !/^[A-Z0-9]{6,12}$/.test(b.icoNumber)) throw bad('Enter the ICO registration number as shown on your certificate.');
     const s = get(user.org_id);
     s.business = b;
-    db.tx(() => { db.run('UPDATE orgs SET name = ? WHERE id = ?', org, user.org_id); save(user.org_id, s); });
+    db.tx(() => { db.run('UPDATE orgs SET name = ?, business_name = ?, prs_registration = ? WHERE id = ?', org, org, b.prsRegistration, user.org_id); save(user.org_id, s); });
   }
 
   // The landlord's payment configuration. With Stripe connected it is applied to their Stripe account first, so
@@ -94,16 +129,21 @@ export function makeSettings(db, { demo, stripe }) {
   // (identity checks and bank details never pass through RentWatch); RentWatch learns the result from Stripe's
   // account.updated event. The demo simulates that page and keeps the last digits only.
   async function connectStripe(user, { email, name }) {
+    const { acct, stripe: st } = await ensureStripeAccount(user.org_id, { email, name });
+    const link = st.detailsSubmitted ? await stripe.dashboardLink(acct) : await stripe.onboardingLink(acct);
+    return { url: link.url, account: acct };
+  }
+  // The organisation's Stripe Connect account: created once, then reused (Settings and the website set-up).
+  async function ensureStripeAccount(orgId, { email, name }) {
     if (!live) throw new HttpError(503, 'Stripe is not configured on this server.');
-    const s = get(user.org_id);
+    const s = get(orgId);
     let acct = s.payments.stripe?.account;
     if (!acct) {
       acct = (await stripe.createAccount({ email, name })).id;
       s.payments.stripe = { account: acct, status: 'pending', chargesEnabled: false, payoutsEnabled: false, detailsSubmitted: false, pmc: null, createdAt: now() };
-      save(user.org_id, s);
+      save(orgId, s);
     }
-    const link = s.payments.stripe.detailsSubmitted ? await stripe.dashboardLink(acct) : await stripe.onboardingLink(acct);
-    return { url: link.url, account: acct };
+    return { acct, stripe: s.payments.stripe };
   }
   // Stripe's account.updated event: whether the landlord can take payments and be paid out, and their bank's last digits.
   function stripeAccountUpdated(acct) {
@@ -142,6 +182,17 @@ export function makeSettings(db, { demo, stripe }) {
     save(user.org_id, s);
   }
 
+  // Viewing availability: validated here, then used for every advert that has no viewing times of its own.
+  function updateViewings(user, body) {
+    let v;
+    try { v = cleanAvailability(body, T0()); } catch (e) { throw bad(e.message); }
+    const s = get(user.org_id);
+    s.viewings = { ...v, updatedAt: now() };
+    save(user.org_id, s);
+    return s.viewings;
+  }
+  const availabilityOf = orgId => get(orgId).viewings;
+
   // What a tenant needs to know about paying this landlord.
   function payConfig(orgId) {
     const p = get(orgId).payments;
@@ -150,7 +201,7 @@ export function makeSettings(db, { demo, stripe }) {
     return { enabled: ready && methods.length > 0, methods };
   }
 
-  return { get, save, updateProfile, updateBusiness, updatePayments, connectStripe, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, payConfig, live };
+  return { get, getView, dismissCompleteDetails, save, updateProfile, updateBusiness, updatePayments, connectStripe, ensureStripeAccount, stripeAccountUpdated, connectPayout, disconnectPayout, updateNotifications, updateViewings, availabilityOf, payConfig, live };
 }
 
 // Emails the landlord about an event, only if their notification setting for it is on.

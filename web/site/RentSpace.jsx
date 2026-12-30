@@ -326,7 +326,6 @@ function AlertDialog({ s, onClose }) {
         </div>
       ) : (
         <form onSubmit={send} className="rs-form">
-          <p className="rs-muted">We'll email you when a new home matches this search. Homes already listed aren't sent again.</p>
           <Input label="Email" size="md" type="email" required value={v.email} onChange={e => setV(o => ({ ...o, email: e.target.value }))} autoComplete="email" />
           <fieldset className="rs-must rs-col">
             <legend>How often</legend>

@@ -55,7 +55,7 @@ export function Analytics() {
       <div className="top">
         <div>
           <h1>Analytics</h1>
-          <Note>From your rent accounts on {fD(T0())}. Rent is paid in RentWatch and counts as soon as the payment provider confirms it.</Note>
+          <Note>From your rent accounts on {fD(T0())}.</Note>
         </div>
       </div>
 
@@ -88,7 +88,6 @@ export function Analytics() {
         <DataTable label="Amount owed by tenancy" empty="Nothing is owed."
           cols={[{ label: 'Home', grow: 2 }, { label: 'Tenant', grow: 1.5 }, { label: 'Owed', num: true }, { label: 'Months of rent', num: true }, { label: 'Monthly rent', num: true }]}
           rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), r.tenant, gbp(r.balance), r.monthsOwed.toFixed(1), gbp(r.rent)] }))} />
-        <Note>Amounts and ages are in the table above, so the charts are never the only place a figure appears.</Note>
         {ins.length > 0 && <>
           <h3>Insurance</h3>
           <p><b>{gbp(insOwed)}</b> of the arrears began while rent cover was in force{insPaid ? <>, and insurers have paid you <b>{gbp(insPaid)}</b></> : ''}. <b>{gbp(Math.max(0, T.owed - insOwed))}</b> has no cover. Insurer payments do not reduce what tenants owe.</p>
@@ -110,7 +109,7 @@ export function Analytics() {
             rows={A.unpaid.map(r => ({ key: r.id, cells: [home(r), <Tag c={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag>, gbp(r.balance), fD(r.oldest)] }))} />
         </>}
         {q === 'recovery' && <>
-        <Note>Each tenancy that owes money, most urgent first, with where recovery has got to and the next step.</Note>
+        <Note>Most urgent first.</Note>
         <DataTable label="Recovery by tenancy" empty="Nothing to recover."
           cols={[{ label: 'Home', grow: 1.6 }, { label: 'Stage', grow: 1.4 }, { label: 'Messages', num: true }, { label: 'Plan', grow: 1.8 }, { label: 'Next step', grow: 2.2 }]}
           rows={A.recovery.map(r => ({
@@ -160,7 +159,7 @@ export function Analytics() {
             key: r.id, cells: [String(i + 1), home(r), gbp(r.balance), <span className="an-stack"><Tag c={r.position.tone}>{r.position.label}</Tag>{r.position.detail && <span className="note-i">{r.position.detail}</span>}</span>,
               <Btn kind="tertiary" size="sm" onClick={() => go('tenancy', { tid: r.id, tab: 'possession', preview: false, step: null })} aria-label={`Open possession for ${r.address}`}>Review</Btn>],
           }))} />
-        <Note>Order puts cases already under way first, then those ready for a solicitor, then those with Ground 8 met but blockers to fix, then those closest to the 3-month threshold. Paused cases and plans on track come last.</Note>
+        <Details summary="How this order works">Order puts cases already under way first, then those ready for a solicitor, then those with Ground 8 met but blockers to fix, then those closest to the 3-month threshold. Paused cases and plans on track come last.</Details>
       </>}
         {q === 'paid' && <>
           <Note>Tenancies with nothing owed. Received is what you recorded in {A.monthLabel}.</Note>

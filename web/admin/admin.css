@@ -22,6 +22,8 @@ body { margin: 0; background: var(--nok-color-background-canvas); color: var(--n
 .ad-kpis div { background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
 .ad-kpis b { font-size: 26px; }
 .ad-kpis span { color: var(--nok-color-text-secondary); font-size: 13px; }
+.ad-kpis small { color: var(--nok-color-text-secondary); font-size: 12px; }
+.ad-facts-wide div { grid-template-columns: 140px 1fr; }
 .ad-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .ad-filters > * { flex: 0 1 220px; min-width: 170px; }
 .ad-clip { max-width: 520px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -101,3 +103,7 @@ p.ad-why { max-width: none; margin: 0 0 10px; }
   .tbl [role=cell] { flex: 1 1 50% !important; flex-direction: column; align-items: flex-start !important; }
   .tbl [role=cell][data-l]::before { content: attr(data-l); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--nok-color-text-tertiary); }
 }
+/* Folded detail under a section intro (web/admin/shared.jsx More) */
+.ad-more { font-size: 13px; margin: 2px 0 8px; }
+.ad-more > summary { cursor: pointer; color: var(--nok-color-text-link); width: fit-content; }
+.ad-more > p { margin: 6px 0 0; max-width: 72ch; }

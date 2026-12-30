@@ -9,6 +9,9 @@ import { TERMS_VERSION } from '../src/shared/domain.js';
 import { parse, render, headings, slug } from '../web/site/markdown.js';
 
 const DOCS = ['terms', 'privacy', 'cookies'];
+// Terms and privacy are 0.5 (release v0.5: landlord set-up phases 1 and 2, Sign up with Google, rent payments with
+// Stripe, Bookings, tenancy deletion, the tenant platform); the cookies notice is 0.4 (the set-up and invitation storage).
+const VERSION = { terms: '0.5', privacy: '0.5', cookies: '0.4' };
 const text = name => readFileSync(new URL(`../web/site/legal/${name}.md`, import.meta.url), 'utf8');
 const html = (src, prefix) => renderToStaticMarkup(render(parse(src, prefix)));
 
@@ -16,18 +19,18 @@ let env;
 before(async () => { env = await start(); });
 after(() => env.close());
 
-test('sign-up records acceptance of terms version 0.2', async () => {
-  assert.equal(TERMS_VERSION, '0.3');
+test('sign-up records acceptance of terms version 0.5', async () => {
+  assert.equal(TERMS_VERSION, '0.5');
   const c = env.client();
   assert.equal((await c.post('/api/auth/signup', { name: 'Lee Terms', email: 'lee.terms@example.com', password: 'long-password-1', terms: true, privacy: true })).status, 200);
-  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.3');
+  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.5');
 });
 
-test('the published documents are version 0.3, say they are a pilot, and carry only public text', () => {
+test('the published documents carry their version, say they are a pilot, and carry only public text', () => {
   for (const d of DOCS) {
     const t = text(d);
     assert.match(t, /^# /, `${d} starts with its title`);
-    assert.match(t, /Version 0\.3 · Last updated 30 December 2026/, d);
+    assert.ok(t.includes(`Version ${VERSION[d]} · Last updated 30 December 2026`), d);
     assert.match(t, /\*\*Pilot notice:\*\*[^\n]*still being finalised/, d);
     assert.doesNotMatch(t, /Internal notes|Public text|Prepared by an AI|Do not copy|not legal advice/i, `${d} has no internal notes`);
     for (const email of t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []) assert.match(email, /@rentwatch\.org\.uk$/, `${d}: ${email}`);
@@ -61,4 +64,11 @@ test('the renderer never passes HTML or unsafe links through', () => {
   assert.match(out, /\[bad\]\(javascript:alert\(1\)\)/, 'an unsafe link stays as text');
   assert.match(out, /<a href="https:\/\/example.org" target="_blank" rel="noopener noreferrer">ok<\/a>/);
   assert.match(out, /<em>it<\/em> <strong>b<\/strong>/);
+});
+
+test('the tenant\'s "Is this you?" acceptance line confirms 18 or over (terms A4; CLO go-live check C3, 30 Dec 2026)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../web/access.jsx', import.meta.url), 'utf8');
+  const isThisYou = src.slice(src.indexOf('title="Is this you?"'), src.indexOf('title="Is this you?"') + 1500);
+  assert.match(isThisYou, /you confirm you are 18 or over, accept the/);
 });

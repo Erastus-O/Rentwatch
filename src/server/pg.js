@@ -53,7 +53,10 @@ export function openPg({ driver = 'pg', url, schema = process.env.RW_PG_SCHEMA |
     port1.postMessage(msg);
     // Wait for the worker. 60 s covers a cold connection; a statement taking longer is a fault, not a wait.
     if (Atomics.wait(flag, 0, 0, 60000) === 'timed-out') throw new Error('The database did not answer in time.');
-    const res = receiveMessageOnPort(port1)?.message;
+    // The worker posts its answer before it raises the flag, but a message between threads can become readable a moment
+    // after the flag (seen under load in the test suite): wait briefly for it rather than failing the statement.
+    let res = receiveMessageOnPort(port1)?.message;
+    for (let i = 0; !res && i < 400; i++) { Atomics.wait(flag, 0, 1, 5); res = receiveMessageOnPort(port1)?.message; }
     if (!res) throw new Error('No answer from the database worker.');
     if (!res.ok) {
       const e = new Error(SQLITE_WORDING[res.error.code] ? `${SQLITE_WORDING[res.error.code]}: ${res.error.constraint || ''} ${res.error.detail || res.error.message}` : res.error.message);

@@ -6,7 +6,7 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { isPremium, T0, fD, fT, gbp, invLabel, currentInventory, INV_TYPES, INV_PRICES, INV_DESC, INV_PAY } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, PremiumGate } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Figs, Panel, Note, DataTable, KeyVals, Field, PremiumGate, StepProgress } from './ui.jsx';
 import { DocumentBlock, FilePick, readFile, MAX_DOC } from './documents.jsx';
 import { RepairList, RepairFlow, RepairDetail } from './repairs.jsx';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
@@ -42,7 +42,7 @@ function completeDialog(ctx, t, i) {
     fields: [
       ...(docKind ? [{ node: <FilePick label="Report document" onPick={f => { file = f; }} /> }] : []),
       { name: 'completed', label: 'Date carried out', type: 'date', required: true, value: i.date <= T0() ? i.date : T0() },
-      { name: 'reportRef', label: 'Report reference', help: 'For example "INV-2026-014". If you attach the document, its file name is used when this is empty.' },
+      { name: 'reportRef', label: 'Report reference', help: 'Leave empty to use the attached file\'s name.' },
       { name: 'summary', label: 'Condition summary', type: 'textarea', required: true, height: 110 },
       ...(i.type === 'checkout' ? [{ name: 'differences', label: 'Differences from the check-in', type: 'textarea', required: true, height: 90, help: 'Damage beyond fair wear and tear, missing items, cleaning. Write "None" if there are none.' }]
         : i.type === 'midterm' ? [{ name: 'differences', label: 'Repairs or issues found (optional)', type: 'textarea', height: 90, help: 'For example a leak, damp or a broken appliance, and who will fix it.' }] : []),
@@ -194,9 +194,9 @@ function BookFlow({ homes, done, pre }) {
         <div>
           <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={done}>Back</Btn>
           <h1>Book an inventory</h1>
-          <ol className="stepnames" aria-label="Steps">{stepNames.map((s, k) => <li key={s} className={k < at ? 'done' : k === at ? 'now' : ''} aria-current={k === at ? 'step' : undefined}>{k + 1}. {s}</li>)}</ol>
         </div>
       </div>
+      <StepProgress steps={stepNames} at={at} label="Booking progress" />
 
       {b.step === 0 && (
         <Panel title="What type of inventory?">
@@ -223,11 +223,11 @@ function BookFlow({ homes, done, pre }) {
             <Field f={{ name: 'time', label: 'Time', type: 'time', required: true }} value={b.time} onChange={v => up({ time: v })} />
           </div>
           <Note>{TYPE_NOTE[b.type]}</Note>
-          <Gate tone="info" title={`Carried out by a RentWatch inventory clerk: ${gbp(price)}`}>Every inventory is done by an independent clerk from the RentWatch panel, with a full photo report, so both sides can rely on it.</Gate>
+          <Note>Carried out by a RentWatch inventory clerk: <b>{gbp(price)}</b>, with a full photo report.</Note>
           {b.type !== 'midterm'
             ? <Field f={{ name: 'invite', label: 'Invite the tenant to attend', type: 'checkbox' }} value={b.invite} onChange={v => up({ invite: v })} />
             : <Note>The tenant is told about the visit straight away. That is their written notice.</Note>}
-          <Field f={{ name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'For example where the keys are. Not shown to the tenant.' }} value={b.notes} onChange={v => up({ notes: v })} />
+          <Field f={{ name: 'notes', label: 'Private notes (optional)', type: 'textarea', height: 72, help: 'Not shown to the tenant.' }} value={b.notes} onChange={v => up({ notes: v })} />
           <p className="err" role="alert">{err}</p>
           <Row>
             <Btn kind="tertiary" size="md" onClick={() => up({ step: 0 })}>Back</Btn>
@@ -286,27 +286,28 @@ export function Inventories() {
   const rep = ui.repOpen && homes.flatMap(t => (t.repairs || []).map(r => ({ t, r }))).find(x => x.r.id === ui.repOpen);
   if (rep) return <RepairDetail ctx={ctx} t={rep.t} r={rep.r} back={() => { setUI({ repOpen: null }); scrollTo(0, 0); }} />;
   const sec = ui.invSec === 'repairs' ? 1 : 0;
+  // The Premium notice sits above the title; the Book buttons sit on the filter row (Founder, 29 Dec 2026).
+  const bookInv = <Btn kind="primary" size="md" icon="Plus" iconPosition="left" className="tf-add" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.length}>Book an inventory</Btn>;
+  const bookRep = <Btn kind="primary" size="md" icon="Plus" iconPosition="left" className="tf-add" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.some(h => h.status === 'active')}>Book a repair</Btn>;
   return (
     <>
-      <div className="top">
-        <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel. You approve any extra cost before it is done, and the tenant is told about every visit.' : 'Check-ins when tenants move in, mid-tenancy checks while they live there, and check-outs when they leave. Together they are your main evidence if there is a deposit dispute.'}</Note></div>
-        {sec ? <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ repBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.some(h => h.status === 'active')}>Book a repair</Btn>
-          : <Btn kind="primary" size="md" icon="Plus" iconPosition="left" onClick={() => { setUI({ invBook: true }); scrollTo(0, 0); }} disabled={!premium || !homes.length}>Book an inventory</Btn>}
-      </div>
       {!premium && <PremiumGate what={sec ? 'Booking repairs' : 'Booking inventories'} go={go} />}
+      <div className="top">
+        <div><h1>Inventories and repairs</h1><Note>{sec ? 'Repairs booked with tradespeople from the RentWatch panel.' : 'Check-ins, mid-tenancy checks and check-outs: your main evidence in a deposit dispute.'}</Note></div>
+      </div>
       <div className="tabs">
         <TabGroup activeIndex={sec} onActiveIndexChange={n => setUI({ invSec: SECTIONS[n][0] })} role="tablist" aria-label="Inventories and repairs">
           {SECTIONS.map(([k, l], n) => <Tab key={k} label={l} role="tab" aria-selected={n === sec} />)}
         </TabGroup>
       </div>
       <div role="tabpanel" aria-label={SECTIONS[sec][1]}>
-        {sec ? <RepairList ctx={ctx} homes={homes} onOpen={r => { setUI({ repOpen: r.id }); scrollTo(0, 0); }} /> : <InventoryList ctx={ctx} homes={homes} />}
+        {sec ? <RepairList ctx={ctx} homes={homes} add={bookRep} onOpen={r => { setUI({ repOpen: r.id }); scrollTo(0, 0); }} /> : <InventoryList ctx={ctx} homes={homes} add={bookInv} />}
       </div>
     </>
   );
 }
 
-function InventoryList({ ctx, homes }) {
+function InventoryList({ ctx, homes, add }) {
   const { S, go, ui, setUI } = ctx;
   const props = S.properties || [];
   const all = homes.flatMap(t => (t.inventories || []).map(i => ({ t, i })));
@@ -348,13 +349,13 @@ function InventoryList({ ctx, homes }) {
 
   return (
     <>
-      <Figs items={[
+      {!all.length && !noCheckin ? <Note>Booking and report figures appear once you book an inventory.</Note> : <Figs items={[
         [upcoming.length, 'Upcoming bookings'],
         [waiting, 'Reports awaiting the tenant', waiting > 0],
         [noCheckin, 'Homes without a check-in', noCheckin > 0],
-      ]} />
+      ]} />}
 
-      <div className="tf-bar">
+      <div className="tf-bar tf-bar-add">
         <div className="tf-search">
           <SearchInput size="md" value={ui.invQ || ''} placeholder="Search by home, tenant, clerk or reference" aria-label="Search inventories"
             onChange={e => setUI({ invQ: e.target.value })} showClear={!!ui.invQ} onClear={() => setUI({ invQ: '' })} />
@@ -366,6 +367,7 @@ function InventoryList({ ctx, homes }) {
           </span>
           {open && <FilterPanel f={f} set={set} props={props} onClose={close} />}
         </div>
+        {add}
       </div>
       {chips.length > 0 && (
         <div className="chips" role="group" aria-label="Active filters">

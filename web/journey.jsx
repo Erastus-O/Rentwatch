@@ -39,7 +39,7 @@ export function TriggerMessage({ t }) {
   const history = (t.rec.triggers || []).slice().reverse().slice(0, 5);
   const send = () => act(() => api('POST', tPath(t, '/messages/trigger'), { kind }), `${label} sent to ${t.tenant.email}`);
   return (
-    <Panel collapsible title="Trigger message" intro={`Choose a message, check the default text, then send it to ${t.tenant.name}'s email. It also appears in their RentWatch notifications.`}>
+    <Panel collapsible title="Trigger message" intro={`Sent to ${t.tenant.name}'s email and their RentWatch notifications.`}>
       <div className="trigger">
       {t.pause && <Gate tone="block" title={`Contact paused: ${pauseLabel(t.pause.reason)}`}>Nothing goes to the tenant and no possession step can be taken.{t.pause.note ? ` ${t.pause.note}` : ''}<Row><Btn size="md" onClick={() => resumeDialog(ctx, t)}>Resume contact</Btn></Row></Gate>}
       <div className="chips" role="radiogroup" aria-label="Type of message">

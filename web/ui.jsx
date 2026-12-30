@@ -19,6 +19,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { ModalHeader } from '@nokgridcore/ui/modal-header';
 import { ModalBody } from '@nokgridcore/ui/modal-body';
 import { ModalFooter } from '@nokgridcore/ui/modal-footer';
+import { MenuItem } from '@nokgridcore/ui/menu-item';
 
 /* ---------- buttons ---------- */
 // kind: primary (main action), secondary (normal), tertiary (quiet), link (inline, small)
@@ -37,13 +38,14 @@ export const Row = ({ children, className = '', ...p }) => <div className={'row 
 const TAG = { 't-red': 'error', 't-warn': 'warning', 't-ok': 'success', 't-mute': 'neutral', 't-info': 'info' };
 // The design system's badge has a fixed one-line height, so a long label that wraps in a narrow table
 // cell spills out of it. Let the badge grow with its text instead.
-const TAG_STYLE = { height: 'auto', minHeight: 'var(--nok-size-icon-md)', paddingBlock: '2px', maxWidth: '100%' };
+const TAG_STYLE = { height: 'auto', minHeight: 'var(--nok-size-icon-md)', paddingBlock: '2px', maxWidth: 'none', whiteSpace: 'nowrap', flexShrink: 0 };
 export const Tag = ({ c, children }) => <Badge className="tag" style={TAG_STYLE} variant={TAG[c] || 'neutral'} appearance="tinted" size="small" label={String(children)} />;
 
 // Gate: a check result. tone: block (default), wait, ok, info.
 const TONE = { block: 'error', wait: 'warning', ok: 'success', info: 'info' };
 export function Gate({ tone = 'block', title, children, className = '' }) {
-  return <Alert className={'gate ' + className} style={{ maxWidth: 'none' }} variant={TONE[tone]} inline title={title} showTitle={!!title} description={children} />;
+  // A titled notice puts its title on its own line and the text below it (Founder, 29 Dec 2026); untitled ones stay inline.
+  return <Alert className={'gate ' + (title ? 'gate-stacked ' : '') + className} style={{ maxWidth: 'none' }} variant={TONE[tone]} inline={!title} title={title} showTitle={!!title} description={children} />;
 }
 export const Banner = ({ tone = 'block', children, title }) => <Gate tone={tone} title={title} className="banner">{children}</Gate>;
 
@@ -51,8 +53,8 @@ export const Banner = ({ tone = 'block', children, title }) => <Gate tone={tone}
 export function Figs({ items }) {
   return (
     <div className="figs">
-      {items.filter(Boolean).map(([value, label, alert], i) => (
-        <Kpi key={i} className={alert ? 'kpi-alert' : ''} label={label} value={String(value)} showIcon={false}
+      {items.filter(Boolean).map(([value, label, alert, sub], i) => (
+        <Kpi key={i} className={alert ? 'kpi-alert' : ''} label={label} value={String(value)} showIcon={false} showSubtitle={!!sub} subtitle={sub} subtitlePosition="below"
           style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
       ))}
     </div>
@@ -61,8 +63,9 @@ export function Figs({ items }) {
 
 /* ---------- panels ---------- */
 // collapsible: the title becomes a button that shows or hides the panel's content. It starts open.
-export function Panel({ title, children, off, intro, collapsible }) {
-  const [open, setOpen] = useState(true);
+// closed: a collapsible panel that starts folded (for what the reader rarely needs; Founder, 30 Dec 2026).
+export function Panel({ title, children, off, intro, collapsible, closed = false }) {
+  const [open, setOpen] = useState(!closed);
   if (collapsible) return (
     <section className={'panel collapsible' + (off ? ' off' : '') + (open ? ' is-open' : '')}>
       <details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
@@ -92,21 +95,25 @@ export function Details({ summary, children, open }) {
 
 /* ---------- tables ---------- */
 // cols: [{ label, num, grow }]. rows: [{ key, cls, cells: [node], onOpen, label }]. onOpen makes the whole row open something.
-const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: 0 });
+// c.min: a column's narrowest width (status labels and amounts never wrap; the table scrolls sideways instead).
+const colMin = c => c.min ?? (c.num ? 76 : c.label ? 96 : 72);
+const colStyle = c => ({ flex: `${c.grow ?? 1} 1 0`, width: 'auto', minWidth: colMin(c) });
 export function DataTable({ cols, rows, empty = 'Nothing to show.', label }) {
+  // Rows never get narrower than the columns' minimums; below that the table scrolls sideways.
+  const rowMin = { minWidth: cols.reduce((n, c) => n + colMin(c), 0) };
   return (
     <div className="tbl" role="table" aria-label={label}>
       <Table density="compact" header={
-        <div className="tbl-hrow" role="row">
-          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
+        <div className="tbl-hrow" role="row" style={rowMin}>
+          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" className={c.sticky ? 'col-sticky' : undefined} label={c.label} columnType={c.num ? 'numeric' : 'text'} style={colStyle(c)} />)}
         </div>
       }>
         {rows.length ? rows.map((r, i) => (
-          <TableRow key={r.key ?? i} role="row" tabIndex={r.onOpen ? 0 : -1} className={(r.cls || '') + (r.onOpen ? ' row-link' : '')} aria-label={r.onOpen ? r.label : undefined}
+          <TableRow key={r.key ?? i} role="row" style={rowMin} tabIndex={r.onOpen ? 0 : -1} className={(r.cls || '') + (r.onOpen ? ' row-link' : '')} aria-label={r.onOpen ? r.label : undefined}
             onClick={r.onOpen ? e => { if (!e.target.closest('button,a,input,label')) r.onOpen(); } : undefined}
             onKeyDown={r.onOpen ? e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); r.onOpen(); } } : undefined}>
             {r.cells.map((cell, j) => (
-              <TableCell key={j} role="cell" data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
+              <TableCell key={j} role="cell" className={cols[j].sticky ? 'col-sticky' : undefined} data-l={cols[j].label} columnType={cols[j].num ? 'numeric' : 'text'} value={cell} style={colStyle(cols[j])} />
             ))}
           </TableRow>
         )) : (
@@ -174,7 +181,7 @@ export function Fields({ fields, values, set, cols = 1 }) {
 export const trim = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
 
 /* ---------- dialog ---------- */
-// spec: { title, intro, fields, ok, submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
+// spec: { title, intro, fields, ok, cancel (the second button, default "Cancel"), danger (a destructive main button), okDisabled(values) (main button off until true), submit(values) -> error string | undefined, extra(values), cancel, onDismiss() }
 export function Dialog({ spec, onClose: close }) {
   const onClose = () => { spec.onDismiss?.(); close(); };
   const [values, set] = useValues(spec.fields || []);
@@ -201,7 +208,7 @@ export function Dialog({ spec, onClose: close }) {
   }, []);
   const submit = async e => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || spec.okDisabled?.(values)) return;
     setBusy(true); setErr('');
     const r = await spec.submit(trim(values), values);
     setBusy(false);
@@ -210,7 +217,7 @@ export function Dialog({ spec, onClose: close }) {
   };
   // Rendered on the page body above everything (sidebar, top bar), so the backdrop covers the whole screen.
   return createPortal(<div className="overlay-layer">
-    <Modal ref={ref} size="small" aria-label={spec.title} className="dlg">
+    <Modal ref={ref} size={spec.size || 'small'} aria-label={spec.title} className={'dlg' + (spec.className ? ' ' + spec.className : '')}>
       <form onSubmit={submit} className="dlg-form" noValidate>
         <ModalHeader title={spec.title} showSubtitle={false} showArtwork={false} closeButtonPosition="inline" onClose={onClose} />
         <ModalBody>
@@ -222,9 +229,9 @@ export function Dialog({ spec, onClose: close }) {
           </div>
         </ModalBody>
         <ModalFooter
-          primaryAction={<Btn kind="primary" type="submit" disabled={busy}>{spec.ok || 'Save'}</Btn>}
+          primaryAction={<Btn kind={spec.danger ? 'destructive' : 'primary'} type="submit" disabled={busy || !!spec.okDisabled?.(values)}>{spec.ok || 'Save'}</Btn>}
           showSecondaryAction={spec.cancel !== false}
-          secondaryAction={<Btn kind="tertiary" onClick={onClose}>Cancel</Btn>}
+          secondaryAction={<Btn kind="tertiary" onClick={onClose}>{spec.cancel || 'Cancel'}</Btn>}
           showTertiaryAction={false}
         />
       </form>
@@ -238,5 +245,65 @@ export function PremiumGate({ what, go }) {
     <Gate tone="info"><b>{what} is part of Premium.</b> Premium also covers the processing fee on rent. Switch in Settings, Subscription; existing adverts and bookings stay visible.{' '}
       <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>See plans</Btn>
     </Gate>
+  );
+}
+
+/* ---------- a row's "more" menu (Founder, 29 Dec 2026): a ⋯ button that opens its actions ---------- */
+// items: [{ label, icon, onSelect, disabled, hint (shown on hover), danger }]. The menu is placed on the page (not inside the table,
+// which may scroll or clip), closes on Escape, a click outside or a choice, and returns focus to the button.
+// children/className: a different trigger (the Bookings calendar opens the same menu from each booking on a day).
+export function RowMenu({ label = 'Actions', items, children, className = 'row-more' }) {
+  const [at, setAt] = useState(null);
+  const btn = useRef(null), menu = useRef(null);
+  const close = (refocus = true) => { setAt(null); if (refocus) btn.current?.focus(); };
+  const toggle = () => {
+    if (at) return close();
+    const r = btn.current.getBoundingClientRect(), w = 200;
+    const below = innerHeight - r.bottom > items.length * 44 + 24;
+    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, r.right - w)), top: below ? r.bottom + 6 : null, bottom: below ? null : innerHeight - r.top + 6, width: w });
+  };
+  useEffect(() => {
+    if (!at) return;
+    const away = e => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) close(false); };
+    const key = e => { if (e.key === 'Escape') close(); };
+    const gone = () => close(false);
+    setTimeout(() => menu.current?.querySelector('[role=menuitem]:not([aria-disabled=true])')?.focus(), 0);
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', key); addEventListener('scroll', gone, true); addEventListener('resize', gone);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); removeEventListener('scroll', gone, true); removeEventListener('resize', gone); };
+  }, [at]);
+  return (
+    <>
+      <button type="button" ref={btn} className={className} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={toggle}>
+        {children || <Icon name="MoreHorizontal" size="sm" aria-hidden="true" />}
+      </button>
+      {at && createPortal(
+        <div ref={menu} className="row-menu" role="menu" aria-label={label} style={{ position: 'fixed', left: at.left, top: at.top ?? 'auto', bottom: at.bottom ?? 'auto', width: at.width }}
+          onKeyDown={e => { if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); const all = [...menu.current.querySelectorAll('[role=menuitem]:not([aria-disabled=true])')]; const i = all.indexOf(document.activeElement); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus(); }}>
+          {items.map(it => (
+            <div key={it.label} className={'row-menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' off' : '')} title={it.disabled ? it.hint : undefined}>
+              <MenuItem role="menuitem" tabIndex={it.disabled ? -1 : 0} aria-disabled={it.disabled || undefined} size="sm" showLabel showLeadingIcon={!!it.icon} icon={it.icon} label={it.label} state={it.disabled ? 'disabled' : 'default'}
+                onClick={() => { if (it.disabled) return; close(false); it.onSelect(); }}
+                onKeyDown={e => { if (!it.disabled && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); close(false); it.onSelect(); } }} />
+            </div>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+}
+
+/* ---------- step progress (Founder, 29 Dec 2026): the same look as Get started on the website ---------- */
+// One bar, then each step with a numbered circle (a tick once done, plum for the current step). No "Step 4 of 7" line:
+// the bar's label says it for screen readers.
+export function StepProgress({ steps, at, label = 'Progress' }) {
+  const pct = steps.length > 1 ? Math.round((at / (steps.length - 1)) * 100) : 100;
+  return (
+    <div className="sp">
+      <div className="sp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${label}: step ${at + 1} of ${steps.length}, ${steps[at]}`}><span style={{ width: pct + '%' }} /></div>
+      <ol className="sp-steps">{steps.map((s, i) => (
+        <li key={s} className={i < at ? 'done' : i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>
+          <span className="sp-dot">{i < at ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b>{s}</b>
+        </li>))}
+      </ol>
+    </div>
   );
 }

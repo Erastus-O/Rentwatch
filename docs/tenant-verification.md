@@ -130,6 +130,73 @@ processes them (after requests and in the daily cron).
    do the work.
 4. Test with Stripe's test documents and outcomes only. Never a real document or a real person's face (addendum 6).
 
+## The full tenant journey (landlord set-up tenancies)
+
+Founder request, 29 December 2026, reworked the same day on the Founder's decisions on Legal's memo
+(`company/legal/compliance/2026-12-29-invited-tenant-agreement-deposit-credit-ai-memo.md`). Only for tenancies created
+by the landlord set-up with verification on (`t.verify.flow = 'full'`); tenancies added in the app keep the flow above.
+Same gating: the release area `verification` (held back on production) and `VERIFY_DOC_KEY`. Code:
+`src/server/verification-journey.js`, `src/server/credit-check.js`, `src/server/deposit-scheme.js`,
+`src/shared/tenancy-agreement.js`, `src/shared/tenant-assessment.js`, the full-journey rules in
+`src/shared/verification.js`, the first-rent allowance in `src/server/payments.js`, screens in `web/access.jsx` and
+`web/verification.jsx`. Tests: `test/tenancy-journey.test.js`.
+
+**Order:** tenant details → checks → the tenant reads and signs the agreement (tick) → RentWatch summary → landlord
+report → landlord "Approve and sign" → the tenant pays the deposit (custodial scheme) and the first month's rent (the
+landlord's own account) → the rent account opens; the tenancy legally starts on its start date. Nothing is paid
+before both signatures (a payment before the landlord's decision would be a holding deposit).
+
+1. **Your details** (accepting the invitation): first and last name, the invitation's email (read-only), phone
+   (optional, UK check), password and confirmation (10+), and the 18+/terms/privacy box.
+2. **Checks**, in this order: Identity verification (Stripe Identity in test mode where it runs, else an upload), Right
+   to Rent (share code or a document; the landlord records the Home Office check), Address verification (a utility bill,
+   council tax bill or bank statement; a bank statement needs the "covered up" tick), Current employment, Annual gross
+   income, Credit check and Guarantor. Address, employment and income use Legal's short notices (memo 5.7).
+   - **Credit check** (memo 5): optional, consent first with Legal's wording (a separate, unticked box), a **soft
+     search** only. Sandbox provider only (simulated, FICTIONAL results, "no search was made"). The tenant sees the
+     facts first, can add an explanation and shares them (`/credit/share`); the landlord sees nothing before that, then
+     facts only: name linked to the current address, public records in 6 years (type, date, amount, satisfied or not),
+     limited UK history. Never a score, band, colour, risk level, pass or fail. "No thanks" is recorded neutrally.
+3. **Agreement**: Legal's DRAFT template v0.1 (`src/shared/tenancy-agreement.js`; clauses 1-18, signature table, tick
+   label; staging only). The landlord's name, business name and **address for service (s.48)** are in the text the
+   tenant signs: the address is collected at set-up Review (or Settings, Business details) before the invitation goes.
+   - The tenant opens the agreement (`/agreement/shown`, logged with the text's hash; the clause 16 documents opened are
+     logged too) and ticks the box whose label says the tick is their signature (`/agreement/sign`).
+   - Signature record (`tv_agreements`, one row per act, never updated): signer, template version, SHA-256 of the
+     exact text shown, tick label and version, unticked by default, time, IP, user agent, the documents shown before
+     signing. `auth_method` stays empty: the emailed code at signing is a pending Founder decision (hook
+     `signingStepUp`, a TODO).
+   - Any change afterwards to a filled-in value (the terms via `/tenancies/:id/terms`, or the landlord's details in
+     Settings) makes the signature lapse; the tenant is asked to sign again. The tenant can withdraw before the
+     landlord signs (`/agreement/withdraw`).
+4. **RentWatch summary** (`buildAssessment`; never called AI): rules-based, structured fields only, cites its sources,
+   never approves, declines, ranks, scores or recommends (`assertAdvisory`). The tenant and the landlord see the same
+   summary, with Legal's headings. When the checks are sent and the agreement signed, the landlord is emailed "Your
+   tenant's report is ready".
+5. **Approve and sign**: needs the landlord's confirmation tick (Legal's text), Right to Rent recorded for every adult
+   and the tenant's current signature (and, on the free trial, room for another active tenancy). It adds only the
+   landlord's signature line and date, and stores the executed agreement with a **completion certificate** (events,
+   without IP addresses) as a PDF in the tenancy's documents (the written terms: the landlord's Evidence and the
+   tenant's Your documents), with its own hash. Stage `agreed`. The landlord is asked for the **check-in inventory before
+   or at move-in**; the tenant can read it and comment (`/inventory`, `/inventory/comment`).
+6. **Money** (stage `agreed`):
+   - **Deposit** → the approved **custodial** scheme through the scheme adapter (`deposit-scheme.js`). Only the sandbox
+     exists: a simulated payment and protection, a scheme reference, placeholders for the certificate and the
+     prescribed information, the 30-day deadline. RentWatch never holds it (no ledger entry, no balance). The real route
+     (the tenant paying the scheme directly, or through the landlord's connected account) is to be confirmed with the
+     scheme and Legal; the adapter's `pay` / `confirm` / `protect` boundary is where it goes. RentWatch collecting and
+     passing the money on is not allowed.
+   - **First month's rent** → the landlord's own account through the existing rent payment (Stripe Checkout on the
+     landlord's connected account in test mode, or the simulated provider): exactly one month's rent, allowed before
+     the rent account opens for this one payment only, recorded as a receipt.
+7. **Activation rule**: approved and signed by both + deposit protected (or no deposit) + first rent received → the rent
+   account opens (status active), with charges from the first due day on or after the start date (the first rent is
+   credited to that charge). Chosen because it is the simplest rule that never opens an account with an unprotected
+   deposit or before rent is paid; the legal start is always shown as the start date.
+
+Demo: a FICTIONAL tenancy at the landlord-report stage (22 Ash Grove, Avery Quinn: checks sent, credit facts shared,
+agreement signed; Right to Rent not yet recorded).
+
 ## Not built yet (before production)
 
 Malware scanning or server-side rendering of uploads; PDF sanitising; download watermarks; key rotation; emailing the

@@ -28,14 +28,18 @@ import { makeInvestments } from './investments.js';
 import { makeCollections, realAdapter, fakeAdapter } from './collections.js';
 import { makeWallet } from './wallet.js';
 import { makeReceipts } from './receipts.js';
-import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
+import { makeDocuments, MAX_DOC_BYTES, TENANT_KINDS, isRepairPhoto, docLabel } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import { makeAlerts } from './alerts.js';
+import { makeTenancyDelete } from './tenancy-delete.js';
+import { makeViewLog, docWhat } from './views.js';
+import { makeDashboard } from './dashboard.js';
 import * as C from './commands.js';
 import { seed, DEMO } from './seed.js';
 import { makeGoogle, googleConfig, GOOGLE_ERRORS } from './google.js';
 import { checkPartner } from '../shared/partners.js';
+import { cleanLandlord } from '../shared/signup.js';
 import { now, T0, normPC, tenancyLimit, isPremium, feeCovered, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -64,7 +68,11 @@ const STATIC = {
 const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
-const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/password$|verification\/)/;
+// (Full journey: finishing or cancelling the tenant's own first-rent payment, which they start under /api/verification/.)
+const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/(password|contact)$|verification\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
+// A tenant invited when the landlord's set-up finished (website /start, phase 2), whose tenancy the landlord hasn't
+// confirmed yet (no verification): they see only that their landlord is finishing the set-up.
+const setupWaiting = t => !!(t && t.status === 'draft' && t.fromOnboarding && !t.lettings && !t.verify?.required);
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
@@ -77,7 +85,7 @@ function checkConfirm(body, pw) {
   if (body.confirm !== undefined && String(body.confirm) !== pw) throw bad('The passwords do not match.');
 }
 
-export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt, verification: verificationOpt, verifyDocKey = process.env.VERIFY_DOC_KEY, identity: identityOpt = {} } = {}) {
+export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg', url: process.env.DATABASE_URL } : process.env.RW_DB === 'pglite' ? { driver: 'pglite' } : {}, dbFile = ':memory:', demo = true, webhookSecret = 'dev-webhook-secret', paymentsSecret = webhookSecret + ':payments', secureCookies = false, dispatchDelayMs = 30e3, log = () => {}, stripe: stripeOpts = null, publicUrl = '', collectionsAdapter = null, paymentEnv = process.env.PAYMENT_ENV || 'test', stripeWebhookSecrets = { platform: process.env.STRIPE_PLATFORM_WEBHOOK_SECRET, connect: process.env.STRIPE_CONNECT_WEBHOOK_SECRET }, adminHost = process.env.ADMIN_HOST || null, mailer = null, sealSecret = process.env.APP_SECRET || webhookSecret, lettings: lettingsOpt, google: googleOpt, verification: verificationOpt, verifyDocKey = process.env.VERIFY_DOC_KEY, identity: identityOpt = {}, verificationJourney = null } = {}) {
   const db = openDb(dbFile, database);
   const repo = makeRepo(db);
   const auth = makeAuth(db);
@@ -90,25 +98,29 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Stripe processes every payment once configured; without a secret key the simulated provider stands in.
   const stripe = makeStripe(stripeOpts || {});
   const billing = makeBilling(db, { secret: webhookSecret, stripe });
-  const market = makeMarket(db, { outbox });
-  const properties = makeProperties(db, repo);
   const settings = makeSettings(db, { demo, stripe });
+  const market = makeMarket(db, { outbox, availabilityOf: settings.availabilityOf });
+  const properties = makeProperties(db, repo);
   const receipts = makeReceipts(db);
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts, stripe });
   const wallet = makeWallet(db, repo, { demo, settings, outbox, stripe });
   const documents = makeDocuments(db, repo, { outbox });
+  // Who opened the tenant's details (Founder, 30 Dec 2026: "Record all views"; src/server/views.js).
+  const viewLog = makeViewLog(db);
   const insurance = makeInsurance(db, repo, { outbox });
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo, sealer, outbox, adminUrl: adminHost ? `https://${adminHost}/` : `${publicUrl || ''}/admin` });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
-  const con = makeConsole(db, { ops, repo, collections, investments, outbox });
+  const con = makeConsole(db, { ops, repo, collections, investments, outbox, viewLog });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
   const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
   const appUrl = process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || '');
-  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, demo, siteUrl: process.env.SITE_URL || (publicUrl ? publicUrl.replace('//app.', '//') : ''), appLink: hash => `${appUrl}/app#${hash}` });
+  // The website that goes with this app (the set-up page /start lives there): SITE_URL, else the app's address without
+  // its app. (or staging-app.) prefix; '' locally, where one server serves both.
+  const siteUrl = process.env.SITE_URL || (publicUrl ? publicUrl.replace('//staging-app.', '//staging.').replace('//app.', '//') : '');
   // RentWatch Lettings (docs/lettings/PLAN.md). 'full' (everything simulated) only in demo mode; 'applications' (release
   // batch 2: viewings and applications only) where RW_LETTINGS=applications and the area 'lettings' is not held back.
   // The lettings option (tests, the browser demo) can only narrow: false/'off' turns it off, 'applications' asks for the
@@ -121,9 +133,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Sign in using Google (src/server/google.js): Google when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set, a sandbox
   // in demo mode, off in the self-contained browser demo (google: false).
   const google = makeGoogle(db, { config: googleConfig({ option: googleOpt, demo }), sealer, auth, audit: ops.audit, accounts: [
-    { name: 'Demo landlord (fictional)', email: DEMO.owner.email, sub: 'sandbox-landlord-1' },
-    { name: 'Jordan Ellis (fictional tenant)', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
-    { name: 'Sam Newcomer (no RentWatch account)', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
+    { name: 'Demo Landlord', note: 'fictional', email: DEMO.owner.email, sub: 'sandbox-landlord-1' },
+    { name: 'Jordan Ellis', note: 'fictional tenant', email: DEMO.tenant.email, sub: 'sandbox-tenant-1' },
+    { name: 'Sam Newcomer', note: 'fictional, no RentWatch account', email: 'sam.newcomer@example.com', sub: 'sandbox-unknown-1' },
   ] });
   // Tenant verification before letting (src/server/verification.js): only where the release area 'verification' is not
   // held back and a document key of its own is set (VERIFY_DOC_KEY; demo mode has a local stand-in). Otherwise nothing
@@ -137,13 +149,30 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   if (verifyOn && idCfg.refusedLive) log('warn', 'Stripe Identity is off: ' + idCfg.reason);
   const identity = verifyOn && idCfg.on ? makeStripeIdentity({ secretKey: identityOpt.secretKey ?? stripeOpts?.secretKey ?? process.env.STRIPE_SECRET_KEY, fetchImpl: identityOpt.fetchImpl, apiBase: identityOpt.apiBase, returnUrl: `${appUrl}/app#verify-return` }) : null;
   const verification = verifyOn
-    ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}) }) : null;
+    ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
+      payments, settings, journeyAdapters: verificationJourney || {} }) : null;
+  // Deleting a tenancy that isn't active and has no payment record (src/server/tenancy-delete.js).
+  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog });
+  // The landlord dashboard (src/server/dashboard.js). inventoryDue is defined with the views below.
+  const dashboard = makeDashboard({ db, repo, wallet, settings, tenancyDelete, inventoryDue: t => inventoryDue(t, documents.list(t.id)) });
+  // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
+  if (verification) payments.setHooks({ firstRentAllowed: t => verification.journey.firstRentAllowed(t), firstRentPaid: t => verification.journey.onRentPaid(t) });
+  // Landlord set-up (website /start). Phase 2 offers "Verify this tenant before letting" (on by default) where the
+  // verification area runs: here, or on the website project when the area isn't held back (the website has no document
+  // key; the app that serves the tenant does).
+  const setupVerification = verificationOpt !== false && !heldBack(process.env.RW_HOLD_BACK).has('verification') && (!!verification || process.env.RW_SURFACE === 'site');
+  // The set-up's "Rent payments" step (Founder, 29 Dec 2026) only where rent collection runs: with Stripe (a test key;
+  // never a live one) and the operations switch rent_collection on, or simulated on a demo server without Stripe. The
+  // switch is off by default and on production, so production's set-up is unchanged.
+  const stripeLiveKey = /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '');
+  const setupRentPayments = () => (stripe.enabled ? !stripeLiveKey && ops.isOn('rent_collection') : !!demo);
+  const onboarding = makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer, settings, rentPayments: setupRentPayments, demo, siteUrl, audit: (...a) => ops.audit(...a), appLink: hash => `${appUrl}/app#${hash}`, appUrl, verification: setupVerification, identity: !!verification?.identityOn });
   // Stripe Identity events come through the signed platform webhook and the Stripe inbox; only a server running the
   // adapter processes them (others leave them in the inbox).
   if (verification?.identityOn) collections.setIdentityHandler(ev => verification.identityEvent(ev));
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification };
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification, viewLog, onboarding };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -186,12 +215,24 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   }
   // The landlord only sees the tenant's Universal Credit while the tenant gives them access.
   const ucForOwner = t => ucAccess(t) === 'shared' ? { ...t.uc, access: 'shared' } : { access: ucAccess(t) };
-  const ownerView = t => ({ ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: documents.list(t.id) });
+  // Full journey: from "Approve and sign", before or at move-in (the start date), until a check-in report is there.
+  const inventoryDue = (t, docs) => !!(t.inventoryPrompt && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
+  const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs), deletable: tenancyDelete.preview(t) }; };
+  // The tenant's Audit log: who opened their details, documents and statement, merged with the verification access log.
+  const viewsFor = t => viewLog.forTenant(t.id, verification?.viewsOf(t.id) || []);
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
     shortMonth: t.shortMonth, ref: t.ref, deposit: t.deposit, orgName: t.orgName,
-    tenant: { name: t.tenant.name, channel: t.tenant.channel, format: t.tenant.format },
+    // Deposit protection as the landlord recorded it (Founder, 30 Dec 2026: tenants see whether it is protected). Only the
+    // scheme reference and when the prescribed information was given; never who checked it or private notes.
+    depositProtection: t.deposit > 0 ? { recorded: !!t.evidence?.deposit?.ref, ref: t.evidence?.deposit?.ref || '', infoGiven: t.evidence?.deposit?.delivered || '' } : null,
+    // The tenant's own contact details, as their landlord holds them (Settings, and "What your landlord can see").
+    tenant: { name: t.tenant.name, email: t.tenant.email || '', phone: t.tenant.phone || '', channel: t.tenant.channel, format: t.tenant.format },
+    // After verification: what the tenant already saw while it was in progress (who opened their documents, the
+    // summary their landlord sees, the deposit protection), so it stays in their rent account.
+    verified: verification && t.verify?.required ? verification.tenantRecord(t) : null,
+    views: viewsFor(t),
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     uc: { has: ucAccess(t) !== 'none', shared: ucAccess(t) === 'shared', requests: ucAccess(t) === 'shared' ? (t.uc.requests || []).map(r => ({ id: r.id, type: r.type, submitted: r.submitted, ref: r.ref, decision: r.decision, decided: r.decided, expected: r.expected, further: r.further })) : [] },
@@ -209,8 +250,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   });
 
   // A tenant waiting for verification: where they are renting and the stage, nothing of the rent account.
+  // The Dashboard's "Your tenancy" needs the rent, due day, start and deposit amount (Founder, 30 Dec 2026); still no
+  // ledger, documents or anything else of the rent account.
   const lockedView = t => ({ id: t.id, address: t.address, postcode: t.postcode, orgName: t.orgName, rent: t.rent, start: t.start, status: t.status, locked: true,
-    tenant: { name: t.tenant.name }, verify: { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } });
+    dueDay: t.dueDay, firstDue: t.firstDue, deposit: t.deposit || 0, views: viewsFor(t),
+    // The tenant's own contact details, which they can change at any stage (Settings, Personal details).
+    tenant: { name: t.tenant.name, phone: t.tenant.phone || '', channel: t.tenant.channel || 'email', format: t.tenant.format || 'standard' }, verify: t.verify ? { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } : null });
 
   /* ---------- access ---------- */
   // Authorisation comes from the server-side membership, never from a role the browser selects.
@@ -254,6 +299,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       const t = repo.load(user.tenancy_id);
       // While verification is in progress the tenant sees only their verification steps and status.
       if (t && verifyLocked(t)) return { serverNow: now(), user: publicUser(user), tenancy: lockedView(t), verification: verification ? verification.tenantState(t, user) : null };
+      if (t && setupWaiting(t)) return { serverNow: now(), user: publicUser(user), tenancy: { ...lockedView(t), verify: null, setupWaiting: true } };
       return { serverNow: now(), user: publicUser(user), tenancy: t ? tenantView(t) : null, market: market.market(user), enquiries: market.enquiriesOf(user), ...(lettings ? { lettings: true, lettingsMode: lettings.mode } : {}) };
     }
     repo.syncAll(user.org_id);
@@ -264,7 +310,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       org: { id: org.id, name: org.name, billing: billing.get(org.id), blocked: billing.blocked(org.id), limit: tenancyLimit(billing.get(org.id)) },
       tenancies: ids.map(id => ownerView(repo.load(id))),
       properties: properties.list(user.org_id),
-      settings: settings.get(user.org_id),
+      settings: settings.getView(user.org_id),
       listings: market.forOwner(user),
     };
   });
@@ -360,28 +406,38 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const googleCookie = (res, bid) => addCookie(res, `rw_g=${bid || ''}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=${bid ? 600 : 0}${secureCookies ? '; Secure' : ''}`);
   const googleRedirectUri = req => `${appUrl || `${secureCookies ? 'https' : 'http'}://${String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost').split(',')[0].trim()}`}/api/auth/google/callback`;
   const googleBack = code => ({ __redirect: '/app#google-error=' + (GOOGLE_ERRORS.includes(code) ? code : 'failed') });
-  route('GET', '/api/auth/google/start', ({ req, res, ip }) => {
-    if (!google.enabled) throw notFound();
-    try { auth.checkRate('google:' + ip); } catch { return googleBack('limited'); }
-    const { bid, url } = google.begin(googleRedirectUri(req));
-    googleCookie(res, bid);
-    return { __redirect: url };
+  // Sign-up from the landlord set-up page (/start, phase 1): ?intent=signup&bind=… Results go back to that page, never
+  // to the app, and a sign-up login never signs anyone in (src/server/google.js).
+  const signupBack = (code, handle) => ({ __redirect: `${siteUrl}/start#` + (handle ? 'google=' + handle : 'google-error=' + (GOOGLE_ERRORS.includes(code) ? code : 'failed')) });
+  route('GET', '/api/auth/google/start', ({ req, res, ip, url }) => {
+    const signup = url.searchParams.get('intent') === 'signup';
+    if (!google.enabled) { if (signup) return signupBack('off'); throw notFound(); }
+    try { auth.checkRate('google:' + ip); } catch { return signup ? signupBack('limited') : googleBack('limited'); }
+    let begun;
+    try { begun = google.begin(googleRedirectUri(req), signup ? { intent: 'signup', bind: url.searchParams.get('bind') } : {}); }
+    catch (e) { if (!e.googleCode) throw e; return signup ? signupBack(e.googleCode) : googleBack(e.googleCode); }
+    googleCookie(res, begun.bid);
+    return { __redirect: begun.url };
   }, { auth: false });
   route('GET', '/api/auth/google/callback', async ({ req, res, url, ip }) => {
     if (!google.enabled) throw notFound();
+    const bid = cookies(req).rw_g, intent = google.intentFor(bid);
     try {
       auth.checkRate('google:' + ip);
-      const { handle, user: u } = await google.callback({ bid: cookies(req).rw_g, query: Object.fromEntries(url.searchParams) });
+      const r = await google.callback({ bid, query: Object.fromEntries(url.searchParams) });
       auth.clearFails('google:' + ip);
+      if (r.signup) { googleCookie(res, null); ops.audit('google', 'user.google_signup_verified', null, 'email verified by Google; account not created until set-up is completed'); return signupBack(null, r.handle); }
+      const u = r.user;
       ops.audit(u.id, 'user.google_signin', u.id, u.role === 'tenant' ? 'tenant' : 'landlord, authenticator step next');
-      return { __redirect: '/app#google=' + handle };
+      return { __redirect: '/app#google=' + r.handle };
     } catch (e) {
       googleCookie(res, null);
-      if (e instanceof HttpError) return googleBack('limited');
+      const back = intent === 'signup' ? signupBack : googleBack;
+      if (e instanceof HttpError) return back('limited');
       if (!e.googleCode) log('error', e);
       if (e.googleCode !== 'cancelled') auth.recordFail('google:' + ip);
-      ops.audit('google', 'user.google_failed', null, e.detail || 'error');
-      return googleBack(e.googleCode || 'failed');
+      ops.audit('google', intent === 'signup' ? 'user.google_signup_failed' : 'user.google_failed', null, e.detail || 'error');
+      return back(e.googleCode || 'failed');
     }
   }, { auth: false });
   route('POST', '/api/auth/google/finish', async ({ req, res, body }) => {
@@ -450,12 +506,29 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     auth.checkRate('invite:' + ip);
     try {
       const { t } = findInvite(body.code, body.postcode);
-      return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email, verification: !!(verification && t.verify?.required && t.verify.stage === 'awaiting_tenant') } };
+      const verifying = !!(verification && t.verify?.required && t.verify.stage === 'awaiting_tenant');
+      // The full journey (landlord set-up tenancies): personal details first, with the invitation's email read-only.
+      return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email, verification: verifying, ...(verifying && t.verify.flow === 'full' ? { journey: 'full', start: t.start } : {}) } };
     } catch (e) { auth.recordFail('invite:' + ip); throw e; }
   }, { auth: false });
-  route('POST', '/api/invites/accept', async ({ body, res, ip }) => {
+  route('POST', '/api/invites/accept', async ({ body, req, res, ip }) => {
     auth.checkRate('invite:' + ip);
-    const email = String(body.email || '').trim().toLowerCase(), pw = String(body.password || '');
+    const pw = String(body.password || '');
+    // Full journey (landlord set-up tenancies, verification running here): phase 1 is the tenant's personal details,
+    // with the email taken from the invitation (read-only). Otherwise exactly as before.
+    const pre = findInvite(body.code, body.postcode).t;
+    const full = !!(verification && pre.verify?.required && pre.verify.stage === 'awaiting_tenant' && pre.verify.flow === 'full');
+    let email = String(body.email || '').trim().toLowerCase(), details = null;
+    if (full) {
+      const invited = String(pre.tenant.email || '').trim().toLowerCase();
+      if (!invited) throw bad('This invitation has no email address. Ask your landlord to add yours and send a new invitation.');
+      if (email && email !== invited) throw bad('Your email comes from your invitation and can\u2019t be changed here. Ask your landlord if it is wrong.');
+      email = invited;
+      try {
+        const l = cleanLandlord({ firstName: body.firstName, lastName: body.lastName, email, phone: body.phone, password: pw, confirm: body.confirm, adult: body.terms, terms: body.terms, privacy: body.terms });
+        details = { firstName: l.firstName, lastName: l.lastName, phone: l.phone };
+      } catch (e) { throw bad(e.message.replace('Confirm you are 18 or over, accept the terms and read the privacy notice to continue.', 'Tick to confirm you are 18 or over, you accept the terms and you have read the privacy notice.')); }
+    }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Enter a valid email.');
     if (pw.length < 10) throw bad('Use at least 10 characters.');
     checkConfirm(body, pw);
@@ -463,21 +536,31 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const hash = await hashPassword(pw);
     const userId = db.tx(() => {
       const { r, t } = findInvite(body.code, body.postcode);
-      if (db.get('SELECT id FROM users WHERE email = ?', email)) throw bad('Use a different email, or sign in to link this tenancy.');
-      const id = uid();
-      db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', ?,?,?,1,?,?,?)`, id, t.orgId, t.tenant.name, email, hash, t.id, TERMS_VERSION, now());
+      if (db.get('SELECT id FROM users WHERE email = ?', email)) throw bad(full ? 'There is already a RentWatch account with your email. Sign in, or ask your landlord for help.' : 'Use a different email, or sign in to link this tenancy.');
+      const id = uid(), name = details ? `${details.firstName} ${details.lastName}` : t.tenant.name;
+      db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, tenancy_id, terms_version, created_at) VALUES (?,?, 'tenant', ?,?,?,1,?,?,?)`, id, t.orgId, name, email, hash, t.id, TERMS_VERSION, now());
+      if (details) db.run('UPDATE users SET phone = ?, privacy_ack_at = ? WHERE id = ?', details.phone || null, now(), id);
       db.run('UPDATE invites SET used_at = ? WHERE hash = ?', now(), r.hash);
       repo.mutate(t.id, tt => {
         tt.tenantUser = id; repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant accepted the invitation and created an account.', vis: 'shared' });
+        // The landlord hears by email, not by a banner in the app (Founder, 29 Dec 2026).
+        notifyOwner(db, outbox, tt.orgId, 'invitations', { tid: tt.id, subject: `${name} has accepted your invitation`, body: `${name} accepted your invitation for ${tt.unit ? tt.unit + ', ' : ''}${tt.address} and created their RentWatch account.${tt.verify?.required ? ' They can now complete their checks; we\u2019ll email you when their report is ready.' : ''}`, dedupe: 'invite-accepted:' + tt.id + ':' + id });
         // The landlord asked for verification: the tenant goes straight on to it, starting at Personal information.
-        if (verification && tt.verify?.required && tt.verify.stage === 'awaiting_tenant') { tt.verify.stage = 'in_progress'; tt.verify.joinedAt = now(); repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant started verification.' }); }
+        if (verification && tt.verify?.required && tt.verify.stage === 'awaiting_tenant') {
+          tt.verify.stage = 'in_progress'; tt.verify.joinedAt = now();
+          if (details && tt.verify.flow === 'full') verification.onJoined(tt, details);
+          repo.audit({ orgId: tt.orgId, tid: tt.id, actor: tt.tenant.name, text: 'Tenant started verification.' });
+        }
       });
       return id;
     });
+    // Opened in a browser signed in as someone else (e.g. the landlord testing the link): end that session too.
+    auth.endSession(cookies(req).rw_session);
     setCookie(res, auth.createSession(userId));
     return { ok: true };
   }, { auth: false });
-  route('POST', '/api/invites/reject', ({ body }) => {
+  route('POST', '/api/invites/reject', ({ body, ip }) => {
+    auth.checkRate('invite:' + ip);
     const { r, t } = findInvite(body.code, body.postcode);
     db.run('UPDATE invites SET cancelled_at = ? WHERE hash = ?', now(), r.hash);
     repo.audit({ orgId: t.orgId, tid: t.id, actor: 'Invite recipient', text: 'Invitation rejected by the recipient as the wrong person. Invitation cancelled. Check the contact details and reissue.' });
@@ -505,6 +588,27 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const t = repo.load(params.id);
     return user.role === 'owner' ? ownerView(t) : tenantView(t);
   });
+  // The landlord's tenancy page tells the server once when it opens (the portfolio and dashboard never do). The same
+  // person within 30 minutes counts once. Owner organisation only; nothing for anyone else.
+  route('POST', '/api/tenancies/:id/viewed', ({ user, params }) => {
+    ownerOnly(user);
+    access(user, params.id);
+    return { ok: true, recorded: viewLog.landlord(user, params.id, 'Opened your tenancy details') };
+  }, { bodyLimit: 1024 });
+  // Delete a tenancy that isn't active and has no payment record (owner only; the expected revision guards against a
+  // race; the landlord's reason is required). Checked again here, whatever the browser shows. Stripe is asked to redact
+  // any identity session once the deletion is committed.
+  route('DELETE', '/api/tenancies/:id', async ({ user, params, body }) => {
+    ownerOnly(user);
+    access(user, params.id);
+    const out = db.tx(() => tenancyDelete.remove(user, params.id, body || {}));
+    if (out.pendingRedaction.length && verification) await verification.redactDeleted(out.pendingRedaction).catch(e => log('error', e));
+    await sendNow();
+    return { ok: true, ...out.result };
+  }, { idempotent: true, async: true, bodyLimit: 4096 });
+  // The landlord's Activity log (Settings): their organisation's activity entries, newest first.
+  route('GET', '/api/dashboard', ({ user }) => { ownerOnly(user); return dashboard.get(user); });
+  route('GET', '/api/activity', ({ user, url }) => { ownerOnly(user); return tenancyDelete.activity(user, { offset: url.searchParams.get('offset'), limit: url.searchParams.get('limit') }); });
   route('GET', '/api/tenancies/:id/statement.csv', ({ user, params, res }) => {
     access(user, params.id, ['owner', 'tenant']);
     const t = repo.load(params.id);
@@ -512,6 +616,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const q = s => '"' + String(s).replace(/"/g, '""') + '"';
     const lines = [['Date', 'Item', 'Amount', 'Balance'].join(',')].concat(ledgerRows(t).reverse().map(e => [e.d, LBL[e.type], (e.p / 100).toFixed(2), (e.run / 100).toFixed(2)].map(q).join(',')));
     res.setHeader('Content-Disposition', `attachment; filename="rent-statement-${t.id}.csv"`);
+    viewLog.landlord(user, t.id, 'Downloaded your rent statement');
     return { raw: lines.join('\n') + '\n', type: 'text/csv; charset=utf-8' };
   });
   route('PUT', '/api/tenancies/:id/setup', tcmd(C.setupStep));
@@ -577,6 +682,17 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/tenancies/:id/recovery/reminder', tcmd(C.sendReminder));
   route('POST', '/api/tenancies/:id/tenant/help', tcmd(C.tenantHelp, ['tenant']));
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
+  // Settings: the tenant's name, phone and how they want to be contacted. The sign-in name follows the name.
+  route('PUT', '/api/tenancies/:id/tenant/details', tcmd(C.tenantDetails, ['tenant']));
+  // Phone, how we contact them and the format: the tenant can change these at any stage, including while their checks
+  // are in progress (the one route of the tenant's details let through the verification lock). The name stays as it is:
+  // while checks are in progress it is the name being verified.
+  route('PUT', '/api/account/contact', ({ user, body }) => {
+    if (user.role !== 'tenant' || !user.tenancy_id) throw notFound();
+    access(user, user.tenancy_id, ['tenant']);
+    const result = repo.mutate(user.tenancy_id, t => C.tenantDetails(t, { name: t.tenant.name, phone: body?.phone ?? '', channel: body?.channel, format: body?.format }, ctxFor(user, t)));
+    return { ok: true, result };
+  }, { bodyLimit: 2048 });
 
   // Properties
   route('POST', '/api/properties', ({ user, body }) => ({ ok: true, ...properties.create(user, body) }));
@@ -586,7 +702,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/tenancies/:id/payments', async ({ user, params, body }) => ({ ok: true, payment: await payments.create(user, params.id, body) }), { idempotent: true, async: true });
   // The landlord's wallet: rent paid in RentWatch, and withdrawals to their bank account.
   route('GET', '/api/wallet', ({ user }) => wallet.get(user));
-  route('GET', '/api/receipts/:id', ({ user, params }) => receipts.pdf(user, params.id));
+  route('GET', '/api/receipts/:id', ({ user, params }) => {
+    const out = receipts.pdf(user, params.id);
+    if (user.role === 'owner') { const r = db.get('SELECT tenancy_id, number FROM receipts WHERE id = ?', params.id); if (r) viewLog.landlord(user, r.tenancy_id, `Downloaded your receipt ${r.number}`); }
+    return out;
+  });
   route('POST', '/api/wallet/withdrawals', async ({ user, body, idem }) => ({ ok: true, withdrawal: await wallet.withdraw(user, body, idem) }), { idempotent: true, async: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
   route('POST', '/api/payments/:id/demo-dispute', ({ user, params, body }) => ({ ok: true, ...payments.demoDispute(user, params.id, ['opened', 'won', 'lost'].includes(body.status) ? body.status : 'opened') }));
@@ -595,7 +715,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
 
   // Landlord settings
   route('PUT', '/api/settings/profile', ({ user, body }) => { ownerOnly(user); settings.updateProfile(user, body); return { ok: true }; });
-  route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); return { ok: true }; });
+  route('PUT', '/api/settings/business', ({ user, body }) => { ownerOnly(user); settings.updateBusiness(user, body); verification?.journey.landlordDetailsChanged(user.org_id); return { ok: true }; });
+  // "Complete your details" prompt for Google sign-ups: dismissed for good.
+  route('POST', '/api/settings/complete-details/dismiss', ({ user }) => { ownerOnly(user); settings.dismissCompleteDetails(user); return { ok: true }; });
   route('PUT', '/api/settings/payments', async ({ user, body }) => { ownerOnly(user); await settings.updatePayments(user, body); return { ok: true }; });
   // Opens Stripe's onboarding (or, once set up, the landlord's Stripe dashboard) in Stripe's own pages.
   route('POST', '/api/settings/payments/stripe', async ({ user }) => { ownerOnly(user); const org = db.get('SELECT name FROM orgs WHERE id = ?', user.org_id); return { ok: true, ...(await settings.connectStripe(user, { email: user.email, name: org?.name })) }; });
@@ -636,14 +758,23 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // the organisation comes from the verified membership, never from the request.
   const devCookie = (res, token) => res.setHeader('Set-Cookie', `rw_dev=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const droute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, ctx: dev.context(cookies(args.req).rw_dev) }), { auth: false, ...opts });
-  // Website onboarding for first-time landlords (Basic and Premium): draft, Stripe Checkout, confirmation, account.
-  route('POST', '/api/v1/onboarding', ({ body }) => onboarding.create(body), { auth: false, bodyLimit: 400_000 });
+  // Website set-up for first-time landlords (src/server/onboarding.js). Phase 1: the landlord's details and the emailed
+  // code (or Google), which creates the account. Phase 2: properties and tenancies, Stripe Checkout, attached to it.
+  route('POST', '/api/v1/onboarding/signup', async ({ body, ip }) => { const r = await onboarding.signup(body, { ip }); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
+  route('POST', '/api/v1/onboarding/google', ({ body }) => onboarding.google(body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/verify', ({ params, body }) => onboarding.verify(params.id, body.token, body.code), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/resend', async ({ params, body }) => { const r = await onboarding.resend(params.id, body.token); await sendNow(); return r; }, { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/setup', ({ params, body }) => onboarding.setup(params.id, body.token, body), { auth: false, bodyLimit: 400_000 });
   route('POST', '/api/v1/onboarding/:id/checkout', ({ params, body }) => onboarding.checkout(params.id, body.token, body), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/status', ({ params, body }) => onboarding.status(params.id, body.token), { auth: false, bodyLimit: 4096 });
   route('POST', '/api/v1/onboarding/:id/demo-pay', ({ params, body }) => onboarding.demoPay(params.id, body.token), { auth: false, bodyLimit: 4096 });
-  route('POST', '/api/v1/onboarding/:id/verify', ({ params, body }) => onboarding.verify(params.id, body.token, body.code), { auth: false, bodyLimit: 2048 });
-  route('POST', '/api/v1/onboarding/:id/resend', async ({ params, body }) => { const r = await onboarding.resend(params.id, body.token); await sendNow(); return r; }, { auth: false, bodyLimit: 2048 });
-  route('POST', '/api/v1/onboarding/:id/account', async ({ params, body }) => { const r = await onboarding.claim(params.id, body.token, body); await sendNow(); return r; }, { auth: false, bodyLimit: 8192 });
+  route('POST', '/api/v1/onboarding/:id/finish', ({ params, body }) => onboarding.finish(params.id, body.token), { auth: false, bodyLimit: 4096 });
+  // The "Rent payments" step: the landlord's Stripe account for rent (only where rent collection runs; 404 otherwise).
+  route('POST', '/api/v1/onboarding/:id/payments', ({ params, body }) => onboarding.payments(params.id, body.token, { refresh: body.refresh === true }), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/methods', ({ params, body }) => onboarding.payMethods(params.id, body.token, body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/connect', ({ params, body }) => onboarding.payConnect(params.id, body.token), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/demo-connect', ({ params, body }) => onboarding.payDemo(params.id, body.token, body), { auth: false, bodyLimit: 2048 });
+  route('POST', '/api/v1/onboarding/:id/payments/skip', ({ params, body }) => onboarding.paySkip(params.id, body.token), { auth: false, bodyLimit: 2048 });
   // Investor area (illustration mode): accounts, the fictional catalogue, interest and a sample portfolio.
   const invCookie = (res, token) => res.setHeader('Set-Cookie', `rw_inv=${token || ''}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 12 * 3600 : 0}${secureCookies ? '; Secure' : ''}`);
   const iroute = (m, p, fn, opts = {}) => route(m, p, args => fn({ ...args, u: inv.context(cookies(args.req).rw_inv) }), { auth: false, bodyLimit: 8192, ...opts });
@@ -757,6 +888,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     // Active holds and the related record sit above the evidence; nothing sensitive is copied into the case.
     if (c.tenancyId) {
       const t = repo.load(c.tenancyId);
+      if (t) viewLog.staff(s, t.id, 'Opened a case about your tenancy');
       c.related = t ? { kind: 'tenancy', id: t.id, title: t.address, detail: `ref ${t.ref || '—'} · ${t.status} · landlord ${t.orgName}` } : null;
       c.holds = db.all('SELECT id, type, reason, opened_at FROM holds WHERE tenancy_id = ? AND cleared IS NULL', c.tenancyId).map(h => ({ id: h.id, type: h.type, reason: h.reason, openedAt: h.opened_at }));
     } else c.holds = [];
@@ -779,12 +911,14 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
 
   if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow, mode: lettings.mode });
-  if (verification) mountVerification({ route, sroute, Vf: verification, sendNow });
+  if (verification) mountVerification({ route, sroute, Vf: verification, sendNow, viewLog });
 
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
   route('POST', '/api/settings/payments/disconnect', ({ user }) => { ownerOnly(user); settings.disconnectPayout(user); return { ok: true }; });
   route('PUT', '/api/settings/notifications', ({ user, body }) => { ownerOnly(user); settings.updateNotifications(user, body); return { ok: true }; });
+  // Viewing availability (Settings): the days and times renters can book viewings of adverts without times of their own.
+  route('PUT', '/api/settings/viewings', ({ user, body }) => { ownerOnly(user); return { ok: true, viewings: settings.updateViewings(user, body) }; });
   // Changing the password signs out every other device; this one gets a fresh session.
   route('POST', '/api/account/password', async ({ user, body, res }) => {
     const u = db.get('SELECT pw_hash FROM users WHERE id = ?', user.id);
@@ -802,11 +936,17 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   });
 
   // Documents (check-in and check-out reports)
-  route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); return { ok: true, document: documents.upload(user, params.id, body) }; },
+  route('POST', '/api/tenancies/:id/documents', ({ user, params, body }) => { access(user, params.id); const document = documents.upload(user, params.id, body); if (body.kind === 'checkin' && verification) verification.journey.onInventoryUploaded(repo.load(params.id)); return { ok: true, document }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
   route('POST', '/api/tenancies/:id/tenant/repairs/:rid/photos', ({ user, params, body }) => { access(user, params.id, ['tenant']); return { ok: true, document: documents.addRepairPhoto(user, params.id, params.rid, body) }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
-  route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => { access(user, params.id, ['owner', 'tenant']); return documents.get(user, params.id, params.doc); });
+  route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => {
+    access(user, params.id, ['owner', 'tenant']);
+    const d = documents.get(user, params.id, params.doc);
+    // The tenant's documents (not the landlord's own insurance papers or repair reports) go in the tenant's Audit log.
+    if (user.role === 'owner' && (TENANT_KINDS.includes(d.kind) || isRepairPhoto(d.kind))) viewLog.landlord(user, params.id, docWhat(docLabel(d.kind), d.name, { repairPhoto: isRepairPhoto(d.kind) }));
+    return d;
+  });
   route('POST', '/api/tenancies/:id/documents/:doc/remove', ({ user, params }) => { access(user, params.id); return documents.remove(user, params.id, params.doc); });
 
   // Rent insurance: the landlord's own policies and claims (never shown to the tenant)
@@ -890,6 +1030,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/listings/:id/availability', ({ user, params, body }) => ({ ok: true, ...market.addAvailability(user, params.id, body) }));
   route('POST', '/api/listings/:id/availability/:bid/remove', ({ user, params }) => market.removeAvailability(user, params.id, params.bid));
   route('PUT', '/api/viewings/:id', ({ user, params, body }) => market.updateBooking(user, params.id, body));
+  // Bookings page (Founder, 29 Dec 2026): every viewing across the landlord's adverts. Owner only (tenants 404). Built on the
+  // marketplace viewings, not the Lettings module, so it runs wherever the app runs.
+  route('GET', '/api/bookings', ({ user }) => market.listBookings(user));
+  route('GET', '/api/bookings/:id/slots', ({ user, params }) => market.rescheduleSlots(user, params.id));
+  route('POST', '/api/bookings/:id/reschedule', ({ user, params, body }) => ({ ok: true, booking: market.reschedule(user, params.id, body) }), { bodyLimit: 2048 });
+  route('POST', '/api/bookings/:id/cancel', ({ user, params, body }) => market.cancelBooking(user, params.id, body), { bodyLimit: 4096 });
 
   // Billing
   route('POST', '/api/billing/checkout', async ({ user, body }) => { ownerOnly(user); return { ok: true, ...(await billing.checkout(user.org_id, user.email, body?.plan || 'basic')) }; });
@@ -953,8 +1099,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       // A tenant waiting for verification can use only their verification, the state and their account (fail closed,
       // whether or not the verification area is running on this server).
       if (user?.role === 'tenant' && user.tenancy_id && !TENANT_WHILE_VERIFYING.test(url.pathname)) {
-        const tr = db.get('SELECT doc FROM tenancies WHERE id = ?', user.tenancy_id);
+        const tr = db.get('SELECT doc, status FROM tenancies WHERE id = ?', user.tenancy_id);
         if (tr && verifyLocked(JSON.parse(tr.doc))) throw new HttpError(403, 'Your rent account opens once your landlord has approved your verification and the tenancy has started.');
+        if (tr && setupWaiting({ ...JSON.parse(tr.doc), status: tr.status })) throw new HttpError(403, 'Your rent account opens once your landlord has finished setting up your tenancy.');
       }
       const ip = req.socket.remoteAddress || '';
       const args = { req, res, url, params, body, rawBody, user, ip };

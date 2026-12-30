@@ -106,3 +106,21 @@ test('a repeated password that does not match is refused at signup, reset and in
   const inv = await c.post('/api/invites/accept', { code: 'MRGN-4567', postcode: 'LS3 1HS', email: 'm@example.com', password: 'long-password-5', confirm: 'nope', terms: true });
   assert.equal(inv.status, 400); assert.equal(inv.data.error, 'The passwords do not match.');
 });
+
+test('the payment reference is optional: left blank, one is made from the tenant\'s surname (Founder, 29 Dec 2026)', async () => {
+  const c = await env.client().owner();
+  const nr = (await c.post('/api/properties', { address: '11 Blank Ref Road, Leeds', postcode: 'LS6 8ZZ', kind: 'house' })).data.id;
+  const id = (await c.post('/api/tenancies', { propertyId: nr })).data.id;
+  await c.put(`/api/tenancies/${id}/setup`, { step: 0, data: { eng: true, type: true, single: true, monthly: true, auth: true } });
+  await c.put(`/api/tenancies/${id}/setup`, { step: 1, data: { propertyId: nr } });
+  await c.put(`/api/tenancies/${id}/setup`, { step: 2, data: { name: 'Robin Okafor', start: '2027-01-01' } });
+  const r = await c.put(`/api/tenancies/${id}/setup`, { step: 3, data: { rent: '900', firstDue: '2027-01-01', ref: '', deposit: '' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const t = (await c.get('/api/state')).data.tenancies.find(x => x.id === id);
+  assert.match(t.ref, /^OKAFOR-[0-9A-F]{6}$/);
+  // Saving the step again keeps the same reference; a landlord's own one is kept as typed.
+  await c.put(`/api/tenancies/${id}/setup`, { step: 3, data: { rent: '900', firstDue: '2027-01-01', ref: '' } });
+  assert.equal((await c.get('/api/state')).data.tenancies.find(x => x.id === id).ref, t.ref);
+  await c.put(`/api/tenancies/${id}/setup`, { step: 3, data: { rent: '900', firstDue: '2027-01-01', ref: 'MY-OWN-REF' } });
+  assert.equal((await c.get('/api/state')).data.tenancies.find(x => x.id === id).ref, 'MY-OWN-REF');
+});

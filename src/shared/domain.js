@@ -67,7 +67,7 @@ export const LIMIT = TRIAL_LIMIT;
 export const INVITE_HOURS = 48;
 export const GRACE_DAYS = 7;
 export const SAFE_HOURS = [8, 20];  // contact allowed from 08:00 to 19:59 Europe/London
-export const TERMS_VERSION = '0.3';
+export const TERMS_VERSION = '0.5';
 
 // Possession enforcement steps, in the order they must be completed.
 export const HC = [
@@ -153,6 +153,9 @@ export function pence(v) {
   return s.startsWith('-') ? -p : p;
 }
 export const fD = s => s ? parse(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'not set';
+// Dates written out ("1 December 2026"), as the design guide asks, for the tenant's pages (30 Dec 2026). fD keeps the
+// short month for the landlord's dense tables and the emails, which tests and templates rely on.
+export const fDL = s => s ? parse(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'not set';
 export const fT = ms => ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : 'never';
 export const monthLabel = s => parse(s).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const normPC = s => String(s || '').toUpperCase().replace(/\s+/g, '');
@@ -198,7 +201,8 @@ export function nextDue(t, n = T0()) {
   const p = parse(n);
   let d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth());
   if (d <= n) d = dueDate(t, p.getUTCFullYear(), p.getUTCMonth() + 1);
-  return d;
+  // A tenancy that hasn't started yet: the first charge is the next one.
+  return t.firstDue && d < t.firstDue ? t.firstDue : d;
 }
 // Rent is paid in RentWatch and confirmed by the payment provider, so the account is always current:
 // there is no manual reconciliation against a bank statement.

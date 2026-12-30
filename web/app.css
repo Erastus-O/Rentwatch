@@ -43,11 +43,13 @@ time { color: var(--nok-color-text-secondary); font-variant-numeric: tabular-num
 main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-space-6) var(--nok-space-12); outline: none; }
 .foot { max-width: 1120px; width: 100%; margin: 0 auto; padding: var(--nok-space-6) var(--nok-space-4) var(--nok-space-10); color: var(--nok-color-text-secondary); font-size: 13px; border-top: 1px solid var(--nok-color-border-default); }
 .loading { color: var(--nok-color-text-secondary); }
-.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: calc(100vw - 32px); }
+.toasts { position: fixed; top: 16px; right: 16px; z-index: 60; max-width: min(420px, calc(100vw - 32px)); } /* top right (Founder, 29 Dec 2026) */
 
 /* page furniture */
 .top { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--nok-space-4); flex-wrap: wrap; margin-bottom: var(--nok-space-5); }
 .top > div:first-child { min-width: 0; }
+/* Page headers with a Back link: a little space between it and the title (Founder, 29 Dec 2026). Titles without one are unchanged. */
+.top > div:first-child > :not(h1):first-child + h1 { margin-top: var(--nok-space-3); }
 .sub { color: var(--nok-color-text-secondary); margin: var(--nok-space-1) 0 0; }
 .note, .intro { color: var(--nok-color-text-secondary); font-size: 14px; }
 .note-i { color: var(--nok-color-text-secondary); font-size: 13px; }
@@ -181,7 +183,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
   .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* tables become stacked cards with each cell labelled */
   .tbl .tbl-hrow { display: none; }
-  .tbl [role=row] { flex-wrap: wrap; padding: var(--nok-space-2) 0; }
+  .tbl [role=row] { flex-wrap: wrap; padding: var(--nok-space-2) 0; min-width: 0 !important; }
+  .tbl [role=cell] { min-width: 0 !important; }
   .tbl [role=cell] { flex: 1 1 50% !important; padding-top: 8px !important; padding-bottom: 8px !important; justify-content: flex-start !important; }
   .tbl [role=cell] > div { align-items: flex-start !important; }
   .tbl [role=cell][data-l]::before { content: attr(data-l); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--nok-color-text-tertiary); margin-right: 6px; min-width: 64px; }
@@ -273,7 +276,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .inv-report .kv { margin-top: 0; }
 .tinv { border-top: 1px solid var(--nok-color-border-default); padding-top: var(--nok-space-4); margin-top: var(--nok-space-4); display: flex; flex-direction: column; gap: var(--nok-space-2); }
 .tinv:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
-.tinv h3 { font-size: 16px; font-weight: 500; display: flex; align-items: center; gap: 8px; }
+/* One h3 style per the design guide (15px, 600; critique F18, 30 Dec 2026): here only laid out with its tag. */
+.tinv h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 900px) {
   .ledit, .hdetail { grid-template-columns: 1fr; }
   .hprice { text-align: left; }
@@ -316,6 +320,35 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tf-bar { position: relative; display: flex; gap: var(--nok-space-3); align-items: center; flex-wrap: wrap; margin-top: var(--nok-space-5); }
 .tf-search { flex: 1 1 320px; max-width: 520px; }
 .tf-wrap { position: static; }
+/* Tenants: Add tenant sits beside Filter; on phones the search takes the full width, then Filter and Add tenant share a row. */
+@media (max-width: 640px) {
+  .tf-bar-add .tf-search { flex-basis: 100%; max-width: none; }
+  .tf-bar-add .tf-wrap, .tf-bar-add .tf-add { flex: 1 1 0; min-width: 0; }
+  .tf-bar-add .tf-trigger { display: block; }
+  .tf-bar-add .tf-trigger > button, .tf-bar-add .tf-add { width: 100%; justify-content: center; }
+}
+/* A quiet destructive action (Delete on a tenancy that never started). */
+.btn-danger, .btn-danger svg { color: var(--nok-color-text-error) !important; }
+.btn-danger:hover { background: var(--nok-color-background-error) !important; }
+.tf-acts { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; white-space: nowrap; } /* Resume, then Delete below: the column keeps its width */
+@media (max-width: 760px) { .tf-acts { flex-direction: row; gap: 8px; } } /* table rows become cards: side by side */
+/* Delete where it isn't allowed (active, or payment records): greyed out; the reason is a tooltip only, on hover,
+   keyboard focus or a tap (the wrapper takes the events a disabled button doesn't get). */
+.del-off { position: relative; display: inline-flex; outline-offset: 2px; cursor: not-allowed; }
+.del-off button { pointer-events: none; }
+.del-off .btn-danger, .del-off .btn-danger svg { color: var(--nok-color-text-disabled) !important; background: transparent !important; }
+.del-off .del-tip { display: none !important; position: absolute !important; z-index: 30; white-space: nowrap; pointer-events: none; }
+.del-off.tip-left .del-tip { right: calc(100% + 10px); top: 50%; transform: translateY(-50%); }
+.del-off.tip-bottom .del-tip { right: 0; top: calc(100% + 10px); }
+.del-off:hover .del-tip, .del-off:focus-visible .del-tip, .del-off.show .del-tip { display: inline-flex !important; }
+/* Phones: above the button, starting at its left edge, wrapping within the screen. */
+@media (max-width: 760px) {
+  .tf-acts { position: relative; }
+  .tf-acts .del-off { position: static; } /* the tooltip lines up with the row of actions, inside the card */
+  .del-off.tip-left .del-tip, .del-off.tip-bottom .del-tip { left: 0; right: auto; top: auto; bottom: calc(100% + 8px); transform: none; white-space: normal; width: max-content; max-width: min(300px, 78vw); }
+  .del-off.tip-bottom .del-tip { left: auto; right: 0; }
+  .del-off .del-tip svg { display: none; }
+}
 .tf-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 40; width: min(760px, 100%); }
 .tf-pop > * { width: 100% !important; max-width: none !important; }
 .tf-body { display: flex; flex-direction: column; gap: var(--nok-space-4); padding: 4px; }
@@ -346,7 +379,7 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .tinv-doc + .tinv { border-top: 1px solid var(--nok-color-border-default); padding-top: var(--nok-space-4); margin-top: var(--nok-space-2); }
 
 /* Badges: long labels wrap inside the badge rather than spilling out of it. */
-.tag > span { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tag, .tag > span { white-space: nowrap; overflow-wrap: normal; } /* status labels never wrap (Founder, 29 Dec 2026) */
 /* Buttons in table rows keep their label on one line. */
 .tbl button:not(.an-link) { white-space: nowrap; flex-shrink: 0; }
 .tbl-count { margin: var(--nok-space-2) 0 0; }
@@ -651,7 +684,7 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .auth-google-note { margin: 8px 0 0; font-size: 12px; color: var(--nok-color-text-tertiary); text-align: center; } .auth-google-note a { color: inherit; text-decoration: underline; }
 
 /* Tenant verification (web/verification.jsx): step list beside the current step; one column on narrow screens. */
-.tv-layout { display: grid; grid-template-columns: 240px 1fr; gap: var(--nok-space-6); align-items: start; margin-top: var(--nok-space-4); }
+.tv-layout { display: grid; grid-template-columns: 280px 1fr; gap: var(--nok-space-6); align-items: start; margin-top: var(--nok-space-4); }
 .tv-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--nok-space-1); }
 .tv-steps li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-2); padding: var(--nok-space-1) var(--nok-space-2); border-radius: var(--nok-radius-md, 8px); }
 .tv-steps li.now { background: var(--nok-color-background-subtle, rgba(0,0,0,.04)); }
@@ -666,3 +699,221 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 
 /* No photo on sign-in, sign-up and invitation screens (Founder, 29 Dec 2026): the card sits centred on the blush page. */
 .auth-page { grid-template-columns: minmax(0, 500px) !important; gap: 0 !important; }
+/* The full tenant journey (web/verification.jsx): progress, and the tenancy agreement overlay. */
+.tj-phases { list-style: none; margin: var(--nok-space-3) 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--nok-space-2); }
+.tj-phases li { display: flex; align-items: center; gap: var(--nok-space-2); padding: var(--nok-space-2) var(--nok-space-3); border-radius: var(--nok-radius-md, 8px); background: var(--nok-color-background-sunken, rgba(0,0,0,.03)); font-size: 14px; color: var(--nok-color-text-secondary); }
+.tj-phases li span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--nok-color-border-strong, #bbb); font-size: 12px; flex-shrink: 0; }
+.tj-phases li.done { color: var(--nok-color-text-success, #1a7f37); }
+.tj-phases li.done span { background: var(--nok-color-text-success, #1a7f37); border-color: transparent; color: #fff; }
+.tj-phases li.now { color: var(--nok-color-text-primary); font-weight: 600; background: var(--nok-color-background-subtle, rgba(0,0,0,.06)); }
+.tj-phases li.now span { border-color: var(--nok-color-text-brand); color: var(--nok-color-text-brand); }
+.tj-phases li { white-space: nowrap; }
+/* Phones: one line for the current stage instead of the five-stage list (Founder, 30 Dec 2026). */
+.tj-phase-now { display: none; margin: var(--nok-space-3) 0; font-size: 14px; color: var(--nok-color-text-secondary); }
+.tj-phase-now b { color: var(--nok-color-text-primary); font-weight: 600; }
+@media (max-width: 700px) { .tj-phases { display: none; } .tj-phase-now { display: block; } }
+.tv-lead { margin: var(--nok-space-3) 0 var(--nok-space-2); }
+.ta-wrap { max-height: 60vh; overflow: auto; border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-radius-md, 8px); padding: var(--nok-space-3) var(--nok-space-4); background: var(--nok-color-background-default, #fff); }
+.ta-doc h3 { font-size: 15px; margin: var(--nok-space-3) 0 var(--nok-space-1); }
+.ta-doc p { margin: 0 0 var(--nok-space-1); font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+.ta-doc .ta-draft { background: #fff4d6; border: 1px solid #e6c15a; border-radius: 6px; padding: 6px 10px; font-weight: 600; font-size: 13px; }
+.ta-doc .ta-ver { margin-top: var(--nok-space-3); font-size: 12px; color: var(--nok-color-text-secondary); }
+
+/* "No registration number yet?" notice in Settings, Business details (shared with the set-up page, web/site/RegNotice.jsx). */
+.ob-regnote { background: var(--nok-color-background-sunken); border: 1px solid var(--nok-color-border-default); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.ob-regnote p { margin: 0 0 8px; }
+.ob-regnote a { color: var(--nok-color-text-brand); }
+.ob-regnote summary { cursor: pointer; color: var(--nok-color-text-brand); font-weight: 500; }
+.ob-regnote details p { margin: 10px 0 0; }
+.ob-regnote ul { margin: 10px 0 0; padding-left: 18px; }
+.ob-regfold > summary.ob-regsum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--nok-color-text-primary); font-weight: 500; }
+.ob-regfold > summary.ob-regsum::-webkit-details-marker { display: none; }
+.ob-regfold > summary.ob-regsum svg { transition: transform .2s ease; flex: none; color: var(--nok-color-text-secondary); }
+.ob-regfold[open] > summary.ob-regsum svg { transform: rotate(180deg); }
+.ob-regfold[open] > summary.ob-regsum { margin-bottom: 8px; }
+.ob-regshort { margin: 0 0 8px; }
+
+/* "Complete your details" for Google sign-ups (Settings and Portfolio, web/owner.jsx). */
+.complete-details { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 12px; background: var(--nok-color-background-sunken); }
+.complete-details p { margin: 4px 0 0; font-size: 14px; color: var(--nok-color-text-secondary); }
+.tv-steps li button, .tv-steps li button * { white-space: nowrap; } /* step names on one line (Founder, 29 Dec 2026) */
+
+/* A table's action column stays in view at the right edge when the table scrolls sideways (Founder, 29 Dec 2026). */
+.tbl [role=row] > .col-sticky, .tbl-hrow > .col-sticky { position: sticky; right: 0; z-index: 1; background: var(--nok-color-background-surface); box-shadow: -10px 0 10px -10px rgba(0, 0, 0, .12); }
+.tbl [role=row].row-draft > .col-sticky { background: var(--nok-color-background-warning); }
+@media (max-width: 760px) { .tbl [role=row] > .col-sticky { position: static; box-shadow: none; background: transparent; } }
+/* Row "more" menu (Founder, 29 Dec 2026) */
+.row-more { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); color: var(--nok-color-text-primary); cursor: pointer; }
+.row-more:hover, .row-more[aria-expanded=true] { background: var(--nok-color-background-sunken); }
+.row-more:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 2px; }
+.row-menu { z-index: 80; background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-default); border-radius: 12px; box-shadow: var(--rw-shadow-raised); padding: 4px; }
+.row-menu-item.danger [role=menuitem], .row-menu-item.danger [role=menuitem] * { color: var(--nok-color-text-error); }
+.row-menu-item.off [role=menuitem], .row-menu-item.off [role=menuitem] * { color: var(--nok-color-text-tertiary) !important; cursor: not-allowed; }
+.row-menu-item [role=menuitem] { border-radius: 8px; cursor: pointer; width: 100% !important; box-sizing: border-box; }
+.row-menu-item [role=menuitem]:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: -2px; }
+.mk-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin: var(--nok-space-2) 0 var(--nok-space-4); }
+.mk-bar > .chips { margin: 0; }
+
+/* Landlord dashboard (Founder, 29 Dec 2026): two panels side by side, short lists with an action on the right,
+   the income and arrears figures in words above the chart. */
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--nok-space-5); }
+.dash-grid > .panel { margin-top: var(--nok-space-5); }
+.dash-list { list-style: none; margin: 0 0 var(--nok-space-3); padding: 0; }
+.dash-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); padding: 10px 0; border-bottom: 1px solid var(--nok-color-border-default); }
+.dash-list > li:last-child { border-bottom: 0; }
+.dash-list > li > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dash-list b { font-weight: 500; }
+.dash-list span { color: var(--nok-color-text-secondary); font-size: 13px; }
+.dash-list .row { flex-wrap: nowrap; flex-shrink: 0; }
+.dash-activity b { font-weight: 400; }
+.dash-empty { color: var(--nok-color-text-secondary); margin: 0 0 var(--nok-space-3); }
+.dash-trend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--nok-space-3); margin-bottom: var(--nok-space-3); }
+.dash-trend > div { display: flex; flex-direction: column; gap: 2px; background: var(--nok-color-background-sunken); border-radius: 16px; padding: 14px 18px; }
+.dash-trend-k { color: var(--nok-color-text-secondary); font-size: 13px; }
+.dash-trend b { font-size: 22px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
+.dash-trend b.up { color: var(--nok-color-text-success); }
+.dash-trend b.down { color: var(--nok-color-text-error); }
+.dash-trend-s { color: var(--nok-color-text-secondary); font-size: 13px; }
+.dash-toggle { margin: 0 0 var(--nok-space-3); gap: 6px; }
+.dash-chart { border: 1px solid var(--nok-color-border-default); border-radius: 16px; padding: 4px; min-width: 0; }
+.dash-plot { height: 260px; display: flex; flex-direction: column; }
+.dash-plot > * { flex: 1 1 auto; min-height: 0; }
+.dash-summary { color: var(--nok-color-text-secondary); font-size: 14px; margin: var(--nok-space-3) 0 0; }
+@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 640px) {
+  .dash-trend { grid-template-columns: 1fr; }
+  .dash-plot { height: 220px; }
+  .dash-list > li { flex-wrap: wrap; align-items: flex-start; }
+  .dash-list > li > div:first-child { flex: 1 1 200px; }
+  .dash-list b.dash-when { white-space: nowrap; }
+}
+
+/* Settings, Viewing availability: one row per day (tick the day, then its times). */
+.avail-days { display: flex; flex-direction: column; gap: var(--nok-space-2); margin-bottom: var(--nok-space-4); }
+.avail-day { display: grid; grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--nok-space-3); align-items: end; padding: 8px 0; border-bottom: 1px solid var(--nok-color-border-default); }
+.avail-day:last-child { border-bottom: 0; }
+.avail-check { align-self: center; white-space: nowrap; }
+@media (max-width: 640px) { .avail-day { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .avail-check { grid-column: 1 / -1; } }
+/* A KPI's subtitle (Figs' fourth item): one quiet line under the number, not the number's size. */
+.figs > * > div + div { flex: 0 0 auto !important; margin-top: 4px; }
+.figs > * > div + div > :last-child { font-size: 13px !important; font-weight: 400 !important; letter-spacing: 0; line-height: 1.4 !important; color: var(--nok-color-text-secondary) !important; max-width: 100%; }
+.tf-break { flex-basis: 100%; height: 0; }
+
+/* Bookings (Founder, 29 Dec 2026): search, Filter and the Table | Calendar switch on one row; month or week calendar. */
+.bk-bar .bk-switch { margin-left: auto; }
+.bk-nowrap { white-space: nowrap; }
+@media (max-width: 640px) {
+  .bk-bar .tf-search { flex-basis: 100%; max-width: none; }
+  .bk-bar .tf-wrap { flex: 1 1 0; }
+  .bk-bar .tf-trigger { display: block; }
+  .bk-bar .tf-trigger > button { width: 100%; justify-content: center; }
+}
+.bk-cal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin-bottom: var(--nok-space-3); }
+.bk-cal-head h2 { margin: 0; flex: 1 1 auto; text-align: center; }
+.bk-grid { border: 1px solid var(--nok-color-border-default); border-radius: var(--nok-spacing-radius-md); overflow: hidden; }
+.bk-dow, .bk-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.bk-dow > div { padding: 8px 10px; font-size: 12px; color: var(--nok-color-text-secondary); background: var(--nok-color-background-sunken); }
+.bk-row + .bk-row, .bk-dow + .bk-row { border-top: 1px solid var(--nok-color-border-default); }
+.bk-day { min-height: 104px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-day + .bk-day { border-left: 1px solid var(--nok-color-border-default); }
+.bk-week .bk-day { min-height: 220px; }
+.bk-out { background: var(--nok-color-background-sunken); }
+.bk-out .bk-date { color: var(--nok-color-text-tertiary); }
+.bk-date { font-size: 12px; font-weight: 500; color: var(--nok-color-text-secondary); align-self: flex-start; min-width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 12px; }
+.bk-today .bk-date { background: var(--nok-color-action-primary-default); color: var(--nok-color-text-white); }
+.bk-items { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-item { display: flex; gap: 6px; align-items: baseline; width: 100%; min-width: 0; text-align: left; font: inherit; font-size: 12px; line-height: 1.3; padding: 4px 6px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--nok-color-border-info); background: var(--nok-color-background-info); color: var(--nok-color-text-info); }
+.bk-item.bk-t-warn { background: var(--nok-color-background-warning); color: var(--nok-color-text-warning); border-color: var(--nok-color-border-warning); }
+.bk-item.bk-t-ok { background: var(--nok-color-background-success); color: var(--nok-color-text-success); border-color: var(--nok-color-border-success); }
+.bk-item.bk-t-mute { background: var(--nok-color-background-sunken); color: var(--nok-color-text-secondary); border-color: var(--nok-color-border-default); text-decoration: line-through; }
+.bk-item:hover { filter: brightness(0.97); }
+.bk-item:focus-visible { outline: 2px solid var(--nok-color-border-focus); outline-offset: 1px; }
+.bk-time { font-weight: 600; flex: none; }
+.bk-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bk-agenda { display: none; }
+.bk-aday { padding: var(--nok-space-3) 0; border-top: 1px solid var(--nok-color-border-default); }
+.bk-aday:first-child { border-top: 0; }
+.bk-aday h3 { margin: 0 0 8px; }
+.bk-aday.bk-today h3 { color: var(--nok-color-text-brand); }
+.bk-arow { display: flex; align-items: center; gap: var(--nok-space-3); padding: 6px 0; }
+.bk-arow > .cell2 { flex: 1 1 auto; min-width: 0; }
+/* Phones: the calendar becomes an agenda list. */
+@media (max-width: 760px) {
+  .bk-grid { display: none; }
+  .bk-agenda { display: block; }
+  .bk-cal-head h2 { order: -1; flex-basis: 100%; text-align: left; }
+}
+@media (max-width: 760px) { .tbl .bk-nowrap { white-space: normal; overflow-wrap: anywhere; } } /* stacked rows on phones: long emails wrap */
+/* Sidebar items sit inside the sidebar, clear of its edge line (Founder, 29 Dec 2026) */
+.side .sidebar .flex.flex-col > a, .side .sidebar .flex.flex-col > [role=menuitem],
+.nav-drawer .sidebar .flex.flex-col > a, .nav-drawer .sidebar .flex.flex-col > [role=menuitem] { width: calc(100% - 16px) !important; margin-inline: 8px; }
+/* Step progress, matching Get started (Founder, 29 Dec 2026) */
+.sp { margin: 0 0 var(--nok-space-4); }
+.sp-bar { height: 8px; background: var(--nok-color-background-sunken); border-radius: 999px; overflow: hidden; }
+.sp-bar span { display: block; height: 100%; background: var(--rw-pink); border-radius: 999px; transition: width .3s ease; }
+.sp-steps { list-style: none; display: flex; justify-content: space-between; gap: 10px; padding: 0; margin: 12px 0 0; }
+.sp-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--nok-color-text-secondary); white-space: nowrap; min-width: 0; }
+.sp-steps li b { font-weight: 400; }
+.sp-dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--nok-color-background-sunken); font-size: 12px; flex: none; }
+.sp-steps li.on { color: var(--nok-color-text-primary); }
+.sp-steps li.on b { font-weight: 600; }
+.sp-steps li.on .sp-dot { background: var(--rw-primary); color: var(--nok-color-text-white); }
+.sp-steps li.done .sp-dot { background: var(--rw-pink-tint-2); color: var(--nok-color-text-brand); }
+@media (max-width: 760px) { .sp-steps li:not(.on) b { display: none; } .sp-steps { justify-content: flex-start; } }
+.setup-back { margin: 0 0 var(--nok-space-3); }
+/* Boxes under the verification steps line up with the step box, not the step list (Founder, 30 Dec 2026) */
+.tv-under { margin-left: calc(280px + var(--nok-space-6)); }
+@media (max-width: 900px) { .tv-under { margin-left: 0; } }
+.tv-sp { margin-top: var(--nok-space-5); }
+.tv-pick { margin: var(--nok-space-2) 0; color: var(--nok-color-text-secondary); }
+/* Visually hidden, still read by screen readers (landlord declutter, Founder 30 Dec 2026). */
+.vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+/* Tenant platform (Founder, 30 Dec 2026): the Dashboard's To do list, one action per task. */
+.tasks { list-style: none; margin: var(--nok-space-3) 0 0; padding: 0; display: grid; gap: var(--nok-space-2); }
+.tasks li { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); padding: 12px 16px; border-radius: 14px; background: var(--nok-color-background-sunken); }
+.task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.task-text small { color: var(--nok-color-text-secondary); font-size: 13px; }
+.tasks li > :last-child { flex-shrink: 0; }
+.back-link { margin: 0 0 var(--nok-space-3); }
+@media (max-width: 520px) { .tasks li { flex-direction: column; align-items: stretch; } .tasks li > :last-child { align-self: flex-start; } }
+@media (max-width: 600px) { .tenant-figs .figs > :nth-child(3) { grid-column: 1 / -1; } }
+/* Tenant Dashboard refinements (critique of 30 Dec 2026). */
+.tp h1 { overflow-wrap: anywhere; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); flex-wrap: wrap; margin-bottom: var(--nok-space-3); }
+.panel-head > h2 { margin: 0; }
+.panel-head .panel-acts { margin: 0; }
+.panel-head + .sp { margin-top: var(--nok-space-2); }
+/* "Can't pay it all?": quieter than a task, outlined rather than filled, right under the payment task (F1). */
+.tasks li.task-help { background: transparent; border: 1px solid var(--nok-color-border-strong); }
+.task-acts { display: flex; flex-wrap: wrap; gap: var(--nok-space-2); }
+.task-more { margin: 2px 0 0; }
+.task-text small a { color: var(--nok-color-text-link); }
+.tasks + .task-more, p.task-more { margin-top: var(--nok-space-3); }
+/* Review before giving notice (F3). */
+.dlg-notice .kv { margin-top: 0; }
+/* Phones: every control on the tenant's pages is at least 44px to tap (F21). Links in text (helplines) get the height
+   without changing the line they sit in. */
+@media (max-width: 520px) {
+  .tp button, .tp [role=tab], .tp summary { min-height: 44px; }
+  .tabs [role=tab] { min-height: 44px; }
+  /* Links inside a line of text: a taller hit area from padding, which leaves the line itself as it is. */
+  .tp a.tel, .tp a.inline-link, .tp .links a, .tp .note a, .dlg a.tel { padding-block: 14px; }
+  /* The tenant's dialogs (pay, notice, tell us you've paid) live outside the page, so they are sized here. */
+  .overlay-layer .dlg button { min-height: 44px; min-width: 44px; }
+}
+/* The menu button in the phone and tablet top bar: 44px to tap (the component sets 28px inline). */
+.topbar button[aria-label='Toggle sidebar'] { width: 44px !important; height: 44px !important; }
+/* Tenant Settings: document checks (Founder, 30 Dec 2026): even spacing, status beside the name, files listed under */
+.dc-list { display: grid; gap: var(--nok-space-3); }
+.dc-item { padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 14px; background: var(--nok-color-background-surface); }
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); min-height: 32px; }
+.dc-name { display: inline-flex; align-items: center; gap: var(--nok-space-2); flex-wrap: wrap; }
+.dc-files { list-style: none; margin: var(--nok-space-2) 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--nok-color-text-secondary); }
+.dc-files li { display: flex; align-items: center; gap: var(--nok-space-2); }
+.dc-item .tv-docs { margin: var(--nok-space-3) 0 0; }
+/* Tab rows on phones wrap onto more lines instead of scrolling out of sight, so every tab shows (Founder, 30 Dec 2026). */
+@media (max-width: 760px) {
+  .tabs { overflow-x: visible; }
+  .tabs [role=tablist] { flex-wrap: wrap; width: 100%; row-gap: 2px; }
+}
