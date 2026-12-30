@@ -234,10 +234,12 @@ function StripeIdentityStep({ v, back }) {
       {rec?.notCompleted && <Gate tone="wait">{rec.notCompleted}</Gate>}
       {idv.canStart && !confirmed && <>
         <p>{sc.intro}</p>
-        <h3>What happens if you use Stripe</h3>
-        <ul>{sc.whatHappens.map(x => <li key={x}>{x}</li>)}</ul>
-        <Note>{sc.notRightToRent}</Note>
-        <p>{sc.changeMind}</p>
+        {/* Collapsible (Founder, 30 Dec 2026); the consent tick below stays in view. */}
+        <Details summary="What happens if you use Stripe">
+          <ul>{sc.whatHappens.map(x => <li key={x}>{x}</li>)}</ul>
+          <Note>{sc.notRightToRent}</Note>
+          <p>{sc.changeMind}</p>
+        </Details>
         <Fields fields={[{ name: 'ok', type: 'checkbox', label: sc.consent }]} values={{ ok }} set={() => setOk} />
         <Row>
           <Btn kind="primary" disabled={!ok || busy} onClick={start}>{rec?.notCompleted ? 'Try again with Stripe' : sc.continueLabel}</Btn>
@@ -245,8 +247,7 @@ function StripeIdentityStep({ v, back }) {
         </Row>
       </>}
       {idv.canRefresh && <Row><Btn onClick={() => act(() => api('POST', '/api/verification/identity/stripe/refresh'), 'Updated')}>Check again</Btn></Row>}
-      <h3>{alt.title}</h3>
-      <p>{alt.text}</p>
+      <Details summary={alt.title}><p>{alt.text}</p></Details>
       {(!idv.canStart || confirmed) && <Row><Btn kind="secondary" onClick={other}>{sc.otherLabel}</Btn></Row>}
       <small className="note">{sc.privacy} · Notice {idv.noticeVersion}</small>
     </section>
