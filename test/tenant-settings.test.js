@@ -45,6 +45,7 @@ test('the status line, in the tenant’s words, for each stage', () => {
   assert.equal(L('approved', { agreed: false, canSign: true, agreement: {} }), 'Agreement to sign');
   assert.equal(L('agreed', { agreed: true, canPayDeposit: true, canPayRent: true }), 'Deposit and first rent to pay');
   assert.equal(L('agreed', { agreed: true }), 'Payments being confirmed');
+  assert.equal(L('agreed', { agreed: true, rentWaiting: true }), 'First rent: waiting for your landlord to set up payments');
   assert.equal(L('declined'), 'Declined');
   const A = t => tenancyStatus({ tenancy: { locked: false, ...t } });
   assert.equal(A({ status: 'active' }), 'Active');

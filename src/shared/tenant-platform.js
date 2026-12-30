@@ -42,6 +42,7 @@ export function tenantTasks(S) {
       const parts = [j.canPayDeposit && `${gbp(j.deposit.amount)} deposit`, j.canPayRent && `${gbp(j.rent.amount)} first month’s rent`].filter(Boolean);
       out.push({ key: 'pay-start', title: j.canPayDeposit && j.canPayRent ? 'Pay your deposit and first month’s rent' : j.canPayDeposit ? 'Pay your deposit' : 'Pay your first month’s rent', detail: parts.join(' and '), action: 'Pay', to: 'checks' });
     }
+    if (j && j.rentWaiting) out.push({ key: 'pay-first-wait', title: 'Pay your first month’s rent', detail: `${gbp(j.rent.amount)}. Your landlord is setting up rent payments in RentWatch; you can pay here once they have.`, action: 'See details', to: 'checks' });
     if (j && j.agreed && j.inventory?.document && !(j.inventory.comments || []).length) out.push({ key: 'inventory', title: 'Read your check-in inventory', detail: 'Comment if anything is wrong or missing', action: 'Read it', to: 'checks' });
     if (['declined', 'lapsed', 'conditional'].includes(v.stage) && v.decision && !out.length) out.push({ key: 'decision', title: 'See your landlord’s decision', detail: fD(new Date(v.decision.at).toISOString().slice(0, 10)), action: 'See decision', to: 'checks' });
   } else {
@@ -98,7 +99,7 @@ export function tenancyStatus(S) {
     if (st === 'evidence_requested') return 'Checks in progress: your landlord asked for more evidence';
     if (st === 'submitted') return 'With your landlord for review';
     if (['approved', 'signed'].includes(st)) return j && !j.agreed && (j.canSign || j.agreement?.needsResign) ? 'Agreement to sign' : 'Approved: your landlord is arranging the agreement';
-    if (st === 'agreed') return j && (j.canPayDeposit || j.canPayRent) ? (j.canPayDeposit && j.canPayRent ? 'Deposit and first rent to pay' : j.canPayDeposit ? 'Deposit to pay' : 'First rent to pay') : 'Payments being confirmed';
+    if (st === 'agreed') return j && (j.canPayDeposit || j.canPayRent) ? (j.canPayDeposit && j.canPayRent ? 'Deposit and first rent to pay' : j.canPayDeposit ? 'Deposit to pay' : 'First rent to pay') : j?.rentWaiting ? 'First rent: waiting for your landlord to set up payments' : 'Payments being confirmed';
     return CHECKS_STAGE[st] || 'Checks in progress';
   }
   if (t.status === 'returned' || t.status === 'archived') return 'Ended';

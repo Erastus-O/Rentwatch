@@ -101,13 +101,16 @@ export function documentsDue(tenancies, today = T0(), { rtr = [], days = DOC_WIN
 // Each item: { key, kind, title, detail, tid?, go: { view, ...ui } }, most pressing first.
 // tenancies may carry inventoryDue (worked out by the server from the documents); enquiries: unanswered marketplace
 // enquiries [{ id, listingId, title, name, kind, t }].
-export function attentionItems(tenancies, { enquiries = [], today = T0() } = {}) {
+export function attentionItems(tenancies, { enquiries = [], today = T0(), paymentsOn = true } = {}) {
   const out = [];
   const where = t => t.address || 'New tenancy';
   for (const t of tenancies) {
     if (['archived', 'returned'].includes(t.status)) continue;
     if (verifyHeld(t) && t.verify?.reportReadyAt && t.verify.stage === 'submitted')
       out.push({ key: 'report:' + t.id, kind: 'report', rank: 0, title: `${t.tenant?.name || 'Your tenant'}'s report is ready to review`, detail: where(t), tid: t.id, go: { view: 'tenancy', tid: t.id, tab: 'details' } });
+    // Approved and signed, first rent due, but rent payments aren't on: the tenant can't pay (Founder, 30 Dec 2026).
+    if (!paymentsOn && verifyHeld(t) && t.verify?.stage === 'agreed')
+      out.push({ key: 'rent-setup:' + t.id, kind: 'setup', rank: 0, title: 'Switch on rent payments', detail: `${t.tenant?.name || 'Your tenant'} is ready to pay the first month’s rent for ${where(t)}`, tid: t.id, go: { view: 'settings', stab: 'payments' } });
     if (t.status === 'draft' && !verifyHeld(t))
       out.push({ key: 'setup:' + t.id, kind: 'setup', rank: 4, title: 'Finish setting up this tenancy', detail: `${where(t)}: step ${(t.setupStep || 0) + 1} of 7`, tid: t.id, go: { view: 'setup', tid: t.id } });
     if (t.status !== 'active') continue;

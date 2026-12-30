@@ -173,6 +173,9 @@ export function makeJourney(db, h) {
       canWithdraw: agr.signed && !agreed && open,
       canPayDeposit: agreed && t.verify.stage === 'agreed' && dep.status !== 'protected' && dep.amount > 0,
       canPayRent: agreed && t.verify.stage === 'agreed' && !rent.paid && rent.enabled,
+      // The first rent is due but the landlord hasn't switched on rent payments yet (Founder, 30 Dec 2026: the tenant
+      // must still see it, and the landlord is told).
+      rentWaiting: agreed && t.verify.stage === 'agreed' && !rent.paid && !rent.enabled,
       credit: { screen: V.CREDIT_CHECK, testMode: !!credit.sandbox, answers: c, facts: c?.result ? V.creditFacts(c.result) : [], canRun: open && !c?.result && !c?.declined, canShare: open && !!c?.result && !c?.sharedAt, line: c ? V.creditLandlordLine(c) : null },
       // Short stage names, on one line each (Founder, 30 Dec 2026).
       phases: [['details', 'Details', true], ['checks', 'Checks', sent], ['agreement', 'Sign', agr.signed], ['landlord', 'Landlord signs', agreed], ['pay', 'Pay', depositDone(t) && rent.paid]].map(([key, label, done]) => ({ key, label, done })),
@@ -397,6 +400,7 @@ export function makeJourney(db, h) {
     t.inventoryPrompt = { since: at, by: t.start };
     auditT(t, user.name, `Approved and signed by the landlord (decision on report version ${reportVersion}). Executed agreement stored (${TEMPLATE_VERSION}, ${finalHash.slice(0, 12)}). Next: the tenant pays the deposit and the first month's rent.`, 'shared');
     const money = [t.deposit > 0 ? `the deposit of ${gbp(t.deposit)} (it goes to ${scheme.name}, not to RentWatch)` : null, `your first month's rent of ${gbp(t.rent)} (it goes to your landlord)`].filter(Boolean).join(' and ');
+    if (settings && !settings.payConfig(t.orgId).enabled) tellLandlord(t, 'Switch on rent payments so your tenant can pay', `${tenantNameOf(t)} is ready to pay the first month's rent (${gbp(t.rent)}) for ${t.address}, but rent payments aren't switched on in your RentWatch account yet. Set them up in Settings, Rent payments. The tenancy starts once the first rent is paid${t.deposit > 0 ? ' and the deposit is protected' : ''}.`, 'rent-setup:' + t.id);
     tellTenant(t, 'Your landlord approved and signed your tenancy agreement', `Your landlord approved your checks and signed the tenancy agreement for ${t.address}. Next, pay ${money} in RentWatch. Your tenancy starts on ${fD(t.start)}.`, `agreed:${t.id}`);
     return { agreed: true, documentId: docId, hash: finalHash };
   }

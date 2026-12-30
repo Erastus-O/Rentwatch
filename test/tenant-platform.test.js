@@ -114,6 +114,9 @@ test('tasks in the full journey: sign the agreement, then pay the deposit and fi
   const pay = tenantTasks(withJ({ agreed: true, canSign: false, canPayDeposit: true, canPayRent: true, deposit: { amount: 109615 }, rent: { amount: 95000 }, inventory: null }));
   assert.equal(pay[0].title, 'Pay your deposit and first month’s rent'); assert.equal(pay[0].detail, '£1,096.15 deposit and £950 first month’s rent');
   assert.deepEqual(tenantTasks(withJ({ agreed: true, canPayDeposit: false, canPayRent: false, inventory: { document: { name: 'Check-in.pdf' }, comments: [] } })).map(k => k.title), ['Read your check-in inventory']);
+  // First rent due but the landlord hasn't switched on rent payments: still shown, with why (30 Dec 2026).
+  const wait = tenantTasks(withJ({ agreed: true, canPayDeposit: false, canPayRent: false, rentWaiting: true, rent: { amount: 95000 }, inventory: null }));
+  assert.equal(wait[0].title, 'Pay your first month’s rent'); assert.match(wait[0].detail, /^£950\. Your landlord is setting up rent payments/);
 });
 
 /* ---------------- the verification lock ---------------- */
