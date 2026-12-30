@@ -19,7 +19,7 @@ import { TenantDirectDebit } from './tenant-pay.jsx';
 import { PhotoPick, RepairPhotos, uploadRepairPhotos, repairPhotos, MAX_PHOTOS } from './repairs.jsx';
 import { TenantHomes } from './homes.jsx';
 import { TenantLettings } from './lettings.jsx';
-import { TenantVerification, SummaryBody, PrivacyLink, StepDocuments } from './verification.jsx';
+import { TenantVerification, SummaryBody, PrivacyLink, openOwnDocument, StepDocuments } from './verification.jsx';
 import { SettingsForm, Security } from './settings.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
@@ -204,7 +204,7 @@ function TenantDashboard() {
 }
 
 // The tenancy in brief: address, landlord, rent and due day, dates, deposit. Nothing else.
-function YourTenancy({ status = null } = {}) {
+function YourTenancy({ status = null, collapsible = false } = {}) {
   const { S } = useApp();
   const t = S.tenancy, j = t.locked ? S.verification?.journey : null;
   const ending = t.ending && t.ending.status === 'scheduled' ? t.ending : null;
@@ -218,7 +218,7 @@ function YourTenancy({ status = null } = {}) {
     : `${gbp(t.deposit)}, protection not recorded yet`;
   const notRecorded = t.deposit > 0 && !t.locked && dep?.status !== 'protected' && dp && !dp.recorded;
   return (
-    <Panel title="Your tenancy">
+    <Panel title="Your tenancy" collapsible={collapsible}>
       <KeyVals label="Your tenancy" items={[
         ['Address', [t.address, t.postcode && !t.address.includes(t.postcode) ? t.postcode : ''].filter(Boolean).join(', ')],
         ['Landlord', t.orgName],
@@ -396,26 +396,37 @@ function PersonalDetails({ t, tn, me }) {
           save={v => api('PUT', tPath(t, '/tenant/details'), { name: v.name, phone: v.phone, channel: v.channel, format: v.format })} />}
         <p className="note"><PrivacyLink />, including your right to see, correct or delete it.</p>
       </Panel>
-      <YourTenancy status={tenancyStatus(S)} />
+      <YourTenancy status={tenancyStatus(S)} collapsible />
       <DocumentChecks />
     </>
   );
 }
 function DocumentChecks() {
-  const { S, ui, setUI, go } = useApp();
+  const ctx = useApp();
+  const { S, ui, setUI, go } = ctx;
   const list = documentChecks(S);
   if (!list.length) return null;
   const open = list.find(c => c.kind === ui.docCheck && c.canUpload);
   const full = open && S.verification.checks.find(c => c.kind === open.kind);
   return (
-    <Panel title="Your documents">
-      {list.map(c => (
-        <div className="docrow" key={c.kind}>
-          <span className="doc-meta"><b>{c.label}</b><small><Tag c={DOC_TAG[c.status]}>{c.status}</Tag></small></span>
-          {c.kind === open?.kind ? <Btn kind="tertiary" size="sm" onClick={() => setUI({ docCheck: null })} aria-expanded="true">Close</Btn>
-            : (b => b && <Btn kind={b[0]} size="sm" onClick={() => setUI({ docCheck: c.kind })} aria-label={`${b[1]}: ${c.label}`}>{b[1]}</Btn>)(uploadBtn(c))}
-        </div>))}
-      {full && <StepDocuments c={full} />}
+    <Panel title="Your documents" collapsible>
+      {/* Collapsible; the status sits beside the name and each uploaded file can be opened (Founder, 30 Dec 2026). */}
+      <div className="dc-list">
+        {list.map(c => {
+          const files = S.verification?.checks?.find(x => x.kind === c.kind)?.documents || [];
+          return (
+            <div className="dc-item" key={c.kind}>
+              <div className="dc-head">
+                <span className="dc-name"><b>{c.label}</b><Tag c={DOC_TAG[c.status]}>{c.status}</Tag></span>
+                {c.kind === open?.kind ? <Btn kind="tertiary" size="sm" onClick={() => setUI({ docCheck: null })} aria-expanded="true">Close</Btn>
+                  : (b => b && <Btn kind={b[0]} size="sm" onClick={() => setUI({ docCheck: c.kind })} aria-label={`${b[1]}: ${c.label}`}>{b[1]}</Btn>)(uploadBtn(c))}
+              </div>
+              {files.length > 0 && c.kind !== open?.kind && <ul className="dc-files">{files.map(d => (
+                <li key={d.id}><span>{d.name}</span><Btn kind="link" onClick={() => openOwnDocument(ctx, d)} aria-label={`View ${d.name}`}>View</Btn></li>))}</ul>}
+              {c.kind === open?.kind && full && <StepDocuments c={full} />}
+            </div>);
+        })}
+      </div>
       {S.tenancy.locked && list.some(c => c.status === 'Added') && <Note>Then finish the step in <Btn kind="link" onClick={() => go('checks', { tvStep: list.find(c => c.status === 'Added').kind })}>your checks</Btn>.</Note>}
     </Panel>
   );

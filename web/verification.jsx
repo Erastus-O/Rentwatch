@@ -323,7 +323,7 @@ function TenantStep({ c, v, next }) {
 }
 
 // Asks for the emailed code (C2) before the tenant opens one of their own documents.
-async function openOwnDocument(ctx, d) {
+export async function openOwnDocument(ctx, d) {
   const { openDialog, toast } = ctx;
   try { return await saveDoc(await api('GET', `/api/verification/documents/${d.id}`)); }
   catch (e) {

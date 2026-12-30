@@ -877,3 +877,11 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 .back-link { margin: 0 0 var(--nok-space-3); }
 @media (max-width: 520px) { .tasks li { flex-direction: column; align-items: stretch; } .tasks li > :last-child { align-self: flex-start; } }
 @media (max-width: 600px) { .tenant-figs .figs > :nth-child(3) { grid-column: 1 / -1; } }
+/* Tenant Settings: document checks (Founder, 30 Dec 2026): even spacing, status beside the name, files listed under */
+.dc-list { display: grid; gap: var(--nok-space-3); }
+.dc-item { padding: 12px 16px; border: 1px solid var(--nok-color-border-default); border-radius: 14px; background: var(--nok-color-background-surface); }
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nok-space-3); min-height: 32px; }
+.dc-name { display: inline-flex; align-items: center; gap: var(--nok-space-2); flex-wrap: wrap; }
+.dc-files { list-style: none; margin: var(--nok-space-2) 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; color: var(--nok-color-text-secondary); }
+.dc-files li { display: flex; align-items: center; gap: var(--nok-space-2); }
+.dc-item .tv-docs { margin: var(--nok-space-3) 0 0; }
