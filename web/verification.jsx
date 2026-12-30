@@ -7,7 +7,6 @@
 //   credit check with consent, the deposit (sandbox custodial scheme), the agreement in an overlay signed by ticking a
 //   box, the assessment summary, and Approve, which starts the tenancy.
 import { useEffect, useState } from 'react';
-import { ProgressStepped } from '@nokgridcore/ui/progress-stepped';
 import * as V from '../src/shared/verification.js';
 import { gbp, fD, fT, T0 } from '../src/shared/domain.js';
 import { api, tPath, saveFile } from './core.js';
@@ -162,7 +161,9 @@ function TenantVerificationBody({ v, t, shown, sel, counted, done, editable, set
       {j && !j.agreed && (j.canSign || j.agreement.signed || j.agreement.needsResign || j.agreement.withdrawn) && <AgreementPanel j={j} />}
       {j && j.summary && <SummaryPanel a={j.summary} tenant />}
       {editable && <>
-        <ProgressStepped className="progress" totalSteps={counted.length} currentStep={Math.min(counted.length, done + 1)} showLabel label={`${done} of ${counted.length} steps complete`} showPercentage={false} aria-label="Verification progress" />
+        {/* The Get started bar (Founder, 30 Dec 2026): one pink bar filling as steps are done; the step list beside it
+            shows each step's state, so there is no "8 of 8" line (screen readers still hear it). */}
+        <div className="sp tv-sp"><div className="sp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={counted.length} aria-valuenow={done} aria-label={`Your checks: ${done} of ${counted.length} steps complete`}><span style={{ width: (counted.length ? Math.round(done / counted.length * 100) : 0) + '%' }} /></div></div>
         <div className="tv-layout">
           <nav className="tv-steps" aria-label="Verification steps">
             <ol>{shown.map(c => (

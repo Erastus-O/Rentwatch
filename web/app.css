@@ -859,3 +859,4 @@ main.signed-out { padding: 0 !important; max-width: none !important; }
 /* Boxes under the verification steps line up with the step box, not the step list (Founder, 30 Dec 2026) */
 .tv-under { margin-left: calc(280px + var(--nok-space-6)); }
 @media (max-width: 900px) { .tv-under { margin-left: 0; } }
+.tv-sp { margin-top: var(--nok-space-5); }
