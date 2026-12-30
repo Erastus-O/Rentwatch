@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.4 · Last updated 30 December 2026
+Version 0.5 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -18,7 +18,7 @@ You can contact us at support@rentwatch.org.uk. Emails we send come from noreply
 
 These terms apply when you use:
 
-- the website at rentwatch.org.uk;
+- the website at rentwatch.org.uk, including the landlord set-up page at rentwatch.org.uk/start;
 - the landlord and tenant app at app.rentwatch.org.uk;
 - the developer workspace at rentwatch.org.uk/develop;
 - the investor area at rentwatch.org.uk/invest.
@@ -43,11 +43,13 @@ You must be 18 or over. RentWatch is for homes and tenancies in England only.
 
 ### 5. Your account and keeping it secure
 
-You sign in with your email address and a password. Landlords and tenants can instead sign in using a Google account that has the same email address as their RentWatch account. Landlords, developers and investors also confirm each sign-in with a code from an authenticator app on their phone, including when a landlord signs in using Google.
+You sign in with your email address and a password. Landlords and tenants can instead sign in using a Google account that has the same email address as their RentWatch account.
+
+Landlords create their account on our set-up page. If you sign up with your email address, we email you a 6-digit code, and we create your account when you enter it. If you choose Sign up with Google, we create your account straight away from your name and the email address Google has verified, and by choosing it you confirm you are 18 or over, accept these terms and have read our privacy notice, as the line under the button says. An account created with Google has no password: you sign in with Google, or set a password using "Forgot password". Landlords, developers and investors also confirm each sign-in with a code from an authenticator app on their phone, including when a landlord signs in using Google.
 
 You must:
 
-- give accurate details and keep them up to date;
+- give accurate details and keep them up to date, including your phone number and any registration number you give us;
 - keep your password and your authenticator app private;
 - if you sign in using Google, keep your Google account secure, because anyone who can get into it may be able to get into your RentWatch account;
 - not share your account or let anyone else sign in as you;
@@ -194,13 +196,16 @@ You are responsible for your tenancies and for how you use RentWatch. In particu
 
 - **Accurate records.** You are responsible for the rent, payments and other details you enter. Dates and references you record are self-reported.
 - **Your tenants' information.** You must have the right to add your tenants' details and to invite them. You are responsible for your own duties under data protection law for the records you keep about your tenants.
+- **Inviting tenants.** When you finish setting up on our website, or when you invite a tenant in the app, RentWatch sends the tenant an invitation using the contact details you gave (by email, unless you chose another way). Make sure each email address or other contact detail is correct and belongs to that tenant. We email you when your tenant accepts.
+- **Your registration and licences.** You are responsible for registering with the government's Register your rental property service and for any council licence your property needs. If you add a registration or licence number to RentWatch, or tell us you do not have one yet, it is for your own records. RentWatch does not check it, and having it in RentWatch does not mean you have met your legal duties.
 - **Your tenants see who opens their information.** Each time you, or someone in your team, opens a tenant's tenancy page, opens or downloads their documents or the photos they added, downloads their rent statement or receipts, or views the answers or report from their checks, RentWatch records when, who (by name) and what, and shows that record to the tenant. Our privacy notice explains this. Make sure your team knows.
 - **Fair treatment.** You must treat tenants fairly and lawfully, including tenants in financial difficulty.
 - **Repayment plans.** RentWatch never adds a repayment plan to the amount owed, and never adds interest, late fees or a percentage of the arrears. You must not use RentWatch to charge them.
 - **Contact pauses.** If a tenant tells RentWatch they are in Breathing Space or another debt protection, or asks for contact to change because it is unsafe, RentWatch pauses messages to them. You must respect this.
 - **Legal steps.** Possession steps are a last resort. RentWatch only keeps a record and prepares working notes. A qualified housing solicitor must review anything before it is served or filed.
 - **Universal Credit.** A tenant's Universal Credit information belongs to them. You see it only if they choose to share it. You must make any request to the DWP yourself, through the official service.
-- **Your legal duties.** You remain responsible for meeting your legal duties as a landlord, such as deposit protection, safety checks and the information you must give tenants. RentWatch can help you keep evidence, but it does not check that you have met them.
+- **Your legal duties.** You remain responsible for meeting your legal duties as a landlord, such as deposit protection, safety checks and the information you must give tenants. RentWatch can help you keep evidence, but it does not check that you have met them. If you record your deposit protection details, your tenant sees whether you have recorded the deposit as protected, the scheme reference and the date you gave them the scheme's information. Keep this accurate.
+- **Deleting a tenancy.** You can delete a tenancy only if it is not active and has no payment records, and you must give a reason. Deleting removes the tenancy and its records for good, including its rent charges, documents, messages, activity entries and the record of who opened your tenant's information. If your tenant's RentWatch account was only for that tenancy, it is closed and we email them to say so. We keep a short record of the deletion in your activity log: who deleted it, when, the address and your reason. Do not put your tenant's personal details in the reason. Before you delete, keep your own copy of anything you may need, for example for your legal duties.
 
 ### B6. Listing homes to rent (Premium)
 
@@ -210,7 +215,9 @@ When you list a home, the advert appears on rentwatch.org.uk. You must make sure
 - it includes the information the law requires in a property advert;
 - it does not discriminate, including against people who receive benefits or have children. RentWatch checks for some phrases, but you remain responsible for the advert.
 
-People who enquire or book a viewing give you their name and contact details. Use them only to deal with their enquiry. RentWatch tells them when a home is let or an advert is withdrawn.
+Renters can book a viewing at the times you open on an advert or, if it has none, at the times in your viewing availability in Settings (leaving out your unavailable days, your other bookings and the notice you need). Make sure your availability is up to date.
+
+People who enquire or book a viewing give you their name and contact details, which you see on your Bookings page. Use them only to arrange the viewing and deal with their enquiry. If you move or cancel a viewing, RentWatch emails the renter the new time, or the reason you give for cancelling, so write it as you would write to them. RentWatch tells them when a home is let or an advert is withdrawn.
 
 ### B7. Inventories and repairs (Premium): try only during the pilot
 
@@ -218,7 +225,9 @@ During the pilot, booking an inventory or a repair in RentWatch is for trying th
 
 ### B8. Rent payments
 
-Rent collection through RentWatch is not live (see Part F). Your tenant pays you the way you already agree. RentWatch records payments you or your tenant report.
+You can set up rent payments in Settings, under Rent payments. You create your own Stripe account on Stripe's secure pages and accept Stripe's own terms for connected accounts. That agreement is between you and Stripe. Stripe checks your identity and holds your bank details; RentWatch keeps only your account's status and the last digits of your bank account. Your tenants' payments go to your Stripe account, and Stripe pays them out to your bank. RentWatch never holds rent money.
+
+During the pilot, rent payments run in Stripe's test mode, so no real money moves, and collecting rent by Direct Debit is switched off (see Part F). Your tenant pays you the way you already agree. RentWatch records payments you or your tenant report.
 
 ## Part C: Tenants
 
@@ -228,7 +237,7 @@ You never pay RentWatch. Your landlord pays for their plan.
 
 ### C2. How you join
 
-Your landlord adds your tenancy and sends you an invitation code. You join with the code and your home's postcode. If the invitation was not meant for you, you can reject it, and your landlord will be told to check the details.
+Your landlord adds your tenancy, and RentWatch sends you an invitation with a code and a link, usually by email to the address your landlord gave. The invitation expires after 48 hours. You join with the code and your home's postcode. When you accept, we tell your landlord by email. If the invitation was not meant for you, you can reject it, and your landlord will be told to check the details.
 
 ### C3. What your landlord sees
 
@@ -237,9 +246,11 @@ Your landlord set up your rent account, so they can see it. This includes:
 - the details they entered, such as your name, contact details and rent;
 - payments, and any payment you report;
 - messages, repayment plan proposals and anything you raise in RentWatch, such as a request for help, a query about your account, or a repair report and its photos;
-- your contact preferences.
+- your contact preferences, and any change you make to your name, phone number or contact preferences in Settings.
 
 Your landlord sees your Universal Credit details only if you choose to share them.
+
+You can see whether your landlord has recorded your deposit as protected, with the scheme reference and the date they gave you the scheme's information. This is what your landlord recorded: RentWatch does not check it with the scheme.
 
 Your landlord can keep private notes that you cannot see. You can see the documents they upload for your tenancy, except their insurance papers.
 
@@ -262,6 +273,8 @@ Your tenancy is an agreement between you and your landlord. RentWatch is not par
 ### C6. Leaving RentWatch
 
 You can stop using RentWatch at any time. To close your account, email support@rentwatch.org.uk. Closing your account ends your access. It does not delete your landlord's records of your tenancy, which they need to keep. Our privacy notice explains your rights.
+
+Your landlord can delete a tenancy that is not active and has no payment records, for example one that was set up by mistake or did not go ahead. If they do, its records are deleted, your RentWatch account is closed if it was only for that tenancy, and we email you to say so.
 
 ## Part D: Developers (RentWatch for Developers)
 
@@ -327,15 +340,15 @@ If you sign up for investor updates, we email you only after you confirm your ad
 
 ### F1. Stripe
 
-Payments for RentWatch plans are handled by Stripe, our payment provider. You enter your payment details on Stripe's secure pages. We never see or store your full card or bank details. Stripe's own terms and privacy notice also apply when you use its pages.
+Payments for RentWatch plans, and rent payments where a landlord has set them up, are handled by Stripe. You enter your payment details on Stripe's secure pages. We never see or store your full card or bank details. Stripe's own terms and privacy notice also apply when you use its pages.
 
 ### F2. Test mode during the pilot
 
 During the pilot, Stripe runs in test mode. No real money is taken and no real card or bank account is charged. Anything marked as paid during the pilot is a test. We will email you at least 30 days before real payments start.
 
-### F3. Rent collection is off
+### F3. Rent collection is not live
 
-Collecting rent through RentWatch, including by Direct Debit, is switched off. Your tenant pays rent the way you already agree. If we switch rent collection on, we will publish updated terms first. Any Direct Debit would then be covered by the Direct Debit Guarantee.
+A landlord can set up a Stripe account for rent payments (see B8), but during the pilot it runs in test mode, so no real rent is taken. Collecting rent by Direct Debit through RentWatch is switched off. Your tenant pays rent the way you already agree. Before rent collection goes live, we will publish updated terms. Any Direct Debit would then be covered by the Direct Debit Guarantee.
 
 RentWatch never holds rent money itself.
 

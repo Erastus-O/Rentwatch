@@ -1,6 +1,6 @@
 # Cookies and browser storage
 
-Version 0.3 · Last updated 30 December 2026
+Version 0.4 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items on this page are still being finalised.
 
@@ -17,7 +17,7 @@ A cookie is a small file a website saves in your browser. Ours keep you signed i
 | Name | Where | What it does | How long it lasts |
 |---|---|---|---|
 | rw_session | app.rentwatch.org.uk | Keeps a landlord or tenant signed in | 12 hours, or until you sign out |
-| rw_g | app.rentwatch.org.uk (Google sign-in only) | Set only if you choose "Sign in using Google". It makes sure a sign-in that started in your browser finishes in the same browser, which protects you against forged sign-ins | 10 minutes, or until the sign-in finishes |
+| rw_g | app.rentwatch.org.uk (Google sign-in and sign-up only) | Set only if you choose "Sign in using Google" or, on our set-up page, "Sign up with Google". It makes sure a sign-in or sign-up that started in your browser finishes in the same browser, which protects you against forged sign-ins | 10 minutes, or until the sign-in or sign-up finishes |
 | rw_dev | rentwatch.org.uk/develop (and app.rentwatch.org.uk/develop) | Keeps a developer member signed in | 12 hours, or until you sign out |
 | rw_inv | rentwatch.org.uk/invest | Keeps an investor signed in | 12 hours, or until you sign out |
 | rw_staff | admin.rentwatch.org.uk | Keeps a RentWatch staff member signed in (staff only) | 8 hours, or until they sign out |
@@ -32,6 +32,11 @@ Your browser can also store small amounts of information on your device. We use 
 |---|---|---|---|---|
 | rentwatch.ui | Session storage | app.rentwatch.org.uk | Remembers which screen and tab you are on, so the app does not jump back to the start when the page reloads | Until you close the browser tab |
 | rw_plan | Session storage | app.rentwatch.org.uk | Remembers the plan you chose on our website (Basic or Premium) while you create your account | Removed once used, or when you close the tab |
+| rw_invite_code | Session storage | app.rentwatch.org.uk | Keeps the code from a tenant's invitation link while they sign in or create their account | Removed once used, or when you close the tab |
+| rw_pay | Session storage | app.rentwatch.org.uk | Opens the payment panel when a tenant follows a link to pay | Removed once used, or when you close the tab |
+| rw_onboarding_v2 | Session storage | rentwatch.org.uk/start (landlord set-up) | Keeps your place in the set-up and what you have entered so far (your details, properties and tenancies, including your tenants' names and email addresses) and a private reference that lets this tab carry on with your set-up, so a page reload does not lose it. It never holds your password | Until you close the browser tab, or choose Sign in at the end |
+| rw_google_bind | Session storage | rentwatch.org.uk/start (Sign up with Google only) | A random value that makes sure a Google sign-up started in this tab can only finish in this tab | Removed once used, or when you close the tab |
+| rw_onboard_google_terms | Session storage | rentwatch.org.uk/start (Sign up with Google only) | Remembers, while you are on Google's pages, that you chose Sign up with Google and so confirmed you are 18 or over and accepted our terms | Removed once used, or when you close the tab |
 | rw_saved_homes | Local storage | rentwatch.org.uk (Rent a space) | Keeps the homes you saved, so you can find them again without an account | Until you remove them or clear your browser's site data |
 | rw_saved_searches | Local storage | rentwatch.org.uk (Rent a space) | Keeps the searches you saved | Until you remove them or clear your browser's site data |
 
