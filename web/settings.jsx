@@ -5,7 +5,8 @@ import { Tab } from '@nokgridcore/ui/tab';
 import { fT, gbp, PAY_FEES, T0, fD } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Gate, Panel, Note, Fields, Field, useValues, trim, KeyVals, DataTable, Details } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Panel, Note, Fields, Field, useValues, trim, KeyVals, DataTable, Details, Loading, Failed, Pending } from './ui.jsx';
+import { ActivityBody, ACTIVITY_COLS } from './skeletons.jsx';
 import { WEEKDAYS as VIEW_DAYS, VIEW_LENGTHS, NOTICE_HOURS, HORIZON_DAYS, normaliseAvailability, hasAvailability } from '../src/shared/availability.js';
 import { Billing, Guide, CompleteDetails } from './owner.jsx';
 import { REG_NOTICE } from './site/registration.js';
@@ -31,7 +32,7 @@ export function SettingsForm({ fields, save, label = 'Save changes', done = 'Sav
       <Fields fields={fields} values={v} set={name => x => { setErr(''); set(name)(x); }} cols={cols} />
       {after}
       <p className="err" role="alert">{err}</p>
-      <Row><Btn kind="primary" type="submit" disabled={busy}>{label}</Btn></Row>
+      <Row><Btn kind="primary" type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Saving…">{label}</Pending></Btn></Row>
     </form>
   );
 }
@@ -220,7 +221,7 @@ function Viewings() {
           </div>
           <Note>Between 07:00 and 21:00, London time.</Note>
           <p className="err" role="alert">{err}</p>
-          <Row><Btn kind="primary" type="submit" disabled={busy}>Save availability</Btn></Row>
+          <Row><Btn kind="primary" type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Saving…">Save availability</Pending></Btn></Row>
         </form>
       </Panel>
       <Panel title="Unavailable days">
@@ -262,21 +263,23 @@ export function Security() {
 // tenancies with the reason given. The last 100, then "Show more".
 function ActivityLog() {
   const { toast } = useApp();
-  const [st, setSt] = useState({ entries: [], more: false, loading: true });
+  const [st, setSt] = useState({ entries: [], more: false, loading: true, done: false, err: '' });
   const load = async (offset = 0) => {
     setSt(x => ({ ...x, loading: true }));
     try {
       const r = await api('GET', `/api/activity?offset=${offset}&limit=100`);
-      setSt(x => ({ entries: offset ? [...x.entries, ...r.entries] : r.entries, more: r.more, loading: false }));
-    } catch (e) { setSt(x => ({ ...x, loading: false })); toast(e.message); }
+      setSt(x => ({ entries: offset ? [...x.entries, ...r.entries] : r.entries, more: r.more, loading: false, done: true, err: '' }));
+    } catch (e) { setSt(x => ({ ...x, loading: false, err: x.done ? '' : e.message })); if (st.done) toast(e.message); }
   };
   useEffect(() => { load(0); }, []);
   return (
     <Panel title="Activity log" intro="Everything across your tenancies, newest first. It can't be changed.">
-      <DataTable label="Activity log" empty={st.loading ? 'Loading\u2026' : 'Nothing recorded yet.'}
-        cols={[{ label: 'When', grow: 0.9, min: 150 }, { label: 'Who', grow: 0.8, min: 120 }, { label: 'Tenancy', grow: 1.2, min: 160 }, { label: 'What happened', grow: 3, min: 260 }]}
-        rows={st.entries.map(e => ({ key: e.id, cells: [fT(e.at), e.actor, e.address || (e.deleted ? <Tag c="t-mute">Deleted</Tag> : '\u2014'), e.text] }))} />
-      {st.more && <Row><Btn kind="secondary" onClick={() => load(st.entries.length)} disabled={st.loading}>Show more</Btn></Row>}
+      {!st.done ? (st.err
+        ? <Failed onRetry={() => load(0)}><Gate title="The activity log could not load">{st.err}</Gate></Failed>
+        : <Loading label="the activity log"><ActivityBody /></Loading>)
+        : <DataTable label="Activity log" empty="Nothing recorded yet." cols={ACTIVITY_COLS}
+          rows={st.entries.map(e => ({ key: e.id, cells: [fT(e.at), e.actor, e.address || (e.deleted ? <Tag c="t-mute">Deleted</Tag> : '\u2014'), e.text] }))} />}
+      {st.more && <Row><Btn kind="secondary" onClick={() => load(st.entries.length)} disabled={st.loading} aria-busy={st.loading || undefined}><Pending busy={st.loading} pending="Loading more…">Show more</Pending></Btn></Row>}
     </Panel>
   );
 }

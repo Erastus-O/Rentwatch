@@ -71,7 +71,7 @@ export function RepairPhotos({ t, repId, landlord = true }) {
     <ul className="rp-photos" aria-label="Photos">
       {photos.map((d, i) => (
         <li key={d.id}><button type="button" onClick={() => viewDocument(ctx, t, d, { landlord }).catch(e => ctx.toast(e.message))} aria-label={`Open photo ${i + 1}: ${d.name}`}>
-          {src[d.id] ? <img src={src[d.id]} alt="" /> : <span className="rp-ph-wait" />}
+          {src[d.id] ? <img src={src[d.id]} alt="" /> : <span className="rp-ph-wait sk" aria-hidden="true" />}
         </button></li>
       ))}
     </ul>

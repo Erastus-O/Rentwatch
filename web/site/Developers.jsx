@@ -11,6 +11,7 @@ import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
 import { Cta, Pill, SectionHead, Tick, DEVELOP, PrivacyLink } from './bits.jsx';
 import { EXAMPLE, exampleFigures } from '../../src/shared/develop.js';
+import { Pending, Loading, Text, Bone } from '../loading.jsx';
 
 const PRIVACY_VERSION = 'developer-access-2026-12';
 const WHAT = [
@@ -151,7 +152,7 @@ function Request() {
             </Select>
             <Checkbox label="I've read how RentWatch uses these details to review my request." checked={v.privacy} onChange={set('privacy')} />
             {err && <p className="rs-err" role="alert">{err}</p>}
-            <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Request access'}</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Request access</Pending></Button>
           </form>
         )}
       </div>
@@ -185,7 +186,8 @@ function Correction({ token }) {
     <section className="wrap section rs-landing" aria-live="polite">
       <div className="rs-card">
         {done ? <><h1>Thank you</h1><p className="rs-muted">We've received your correction and will continue reviewing your request. We'll reply by email.</p></>
-          : !info ? <><h1>{err ? "That link didn't work" : 'One moment…'}</h1>{err && <p className="rs-muted">{err} If you still need to correct your request, reply to our email.</p>}</>
+          : !info && err ? <><h1>That link didn't work</h1><p className="rs-muted">{err} If you still need to correct your request, reply to our email.</p></>
+          : !info ? <Loading label="your request" className="pt-form"><h1 aria-hidden="true"><Text w="60%" /></h1>{[0, 1, 2, 3].map(i => <span key={i} className="sk-field" aria-hidden="true"><span className="sk-label"><Text w="40%" /></span><Bone className="sk-input" w="100%" /></span>)}</Loading>
           : <form className="pt-form" onSubmit={send} noValidate>
             <h1>Correct your request</h1>
             {info.asked && <p><b>What we asked:</b> {info.asked}</p>}
@@ -194,7 +196,7 @@ function Correction({ token }) {
             <Input label="Your role" value={v.role || ''} onChange={e => setV(x => ({ ...x, role: e.target.value }))} />
             <Input label="What you corrected" value={v.message || ''} onChange={e => setV(x => ({ ...x, message: e.target.value }))} />
             {err && <p className="rs-err" role="alert">{err}</p>}
-            <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send correction'}</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Send correction</Pending></Button>
           </form>}
       </div>
     </section>

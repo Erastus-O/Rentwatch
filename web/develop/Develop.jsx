@@ -8,7 +8,7 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote, More, Tiles, Facts } from '../admin/shared.jsx';
+import { api, when, date, useLoad, Err, Ok, Tag, ReasonForm, LegalNote, More, Tiles, Facts, ShellSkeleton, seenBefore, rememberSeen, Wait, AdSkTiles, AdSkTable, AdSkSection, AdSkFields, Text, Bone, Pending } from '../admin/shared.jsx';
 import { ProjectView } from './project.jsx';
 
 export const money = p => (p === null || p === undefined ? '—' : '£' + (p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 }));
@@ -48,19 +48,19 @@ function Access({ onDone }) {
         {mode === 'signin' && <form onSubmit={run(async () => afterPassword(await api('POST', '/api/v1/dev/signin', { email: v.email, password: v.password })))} className="dv-form">
           <Input label="Work email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
           <Input label="Password" type="password" autoComplete="current-password" value={v.password || ''} onChange={set('password')} />
-          <Err>{err}</Err><Button type="submit" disabled={busy}>Continue</Button>
+          <Err>{err}</Err><Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Checking…">Continue</Pending></Button>
           <Button type="button" variant="tertiary" size="sm" onClick={() => { setMode('forgot'); setErr(''); }}>Forgotten password?</Button>
           <p className="ad-muted">New here? <a href="/#for-developers">Request access</a>. Only approved organisations are invited.</p>
         </form>}
         {mode === 'invite' && <form onSubmit={run(async () => afterPassword(await api('POST', '/api/v1/dev/invites/accept', { token: invite, ...v })))} className="dv-form">
-          {info ? <p>You've been invited to <b>{info.org}</b> as <b>{info.role.toLowerCase()}</b>.</p> : !err && <p className="ad-muted">Checking your invitation…</p>}
+          {info ? <p>You've been invited to <b>{info.org}</b> as <b>{info.role.toLowerCase()}</b>.</p> : !err && <AdSkFields n={3} label="your invitation" />}
           {info && <>
             <Input label="Your work email (as invited)" type="email" value={v.email || ''} onChange={set('email')} />
             {!info.hasAccount && <Input label="Your name" value={v.name || ''} onChange={set('name')} />}
             <Input label={info.hasAccount ? 'Your existing password' : 'Choose a password (at least 12 characters)'} type="password" autoComplete={info.hasAccount ? 'current-password' : 'new-password'} value={v.password || ''} onChange={set('password')} />
             {!info.hasAccount && <Input label="Password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />}
             <LegalNote />
-            <Button type="submit" disabled={busy}>Accept invitation</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Accepting…">Accept invitation</Pending></Button>
           </>}
           <Err>{err}</Err>
           {err && <p className="ad-muted">Invitations work once and expire after 48 hours. Ask your organisation's administrator, or RentWatch support for a first invitation, to send a new one.</p>}
@@ -69,12 +69,12 @@ function Access({ onDone }) {
           <Enrol enrol={enrol} />
           {!enrol && <p className="ad-muted">Enter the current code from your authenticator app.</p>}
           <Input label="6-digit code" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />
-          <Err>{err}</Err><Button type="submit" disabled={busy}>Verify</Button>
+          <Err>{err}</Err><Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Checking…">Verify</Pending></Button>
         </form>}
         {mode === 'forgot' && <form onSubmit={run(async () => { await api('POST', '/api/v1/dev/reset/request', { email: v.email }); setMsg("If that email has an account, we've sent a link to reset your password. It works once and expires in 1 hour."); })} className="dv-form">
           <p className="ad-muted">Enter your work email. We'll send you a link to choose a new password. You'll also need your authenticator app.</p>
           <Input label="Work email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
-          <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy || !!msg}>Send reset link</Button>
+          <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy || !!msg} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Send reset link</Pending></Button>
           <Button type="button" variant="tertiary" size="sm" onClick={() => setMode('signin')}>Back to sign in</Button>
         </form>}
         {mode === 'reset' && <form onSubmit={run(async () => {
@@ -82,12 +82,12 @@ function Access({ onDone }) {
           await api('POST', '/api/v1/dev/reset', { token: reset, ...v }); history.replaceState(null, '', location.pathname); setV({}); setMode('signin'); setMsg('Password changed. Sign in with your new password.');
         })} className="dv-form">
           <h2 className="dv-h">Choose a new password</h2>
-          {!resetOk && !err && <p className="ad-muted">Checking your link…</p>}
+          {!resetOk && !err && <AdSkFields n={2} label="your reset link" />}
           {resetOk && <>
             <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
             <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
             {resetOk.needsCode && <Input label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />}
-            <Button type="submit" disabled={busy}>Change password</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Changing…">Change password</Pending></Button>
           </>}
           <Err>{err}</Err>
           {err && <Button type="button" variant="tertiary" size="sm" onClick={() => { history.replaceState(null, '', location.pathname); setErr(''); setMode('forgot'); }}>Ask for a new link</Button>}
@@ -109,53 +109,58 @@ function Entitlement({ me }) {
   if (e.state === 'past_due') return <div className="dv-banner dv-bad" role="status">The last payment failed. {me.can.billing && <a href="#billing">Update payment</a>}</div>;
   return null;
 }
+const PROJECT_COLS = ['Project', 'Status', 'Open items', 'Next action', 'Updated'];
 function Overview({ me }) {
-  const { data, err } = useLoad('/api/v1/dev/projects');
+  const q = useLoad('/api/v1/dev/projects'), { data, err } = q;
   return (<>
     <Err>{err}</Err>
+    <Wait q={q} label="your projects"><AdSkTiles n={4} /><AdSkSection title="Projects and next actions"><AdSkTable cols={PROJECT_COLS} rows={3} widths={[['70%', '50%'], '5em', '40%', '70%', '60%']} /></AdSkSection></Wait>
     {data && !data.length && <div className="dv-empty"><h2>No projects yet</h2><p className="ad-muted">Save a draft with gaps and come back any time.</p>{me.can.details && <a className="dv-btn" href="#projects?new=1">Create project</a>}</div>}
     {data?.length > 0 && <>
       <div className="ad-kpis"><div><b>{data.length}</b><span>Active projects</span></div><div><b>{data.filter(p => p.status === 'review').length}</b><span>Waiting for review</span></div><div><b className={data.some(p => p.missingEvidence) ? 'ad-late' : ''}>{data.reduce((a, p) => a + p.missingEvidence, 0)}</b><span>Missing evidence</span></div><div><b>{data.filter(p => p.status === 'reviewed').length}</b><span>Reviewed</span></div></div>
       <Section title="Projects and next actions">
-        <Table cols={['Project', 'Status', 'Open items', 'Next action', 'Updated']} rows={data.map(p => <tr key={p.id} onClick={() => { location.hash = 'project?id=' + p.id; }} tabIndex={0} onKeyDown={e => e.key === 'Enter' && (location.hash = 'project?id=' + p.id)}>
+        <Table cols={PROJECT_COLS} rows={data.map(p => <tr key={p.id} onClick={() => { location.hash = 'project?id=' + p.id; }} tabIndex={0} onKeyDown={e => e.key === 'Enter' && (location.hash = 'project?id=' + p.id)}>
           <td><b>{p.name}</b><div className="ad-muted">{p.site || 'No site yet'}</div></td><td><ProjectStatus s={p.status} /></td><td>{p.blockers ? `${p.blockers}${p.missingEvidence ? ` (${p.missingEvidence} evidence)` : ''}` : 'None'}</td><td>{p.next}</td><td>{when(p.updatedAt)}</td></tr>)} />
       </Section>
     </>}
   </>);
 }
 function Projects({ me }) {
-  const { data, err, load } = useLoad('/api/v1/dev/projects');
+  const q = useLoad('/api/v1/dev/projects'), { data, err, load } = q;
   const [creating, setCreating] = useState(hashParam('new') === '1');
   return (<>
     {me.can.details && <div className="ad-actions ad-gap"><Button size="sm" onClick={() => setCreating(true)}>Create project</Button></div>}
     {creating && <ReasonForm label="Project name" submitLabel="Create" onCancel={() => setCreating(false)} onSubmit={async v => { const p = await api('POST', '/api/v1/dev/projects', { name: v.reason }); location.hash = 'project?id=' + p.id; load(); }} />}
     <Err>{err}</Err>
+    <Wait q={q} label="projects"><AdSkTable cols={['Project', 'Status', 'Open items', 'Revision', 'Updated']} rows={3} widths={[['70%', '50%'], '5em', '30%', '30%', '60%']} /></Wait>
     {data && <Table cols={['Project', 'Status', 'Open items', 'Revision', 'Updated']} empty="No projects yet." rows={data.map(p => <tr key={p.id} onClick={() => { location.hash = 'project?id=' + p.id; }} tabIndex={0}>
       <td><b>{p.name}</b><div className="ad-muted">{p.site || 'No site yet'}</div></td><td><ProjectStatus s={p.status} /></td><td>{p.blockers || 'None'}</td><td>r{p.rev}</td><td>{when(p.updatedAt)}</td></tr>)} />}
   </>);
 }
 function Documents() {
-  const { data, err } = useLoad('/api/v1/dev/files');
+  const q = useLoad('/api/v1/dev/files'), { data, err } = q;
   return (<>
     <p className="ad-muted">Upload from inside a project. PDF, XLSX, JPEG or PNG, up to 3 MB; every version is kept. Virus scanning is not connected yet.</p>
     <Err>{err}</Err>
+    <Wait q={q} label="documents"><AdSkTable cols={['Document', 'Project', 'Type', 'Version', 'Expires', 'Uploaded', '']} rows={3} widths={[['70%', '50%'], '60%', '60%', '30%', '50%', '70%', '']} /></Wait>
     {data && <Table cols={['Document', 'Project', 'Type', 'Version', 'Expires', 'Uploaded', '']} empty="No documents yet." rows={data.map(f => <tr key={f.id} className={f.status === 'superseded' ? 'ad-rev' : ''}>
       <td><b>{f.name}</b><div className="ad-muted">{(f.size / 1024).toFixed(0)} KB · {f.digest}</div></td><td>{f.project}</td><td>{f.kindLabel}</td><td>v{f.version}{f.status === 'superseded' ? ' (superseded)' : ''}</td>
       <td className={f.expired ? 'ad-late' : ''}>{f.expiresOn ? date(f.expiresOn) + (f.expired ? ' · expired' : '') : '—'}</td><td>{when(f.at)} · {f.by}</td><td><a href={`/api/v1/dev/files/${f.id}/download`}>Download</a></td></tr>)} />}
   </>);
 }
 function Reports() {
-  const { data, err } = useLoad('/api/v1/dev/packs');
+  const q = useLoad('/api/v1/dev/packs'), { data, err } = q;
   return (<>
     <p className="ad-muted">An approved snapshot never changes; a material edit supersedes it and revokes its sharing.</p>
     <Err>{err}</Err>
+    <Wait q={q} label="reports"><AdSkTable cols={['Project', 'Snapshot', 'Status', 'Prepared', 'Reviewed', '']} rows={3} /></Wait>
     {data && <Table cols={['Project', 'Snapshot', 'Status', 'Prepared', 'Reviewed', '']} empty="No snapshots yet. Prepare one from a project's Proposal tab." rows={data.map(k => <tr key={k.id}>
       <td>{k.project}</td><td>r{k.rev} · {k.digest}{k.draft ? ' · draft' : ''}</td><td><Tag tone={k.status === 'approved' ? 'success' : k.status === 'superseded' ? 'neutral' : k.status === 'returned' ? 'warning' : 'info'}>{k.status}</Tag>{k.supersededReason && <div className="ad-muted">{k.supersededReason}</div>}</td>
       <td>{when(k.at)} · {k.by}</td><td>{k.reviewer ? `${k.reviewer}, ${when(k.reviewedAt)}` : '—'}</td><td><a href={`#project?id=${k.projectId}&tab=proposal`}>Open</a></td></tr>)} />}
   </>);
 }
 function Team({ me }) {
-  const { data, err, load } = useLoad('/api/v1/dev/team');
+  const q = useLoad('/api/v1/dev/team'), { data, err, load } = q;
   const [form, setForm] = useState(false), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
   const ROLES = [['admin', 'Developer admin'], ['finance', 'Finance editor'], ['delivery', 'Delivery lead'], ['reviewer', 'Reviewer']];
   const act = async (id, body, text) => { setMsg(''); setE2(''); try { await api('POST', `/api/v1/dev/team/${id}`, body); setMsg(text); load(); } catch (x) { setE2(x.message); } };
@@ -165,6 +170,7 @@ function Team({ me }) {
     {me.can.members && (form ? <ReasonForm label="" fields={[{ name: 'email', label: 'Work email', type: 'email' }, { name: 'role', label: 'Role', value: 'finance', options: ROLES }]} submitLabel="Send invitation" onCancel={() => setForm(false)}
       onSubmit={async v => { await api('POST', '/api/v1/dev/team/invite', { email: v.email, role: v.role || 'finance' }); setForm(false); setMsg(`Invitation sent to ${v.email}. It works once and expires in 48 hours.`); load(); }} />
       : <div className="ad-actions ad-gap"><Button size="sm" onClick={() => setForm(true)}>Invite a member</Button></div>)}
+    <Wait q={q} label="your team"><AdSkTable cols={['Member', 'Role', 'Status', '']} rows={3} widths={[['60%', '80%'], '70%', '40%', '']} /></Wait>
     {data && <Table cols={['Member', 'Role', 'Status', '']} rows={data.members.map(m => <tr key={m.id} className={m.status === 'suspended' ? 'ad-rev' : ''}><td><b>{m.name}</b>{m.you && ' (you)'}<div className="ad-muted">{m.email}</div></td>
       <td>{me.can.members && !m.you ? <Select label="" aria-label={`Role for ${m.name}`} value={m.role} onValueChange={r => act(m.id, { role: r }, 'Role changed.')}>{ROLES.map(([k, l]) => <Option key={k} value={k} label={l}>{l}</Option>)}</Select> : m.roleLabel}</td>
       <td>{m.status}</td><td>{me.can.members && !m.you && <Button size="sm" variant="tertiary" onClick={() => act(m.id, { status: m.status === 'suspended' ? 'active' : 'suspended' }, m.status === 'suspended' ? 'Reactivated.' : 'Suspended. Their next request is refused.')}>{m.status === 'suspended' ? 'Reactivate' : 'Suspend'}</Button>}</td></tr>)} />}
@@ -191,7 +197,12 @@ export default function Develop() {
   const [me, setMe] = useState(undefined), [, bump] = useState(0);
   const load = () => api('GET', '/api/v1/dev/me').then(setMe).catch(() => setMe(null));
   useEffect(() => { load(); const on = () => bump(x => x + 1); addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
-  if (me === undefined) return <p className="ad-muted" style={{ padding: 24 }}>Loading…</p>;
+  useEffect(() => { if (me !== undefined) rememberSeen('rw_dev_shell', !!me?.member); }, [me]);
+  if (me === undefined) {
+    const pg = location.hash.slice(1).split('?')[0] || 'overview';
+    return <ShellSkeleton signedIn={!!seenBefore('rw_dev_shell') && !hashParam('invite') && !hashParam('reset')} label="the developer workspace" brand={<div className="ad-brand"><Logo height={30} /><b>for Developers</b></div>}
+      nav={NAV} page={pg} title={pg === 'project' ? null : (NAV.find(n => n[0] === pg) || NAV[0])[1]} />;
+  }
   if (!me || hashParam('invite') || hashParam('reset')) return <Access onDone={load} />;
   const page = location.hash.slice(1).split('?')[0] || 'overview';
   const signOut = async () => { await api('POST', '/api/v1/dev/signout').catch(() => {}); setMe(null); };

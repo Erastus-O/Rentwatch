@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
-import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList, Tiles } from './shared.jsx';
+import { api, when, date, gbp, useLoad, Err, Ok, Tag, ReasonForm, CaseList, Tiles, Wait, AdSkTiles, AdSkSection, CASE_COLS, CASE_WIDTHS, AdSkTable } from './shared.jsx';
 
 const Section = ({ title, intro, children, actions }) => (
   <section className="ad-section">
@@ -19,7 +19,7 @@ const days = d => (d ? Math.round((Date.parse(d) - Date.parse(new Date().toISOSt
 const Due = ({ d }) => { const n = days(d); return d ? <span className={n !== null && n <= 2 ? 'ad-late' : ''}>{date(d)}{n !== null ? ` (${n < 0 ? `${-n} days ago` : n === 0 ? 'today' : `in ${n} days`})` : ''}</span> : '—'; };
 
 export function Lettings({ me }) {
-  const { data: d, err, load } = useLoad('/api/v1/ops/lettings');
+  const q = useLoad('/api/v1/ops/lettings'), { data: d, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [k, setK] = useState(0);
   const done = async (fn, text) => { setE2(''); setMsg(''); try { await fn(); setForm(null); setMsg(text); load(); setK(x => x + 1); } catch (x) { setE2(x.message); } };
   // Release batch 2 (viewings and applications only): cases, challenges, aggregate counts and the retention settings.
@@ -50,6 +50,7 @@ export function Lettings({ me }) {
   return (<>
     <p className="ad-test" role="note"><b>Test mode.</b> {(d?.testMode || 'Fictional data only.').replace(/^Test mode: /, '')} Statutory dates are calendar dates in London time; staff targets and waiting never move them.</p>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
+    <Wait q={q} label="lettings"><AdSkTiles n={4} /><AdSkSection title="Lettings cases" intro><AdSkTable cols={CASE_COLS} rows={2} widths={CASE_WIDTHS} /></AdSkSection></Wait>
     {d && <>
       <Tiles items={[
         [d.cases.length, 'Open Lettings cases', d.cases.some(c => c.priority === 'P0')],

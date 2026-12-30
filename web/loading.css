@@ -1,0 +1,63 @@
+/* Loading states (web/loading.jsx), shared by the website, the app, the admin, the developer workspace and the investor
+   area. Grey blocks the size of the real content, a slow opacity pulse (no sweep, no movement) that stops for anyone
+   who asks for reduced motion. */
+.sk { display: block; background: var(--rw-skeleton); border-radius: var(--nok-spacing-radius-xs); animation: sk-pulse 1.8s ease-in-out infinite; }
+/* A bone inside a line of real text: the line keeps its own height (the text's line box), the bar is letter-height. */
+.sk.sk-t { display: inline-block; height: .72em; max-width: 100%; vertical-align: middle; border-radius: 4px; }
+.sk-region { display: block; }
+/* Inside the grey figure wells and other grey surfaces the bones are a step darker. */
+.figs .sk, .ad-kpis .sk, .sk-well .sk { background: var(--rw-skeleton-well); }
+.sk-region .figs > * { pointer-events: none; }
+/* Blocks that stand for a control: a button, an input, a chart. */
+.sk-btn { display: inline-block; height: 36px; border-radius: var(--nok-spacing-radius-md); flex-shrink: 0; }
+.sk-btn.sm { height: 32px; }
+.sk-input { height: 40px; border-radius: var(--nok-spacing-radius-md); }
+.sk-label { display: block; font-size: 13px; line-height: 1.4; margin-bottom: 6px; }
+.sk-field { display: block; }
+.sk-fields { display: grid; gap: 16px; }
+.sk-fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .sk-fields.two { grid-template-columns: 1fr; } }
+.sk-chart { width: 100%; border-radius: var(--nok-spacing-radius-lg); }
+.sk-inert { pointer-events: none; user-select: none; }
+
+/* One status for screen readers per region; seen by nobody. */
+.sk-vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* After ten seconds: a calm line at the foot of the screen, over the page so it moves nothing. */
+.sk-slow { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 50; width: fit-content; max-width: calc(100vw - 32px); margin: 0 auto; padding: 10px 16px; box-sizing: border-box;
+  background: var(--nok-color-background-surface); border: 1px solid var(--nok-color-border-strong); border-radius: var(--nok-spacing-radius-md); box-shadow: var(--rw-shadow-raised);
+  color: var(--nok-color-text-secondary); font-size: 14px; line-height: 1.4; text-align: center; }
+
+/* A failed load: the screen's own error, then Try again under it. */
+.sk-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 12px 0; }
+.sk-failed > :first-child { margin-top: 0; }
+
+/* A button's label while it waits on the server: both labels share one cell, so the button keeps its width. */
+.sk-pending { display: inline-grid; justify-items: center; }
+.sk-pending > * { grid-area: 1 / 1; }
+.sk-pending > :last-child { visibility: hidden; }
+.sk-pending[data-busy] > :first-child { visibility: hidden; }
+.sk-pending[data-busy] > :last-child { visibility: visible; }
+
+/* App start: the shell (sidebar, or the top bar on phones) at the real navigation's size. */
+.sk-side { width: 240px; height: 100vh; box-sizing: border-box; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+.side.collapsed .sk-side { width: 64px; }
+.sk-side-head { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 4px; margin-bottom: 18px; }
+.sk-side-item { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 8px; }
+.sk-side-group { font-size: 12px; line-height: 1.4; padding: 0 4px; margin: 8px 0 6px; }
+.sk-side-foot { margin-top: auto; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 4px; }
+.sk-topbar { height: 56px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--nok-color-border-default); background: var(--nok-color-background-surface); }
+.sk-auth { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.sk-auth .auth-logo { margin: 0 auto 18px; }
+
+@keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+}
+.sk-btn.md { height: 40px; }
+.sk-btn.xs { height: 28px; border-radius: var(--nok-spacing-radius-sm); }
+.sk-chip { display: inline-block; height: 28px; border-radius: 999px; }
+.dash-chart-sk { height: 326px; }
+.lphoto.sk-well .sk { display: block; }
+.sk.sk-fill { display: block; width: 100%; height: 100%; border-radius: 0; background: var(--rw-skeleton); }
+.sk-slots { display: flex; flex-wrap: wrap; gap: 8px; }

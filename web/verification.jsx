@@ -11,7 +11,8 @@ import * as V from '../src/shared/verification.js';
 import { gbp, fD, fT, T0 } from '../src/shared/domain.js';
 import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Tag, Gate, Banner, KeyVals, DataTable, Details, Fields, useValues, trim } from './ui.jsx';
+import { Btn, Row, Note, Panel, Tag, Gate, Banner, KeyVals, DataTable, Details, Fields, useValues, trim, Loading, Failed, Text, Pending } from './ui.jsx';
+import { ChecksBody } from './skeletons.jsx';
 import { readFile, DocumentBlock } from './documents.jsx';
 import { inviteDialog, deleteTenancyDialog } from './owner.jsx';
 import { siteOrigin } from './hosts.js';
@@ -368,7 +369,7 @@ export function StepDocuments({ c }) {
       ]} />
       <label className="file-btn">
         <input type="file" accept="application/pdf,image/jpeg,image/png" disabled={busy} aria-label="Choose a document" onChange={e => pick(e.target.files[0])} />
-        <span>{busy ? 'Uploading…' : 'Choose a file'}</span>
+        <span><Pending busy={busy} pending="Uploading…">Choose a file</Pending></span>
       </label>
       <small className="note">PDF, JPEG or PNG, up to 3 MB.</small>
     </div>
@@ -589,12 +590,22 @@ export function LandlordVerification({ t }) {
   const ctx = useApp();
   const { go, ui, openDialog, run, act, toast, me, blocked } = ctx;
   const [s, setS] = useState(null), [err, setErr] = useState('');
-  useEffect(() => { api('GET', `/api/verification/tenancies/${t.id}`).then(setS, e => setErr(e.message)); }, [t.id, t.rev]);
+  const first = () => api('GET', `/api/verification/tenancies/${t.id}`).then(r => { setS(r); setErr(''); }, e => setErr(e.message));
+  useEffect(() => { first(); }, [t.id, t.rev]);
   const L = p => `/api/verification/tenancies/${t.id}${p}`;
   const reload = async () => setS(await api('GET', L('')));
   const call = (fn, msg) => run(async () => { const r = await fn(); await reload(); return r; }, msg);
-  if (err) return <Banner>{err}</Banner>;
-  if (!s) return <p className="loading">Loading verification…</p>;
+  // The address and the way back are known before the report: only the report waits (Founder, 30 Dec 2026).
+  if (!s) return (
+    <>
+      <div className="top"><div>
+        <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={() => go(ui.back || 'portfolio')}>Back</Btn>
+        <h1>{t.address}</h1>
+        <p className="sub">{t.tenant?.name} · {gbp(t.rent)} a month · starts {fD(t.start)} · <Text w="96px" /></p>
+      </div></div>
+      {err ? <Failed onRetry={first}><Banner>{err}</Banner></Failed> : <Loading label="the verification report"><ChecksBody /></Loading>}
+    </>
+  );
   const report = s.report?.content, a = report?.affordability;
   const iv = t.inviteStatus || { state: 'none' };
   const invite = () => act(async () => { const r = await api('POST', tPath(t, '/invites')); inviteDialog(ctx, r.demo?.code, r.expires); });

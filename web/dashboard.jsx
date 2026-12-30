@@ -8,7 +8,7 @@ import { gbp, fD, fT, slotText } from '../src/shared/domain.js';
 import { growthText, arrearsText } from '../src/shared/dashboard.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable, Loading, Failed, SkFigs, SkPanel, SkList, SkTable, Text, Lines, Bone } from './ui.jsx';
 import { CompleteDetails } from './owner.jsx';
 
 const pounds = v => '£' + Math.round(v).toLocaleString('en-GB');
@@ -21,13 +21,13 @@ const signature = S => [...S.tenancies.map(t => t.id + ':' + t.rev), ...(S.listi
 
 export function Dashboard() {
   const { S, go, setUI } = useApp();
-  const [d, setD] = useState(null), [err, setErr] = useState('');
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [tries, setTries] = useState(0);
   const sig = signature(S);
   useEffect(() => {
     let live = true;
     api('GET', '/api/dashboard').then(r => { if (live) { setD(r); setErr(''); } }).catch(e => live && setErr(e.message));
     return () => { live = false; };
-  }, [sig]);
+  }, [sig, tries]);
   const open = target => { const { view, ...rest } = target; go(view, { preview: false, step: null, ...rest }); };
 
   const head = (
@@ -35,7 +35,9 @@ export function Dashboard() {
       <div><h1>Dashboard</h1><Note>{d ? `Your rent, viewings and paperwork on ${fD(d.today)}.` : 'Your rent, viewings and paperwork.'}</Note></div>
     </div>
   );
-  if (!d) return <>{head}<CompleteDetails />{err ? <Gate tone="block" title="The dashboard could not load">{err} Try again in a moment.</Gate> : <p className="loading">Loading your dashboard…</p>}</>;
+  if (!d) return <>{head}<CompleteDetails />{err
+    ? <Failed onRetry={() => { setErr(''); setTries(n => n + 1); }}><Gate tone="block" title="The dashboard could not load">{err}</Gate></Failed>
+    : <Loading label="your dashboard"><DashboardSkeleton /></Loading>}</>;
 
   const K = d.kpis, pct = K.dueThisMonth ? Math.round(K.receivedThisMonth / K.dueThisMonth * 100) : null;
   const occ = K.occupancy;
@@ -88,7 +90,7 @@ export function Dashboard() {
 
       <Panel title="Documents that need updating">
         <DataTable label="Documents that need updating" empty="Everything is in date for the next 60 days."
-          cols={[{ label: 'Document', grow: 2 }, { label: 'Home', grow: 1.8 }, { label: 'Due', grow: 1, min: 110 }, { label: 'Status', grow: 1.1, min: 130 }, { label: '', grow: 0.6 }]}
+          cols={DOC_COLS}
           rows={d.documents.map(x => ({ key: x.key, cells: [x.label, x.address, x.due ? fD(x.due) : '—',
             <Tag c={DOC_STATE[x.state][1]}>{x.state === 'expired' ? `Expired ${-x.days} day${x.days === -1 ? '' : 's'} ago` : x.state === 'expiring' ? (x.days === 0 ? 'Due today' : `Due in ${x.days} day${x.days === 1 ? '' : 's'}`) : 'Missing'}</Tag>,
             <Btn kind="tertiary" size="xs" onClick={() => open({ view: 'tenancy', tid: x.tid, tab: x.tab })} aria-label={`Update ${x.label} for ${x.address}`}>Update</Btn>] }))} />
@@ -102,6 +104,28 @@ export function Dashboard() {
         ) : <p className="dash-empty">Nothing recorded yet.</p>}
         <Row><Btn kind="secondary" size="sm" onClick={() => setUI({ view: 'settings', stab: 'activity' })}>Open the activity log</Btn></Row>
       </Panel>
+    </>
+  );
+}
+
+const DOC_COLS = [{ label: 'Document', grow: 2 }, { label: 'Home', grow: 1.8 }, { label: 'Due', grow: 1, min: 110 }, { label: 'Status', grow: 1.1, min: 130 }, { label: '', grow: 0.6 }];
+// The dashboard while its figures load (and at app start): the same tiles, chart panel, lists and table.
+export function DashboardSkeleton() {
+  return (
+    <>
+      <SkFigs n={4} sub={2} />
+      <SkPanel title="Rental income and arrears">
+        <div className="dash-trend" aria-hidden="true">
+          {[0, 1].map(i => <div key={i} className="sk-well"><span className="dash-trend-k"><Text w="40%" /></span><b><Text w="34%" /></b><span className="dash-trend-s"><Lines n={2} w="90%" last="40%" /></span></div>)}
+        </div>
+        <Row className="dash-toggle" aria-hidden="true"><Bone className="sk-btn xs" w={58} /><Bone className="sk-btn xs" w={58} /></Row>
+        <Bone className="sk-chart dash-chart-sk" w="100%" />
+      </SkPanel>
+      <div className="dash-grid">
+        <SkPanel title="Needs your attention"><SkList n={4} /></SkPanel>
+        <SkPanel title="Upcoming viewings"><SkList n={3} /></SkPanel>
+      </div>
+      <SkPanel title="Documents that need updating"><SkTable cols={DOC_COLS} rows={4} widths={['60%', '70%', '60%', '70%', '']} /></SkPanel>
     </>
   );
 }

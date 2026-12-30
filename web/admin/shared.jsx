@@ -10,6 +10,8 @@ import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Badge } from '@nokgridcore/ui/badge';
 import { Icon } from '@nokgridcore/ui/icon';
+import { Loading, Failed, Pending, Text, Bone, boneCells } from '../loading.jsx';
+export { Loading, Failed, Pending, Text, Bone };
 
 export async function api(method, path, body) {
   const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-RentWatch': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -33,6 +35,74 @@ export function useLoad(path) {
   return { data, err, load, setData };
 }
 export const Err = ({ children }) => (children ? <p className="ad-err" role="alert">{children}</p> : null);
+
+/* ---------- loading (Founder, 30 Dec 2026): skeletons of the staff screens, web/loading.jsx ---------- */
+// While a useLoad call waits: its skeleton (children). When it failed: Try again (the page's <Err> above says what
+// went wrong). Once the data is there: nothing.
+export function Wait({ q, label, children }) {
+  if (q.data) return null;
+  if (q.err) return <Failed onRetry={q.load} />;
+  return <Loading label={label}>{children}</Loading>;
+}
+// Figure tiles with bones for the figure and its label.
+export const AdSkTiles = ({ n = 4, sub = false }) => (
+  <div className="ad-kpis" aria-hidden="true">
+    {Array.from({ length: n }, (_, i) => <div key={i}><b><Text w="1.4em" /></b><span><Text w={['70%', '55%', '62%', '75%'][i % 4]} /></span>{sub && <small><Text w="80%" /></small>}</div>)}
+  </div>
+);
+// A staff table with its real column headers and bone rows. widths: per column, a bar width or [line 1, line 2].
+export function AdSkTable({ cols, rows = 3, widths }) {
+  const w = widths || cols.map((c, j) => (j === cols.length - 1 && !(c?.label ?? c) ? '' : '70%'));
+  return <div aria-hidden="true" className="sk-inert"><StaffTable cols={cols} rows={Array.from({ length: rows }, (_, i) => <tr key={i}>{boneCells(w).map((c, j) => <td key={j}>{c}</td>)}</tr>)} /></div>;
+}
+// A workspace section: a real title (or a bone), an intro line, and its body.
+export const AdSkSection = ({ title, intro = false, children }) => (
+  <section className="ad-section">
+    <div className="ad-section-head"><div style={{ flex: 1 }}>{title ? <h2>{title}</h2> : <h2 aria-hidden="true"><Text w="200px" /></h2>}{intro && <p className="ad-muted" aria-hidden="true"><Text w="min(420px, 80%)" /></p>}</div></div>
+    {children}
+  </section>
+);
+// Starting up the staff console, the developer workspace or the investor area: the signed-in shell (sidebar and the
+// page) for whoever signed in last on this device, otherwise the sign-in card. The device keeps "1" under `key` (the
+// admin keeps the names of the workspaces in its menu instead, so the menu skeleton has the same items); nothing personal.
+export const seenBefore = key => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+export const rememberSeen = (key, on) => { try { if (on) localStorage.setItem(key, on === true ? '1' : String(on)); else localStorage.removeItem(key); } catch { /* storage unavailable */ } };
+export function ShellSkeleton({ signedIn, brand, nav, page, title, label, account, children }) {
+  if (!signedIn) return (
+    <main className="ad-auth">
+      <Loading label={label} className="ad-auth-card">
+        {brand}
+        <p className="ad-muted" aria-hidden="true"><Text w="85%" /></p>
+        {[0, 1].map(i => <span key={i} aria-hidden="true"><span className="sk-label"><Text w="35%" /></span><Bone className="sk-input" w="100%" /></span>)}
+        <Bone className="sk-btn" w="100%" />
+      </Loading>
+    </main>
+  );
+  return (
+    <div className="ad-shell">
+      <nav className="ad-side" aria-hidden="true">
+        {brand}
+        {/* Each item as wide as its label, so the menu wraps the same way on phones. */}
+        {nav.map(([k, l]) => <a key={k} className={page === k ? 'on' : ''}><Bone w={16} h={16} r={4} /><Text w={`${(l || '').length * 0.55}em`} /></a>)}
+        <div className="ad-me"><b><Text w="7em" /></b><span className="ad-muted"><Text w="10em" /></span>{account && <a><Bone w={16} h={16} r={4} /><Text w={`${account.length * 0.55}em`} /></a>}<Bone className="sk-btn sm" w="9em" /></div>
+      </nav>
+      <main className="ad-main">
+        <Loading label={label}>
+          {title ? <h1>{title}</h1> : <h1 aria-hidden="true"><Text w="160px" /></h1>}
+          {children || <AdSkTable cols={['', '', '', '']} rows={4} widths={['70%', '60%', '50%', '40%']} />}
+        </Loading>
+      </main>
+    </div>
+  );
+}
+// Form fields (label over input) while a form's details load, e.g. a reset or invitation link being checked.
+export const AdSkFields = ({ n = 2, label }) => (
+  <Loading label={label} className="sk-fields">
+    {Array.from({ length: n }, (_, i) => <span key={i} className="sk-field" aria-hidden="true"><span className="sk-label"><Text w={['40%', '30%', '45%'][i % 3]} /></span><Bone className="sk-input" w="100%" /></span>)}
+  </Loading>
+);
+export const CASE_COLS = [{ label: 'Priority', grow: 0.5 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Owner', 'Due'];
+export const CASE_WIDTHS = ['2.4em', ['70%', '90%'], '60%', '60%', '60%', '70%'];
 export const Ok = ({ children }) => (children ? <p className="ad-ok" role="status">{children}</p> : null);
 // "By continuing you accept the Terms and the Privacy notice" under the developer and investor sign-up forms. The
 // documents are pages of the website: same site on rentwatch.org.uk (and locally), the website's address from app.*.
@@ -67,7 +137,7 @@ export function ReasonForm({ label = 'Reason', fields = [], submitLabel = 'Confi
         : <Input key={f.name} label={f.label} type={f.type || 'text'} value={v[f.name] ?? ''} onChange={e => setV(s => ({ ...s, [f.name]: e.target.value }))} />)}
       {label && <Input label={label} value={v.reason || ''} onChange={e => setV(s => ({ ...s, reason: e.target.value }))} />}
       <Err>{err}</Err>
-      <div className="ad-actions"><Button size="sm" type="submit" disabled={busy}>{submitLabel}</Button>{onCancel && <Button size="sm" variant="tertiary" type="button" onClick={onCancel}>Cancel</Button>}</div>
+      <div className="ad-actions"><Button size="sm" type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy}>{submitLabel}</Pending></Button>{onCancel && <Button size="sm" variant="tertiary" type="button" onClick={onCancel}>Cancel</Button>}</div>
     </form>
   );
 }
@@ -92,8 +162,9 @@ export function CaseList({ me, filters = {}, empty = 'Nothing here. Good.', onOp
     <>
       <Err>{err}</Err>
       {data?.summary && <p className="ad-muted">Workload: {data.summary.map(s => `${s.team} ${s.priority}: ${s.n}`).join(' · ') || 'nothing open'}</p>}
-      <StaffTable cols={[{ label: 'Priority', grow: 0.5 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Owner', 'Due']} rows={<>
-          {(data?.cases || []).map(c => (
+      <Wait q={{ data, err, load }} label="cases"><p className="ad-muted" aria-hidden="true"><Text w="min(320px, 70%)" /></p><AdSkTable cols={CASE_COLS} rows={3} widths={CASE_WIDTHS} /></Wait>
+      {data && <StaffTable cols={CASE_COLS} rows={<>
+          {data.cases.map(c => (
             <tr key={c.id} onClick={() => pick(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && pick(c.id)}>
               <td><Pri p={c.priority} /></td>
               <td><b>{c.title}</b><div className="ad-muted ad-clip">{c.reason}</div></td>
@@ -102,8 +173,8 @@ export function CaseList({ me, filters = {}, empty = 'Nothing here. Good.', onOp
               <td className={c.breached ? 'ad-late' : ''}>{when(c.dueAt)}{c.breached ? ' · late' : ''}</td>
             </tr>
           ))}
-          {data && !data.cases.length && <tr><td colSpan={6} className="ad-muted">{empty}</td></tr>}
-        </>} />
+          {!data.cases.length && <tr><td colSpan={6} className="ad-muted">{empty}</td></tr>}
+        </>} />}
       {open && <CaseView id={open} me={me} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
@@ -125,7 +196,23 @@ export function CaseView({ id, me, onClose, onChanged = () => {} }) {
   useEffect(() => { const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
   // The case panel and its backdrop sit above the whole console, navigation included; the backdrop closes the panel.
   const layer = panel => createPortal(<div className="ad-overlay"><div className="ad-scrim" aria-hidden="true" onClick={onClose} />{panel}</div>, document.body);
-  if (!c) return layer(<aside className="ad-drawer"><p>{err || 'Loading…'}</p></aside>);
+  // While the case loads: the drawer at its size, with its header and facts as bones; a failure says why, with Try again.
+  if (!c) return layer(
+    <aside className="ad-drawer" role="dialog" aria-modal="true" aria-label="Case">
+      <header className="ad-drawer-head">
+        <div style={{ flex: 1 }} aria-hidden="true"><Bone className="sk-chip" w={34} h={20} /> <Text w="9em" /><h2><Text w="80%" /></h2></div>
+        <Button variant="tertiary" size="sm" onClick={onClose} aria-label="Close"><Icon name="X" size="sm" /></Button>
+      </header>
+      {err ? <><Err>{err}</Err><Failed onRetry={load} /></> : (
+        <Loading label="the case">
+          <dl className="ad-facts" aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <div key={i}><dt><Text w="70%" /></dt><dd><Text w={['60%', '45%', '70%', '50%', '65%'][i]} /></dd></div>)}</dl>
+          <div className="ad-actions" aria-hidden="true"><Bone className="sk-btn sm" w={110} /><Bone className="sk-btn sm" w={90} /></div>
+          <h3 className="ad-h2" aria-hidden="true"><Text w="8em" /></h3>
+          <ul className="ad-timeline" aria-hidden="true">{[0, 1, 2].map(i => <li key={i}><Text w="40%" /><p><Text w="85%" /></p></li>)}</ul>
+        </Loading>
+      )}
+    </aside>
+  );
   const mine = c.owner === me.id, done = ['resolved', 'closed'].includes(c.status);
   const notOwner = !c.owner ? 'Claim the case first.' : !mine ? 'Only the case owner can do this.' : null;
   const next = !c.owner ? 'Claim this case to work on it.' : c.pendingOwner === me.id ? 'Accept the handoff to take it over.' : !mine ? `${c.ownerName || 'A colleague'} owns this case.`

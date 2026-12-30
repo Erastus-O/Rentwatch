@@ -8,7 +8,7 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
-import { api, when, date, Err, Ok, Tag, ReasonForm, More } from '../admin/shared.jsx';
+import { api, when, date, Err, Ok, Tag, ReasonForm, More, Loading, Failed, AdSkTable, AdSkSection, Text, Bone, Pending } from '../admin/shared.jsx';
 import { money, ProjectStatus, Section, Table } from './Develop.jsx';
 
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
@@ -22,7 +22,7 @@ const FILE_KINDS = [['planning', 'Planning decision'], ['site_control', 'Site co
 export function ProjectView({ me }) {
   const id = param('id');
   const [p, setP] = useState(null), [err, setErr] = useState(''), [tab, setTab] = useState(param('tab') || 'summary'), [conflict, setConflict] = useState(null), [saved, setSaved] = useState('');
-  const load = () => api('GET', `/api/v1/dev/projects/${id}`).then(x => { setP(x); return x; }).catch(e => setErr(e.message));
+  const load = () => { setErr(''); return api('GET', `/api/v1/dev/projects/${id}`).then(x => { setP(x); return x; }).catch(e => setErr(e.message)); };
   useEffect(() => { load(); }, [id]);
   // Saves one or more sections. On a conflict the draft stays on screen so it can be reapplied after review.
   const save = async (changes, base = p) => {
@@ -34,7 +34,14 @@ export function ProjectView({ me }) {
       return false;
     }
   };
-  if (!p) return <Err>{err || ''}</Err>;
+  // While the project loads: its heading, tabs and first section at their size (Founder, 30 Dec 2026: loading states).
+  if (!p) return err ? <><Err>{err}</Err><Failed onRetry={load} /></> : (
+    <Loading label="the project">
+      <div className="dv-head" aria-hidden="true"><div style={{ flex: 1 }}><a className="ad-muted">← Projects</a><h1><Text w="min(360px, 70%)" /></h1><p className="ad-muted"><Text w="min(320px, 70%)" /></p></div></div>
+      <div className="ad-tabs sk-inert" aria-hidden="true" inert=""><TabGroup activeIndex={Math.max(0, TABS.findIndex(([k]) => k === tab))} onActiveIndexChange={() => {}} role="tablist">{TABS.map(([k, l]) => <Tab key={k} label={l} role="tab" tabIndex={-1} />)}</TabGroup></div>
+      <AdSkSection intro><AdSkTable cols={['', '']} rows={5} widths={['50%', '70%']} /></AdSkSection>
+    </Loading>
+  );
   const elig = p.eligibility;
   return (<>
     <div className="dv-head">
@@ -140,9 +147,10 @@ function Files({ p, me, reload }) {
       <Input label="Expires on (if it does)" type="date" value={v.expiresOn || ''} onChange={e => setV(x => ({ ...x, expiresOn: e.target.value }))} />
       <Select label="Replaces (optional)" placeholder="Nothing: a new document" value={v.replaces || ''} onValueChange={r => setV(x => ({ ...x, replaces: r }))}>{[['', 'Nothing: a new document'], ...current.map(f => [f.id, `${f.kindLabel}: ${f.name} (v${f.version})`])].map(([k, l]) => <Option key={k || 'none'} value={k} label={l}>{l}</Option>)}</Select>
       <label className="dv-file">File<input type="file" name="file" accept=".pdf,.xlsx,.jpg,.jpeg,.png" /></label>
-      <div><Button type="submit" size="sm" disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</Button></div>
+      <div><Button type="submit" size="sm" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Uploading…">Upload</Pending></Button></div>
     </form>}
     <Err>{err}</Err><Ok>{msg}</Ok>
+    {!files && !err && <Loading label="the project's documents"><AdSkTable cols={['Document', 'Type', 'Version', 'Expires', 'Uploaded', '']} rows={2} /></Loading>}
     {files && <Table cols={['Document', 'Type', 'Version', 'Expires', 'Uploaded', '']} empty="No documents yet." rows={files.map(f => <tr key={f.id} className={f.status === 'superseded' ? 'ad-rev' : ''}>
       <td><b>{f.name}</b><div className="ad-muted">{f.scan === 'type_checked' ? 'Type checked' : f.scan}</div></td><td>{f.kindLabel}</td><td>v{f.version}</td><td className={f.expired ? 'ad-late' : ''}>{f.expiresOn ? date(f.expiresOn) + (f.expired ? ' · expired' : '') : '—'}</td><td>{when(f.at)}</td><td><a href={`/api/v1/dev/files/${f.id}/download`}>Download</a></td></tr>)} />}
   </>);
@@ -314,6 +322,7 @@ function Proposal({ p, me, reload, go }) {
     <Section title="Snapshots" intro="A snapshot freezes this revision. Internal notes are left out." more="It holds the scope, site, team, evidence index, costs, sources, gap, risks, scenarios, dates and assumptions. Incomplete snapshots are marked Draft."
       actions={me.can.packs && <Button size="sm" onClick={() => call(() => api('POST', `/api/v1/dev/projects/${p.id}/packs`), 'Snapshot prepared.')}>Prepare snapshot of revision {p.rev}</Button>}>
       <Err>{err}</Err><Ok>{msg}</Ok>
+      {!packs && !err && <Loading label="snapshots"><AdSkTable cols={['Snapshot', 'Status', 'Prepared', 'Review', 'Sharing', '']} rows={2} /></Loading>}
       {packs && <Table cols={['Snapshot', 'Status', 'Prepared', 'Review', 'Sharing', '']} empty="No snapshots yet." rows={packs.map(k => <tr key={k.id}>
         <td>r{k.rev} · {k.digest}{k.draft && <Tag tone="warning">Draft</Tag>}</td>
         <td><Tag tone={k.status === 'approved' ? 'success' : k.status === 'superseded' ? 'neutral' : k.status === 'returned' ? 'warning' : 'info'}>{k.status}</Tag>{k.supersededReason && <div className="ad-why">{k.supersededReason}</div>}</td>

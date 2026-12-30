@@ -8,8 +8,8 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
 
-import { api, when } from './shared.jsx';
-import { Today, Queues, People, Rent, Developments, Investors, Finance, Support, Controls } from './workspaces.jsx';
+import { api, when, Wait, AdSkTable, Loading, Pending, Text, Bone, ShellSkeleton, seenBefore, rememberSeen, AdSkFields } from './shared.jsx';
+import { Today, Queues, People, Rent, Developments, Investors, Finance, Support, Controls, TodaySkeleton } from './workspaces.jsx';
 import { Lettings } from './lettings.jsx';
 
 // Navigation follows the operations document's workspaces. Each person sees only those their roles allow; Queues and
@@ -53,7 +53,7 @@ function SignIn({ onDone, mfaOnly, notice, onForgot }) {
         </>)}
         {err && <p className="ad-err" role="alert">{err}</p>}
         {notice && <p className="ad-ok" role="status">{notice}</p>}
-        <Button type="submit" disabled={busy}>{step === 'password' ? 'Continue' : 'Verify'}</Button>
+        <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Checking…">{step === 'password' ? 'Continue' : 'Verify'}</Pending></Button>
         {step === 'password' && <Button type="button" variant="tertiary" size="sm" onClick={onForgot}>Forgotten password?</Button>}
       </form>
     </main>
@@ -74,7 +74,7 @@ function Forgot({ onBack }) {
         <Input label="Staff email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
         {err && <p className="ad-err" role="alert">{err}</p>}
         {sent && <p className="ad-ok" role="status">If that email belongs to a staff account, we've sent a reset link. Check your inbox.</p>}
-        <Button type="submit" disabled={busy || sent}>Send reset link</Button>
+        <Button type="submit" disabled={busy || sent} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Send reset link</Pending></Button>
         <Button type="button" variant="tertiary" size="sm" onClick={onBack}>Back to sign in</Button>
       </form>
     </main>
@@ -98,12 +98,12 @@ function Reset({ token, onDone }) {
       <form className="ad-auth-card" onSubmit={submit} noValidate>
         <div className="ad-brand"><Logo height={30} /><b>Admin</b></div>
         <h2 className="ad-h">Choose a new password</h2>
-        {!info && !err && <p className="ad-muted">Checking your link…</p>}
+        {!info && !err && <AdSkFields n={2} label="your reset link" />}
         {info && <>
           <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} required />
           <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} required />
           {info.needsCode && <Input label="Six-digit code from your authenticator" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} required />}
-          <Button type="submit" disabled={busy}>Change password</Button>
+          <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Changing…">Change password</Pending></Button>
         </>}
         {err && <p className="ad-err" role="alert">{err}</p>}
         {err && !info && <Button type="button" variant="tertiary" size="sm" onClick={() => onDone(null, true)}>Ask for a new link</Button>}
@@ -114,19 +114,20 @@ function Reset({ token, onDone }) {
 }
 
 function Approvals({ me }) {
-  const [list, setList] = useState([]), [err, setErr] = useState('');
-  const load = () => api('GET', '/api/v1/ops/actions').then(d => setList(d.actions)).catch(x => setErr(x.message));
+  const [list, setList] = useState(null), [err, setErr] = useState('');
+  const load = () => { setErr(''); return api('GET', '/api/v1/ops/actions').then(d => setList(d.actions)).catch(x => setErr(x.message)); };
   useEffect(() => { load(); }, []);
   const decide = async (id, decision) => { setErr(''); try { await api('POST', `/api/v1/ops/actions/${id}/decide`, { decision }); load(); } catch (x) { setErr(x.message); } };
   return (
     <section>
       <p className="ad-muted">Actions that need a second authorised person. You can't approve your own request.</p>
       {err && <p className="ad-err" role="alert">{err}</p>}
-      <StaffTable cols={['Action', 'Reason', 'Requested', '']} rows={<>
+      <Wait q={{ data: list, err, load }} label="approvals"><AdSkTable cols={['Action', 'Reason', 'Requested', '']} rows={2} widths={[['50%', '80%'], '70%', '60%', '']} /></Wait>
+      {list && <StaffTable cols={['Action', 'Reason', 'Requested', '']} rows={<>
         {list.map(a => <tr key={a.id}><td><b>{a.kind.replace('_', ' ')}</b><div className="ad-muted">{JSON.stringify(a.payload)}</div></td><td>{a.reason}</td><td>{when(a.created_at)}{a.requested_by === me.id ? ' · you' : ''}</td>
           <td className="ad-row-actions">{a.requested_by !== me.id && <><Button size="sm" onClick={() => decide(a.id, 'approved')}>Approve</Button><Button size="sm" variant="tertiary" onClick={() => decide(a.id, 'rejected')}>Reject</Button></>}</td></tr>)}
         {!list.length && <tr><td colSpan={4} className="ad-muted">Nothing waiting.</td></tr>}
-      </>} />
+      </>} />}
     </section>
   );
 }
@@ -134,6 +135,7 @@ function Approvals({ me }) {
 /* ---------- account ---------- */
 function Account() {
   const [v, setV] = useState({ current: '', password: '', confirm: '' }), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
+  // (the Change password button below keeps its width while it waits)
   const set = k => e => setV({ ...v, [k]: e.target.value });
   const submit = async e => {
     e.preventDefault(); setMsg(null);
@@ -154,7 +156,7 @@ function Account() {
       <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password} onChange={set('password')} required />
       <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm} onChange={set('confirm')} required />
       {msg && <p className={msg.err ? 'ad-err' : 'ad-ok'} role={msg.err ? 'alert' : 'status'}>{msg.text}</p>}
-      <Button type="submit" disabled={busy}>Change password</Button>
+      <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Changing…">Change password</Pending></Button>
     </form>
   );
 }
@@ -165,7 +167,16 @@ export default function Admin() {
   const [page, setPage] = useState(pageOf), [, bump] = useState(0);
   const load = () => api('GET', '/api/v1/ops/me').then(m => { setMe(m); setMfa(false); }).catch(x => { setMe(null); setMfa(x.status === 403); });
   useEffect(() => { load(); const on = () => { setPage(pageOf()); bump(x => x + 1); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
-  if (me === undefined) return <p className="ad-muted" style={{ padding: 24 }}>Loading…</p>;
+  // Starting up (Founder, 30 Dec 2026): the console's shell, or the sign-in card, at its size.
+  const menuOf = m => NAV.filter(([k]) => OPEN_TO_ALL.includes(k) || (m.workspaces || []).includes(k));
+  useEffect(() => { if (me !== undefined) rememberSeen('rw_staff_shell', me ? menuOf(me).map(([k]) => k).join(',') : false); }, [me]);
+  if (me === undefined) {
+    const last = seenBefore('rw_staff_shell'), keys = last.split(',');
+    return (
+      <ShellSkeleton signedIn={!!last} label="RentWatch Admin" brand={<div className="ad-brand"><Logo height={30} /><b>Admin</b></div>} account="Change password"
+        nav={NAV.filter(([k]) => keys.includes(k)).length ? NAV.filter(([k]) => keys.includes(k)) : NAV.filter(([k]) => OPEN_TO_ALL.includes(k))} page={page} title={(NAV.find(p => p[0] === page) || [])[1]}>{page === 'today' ? <TodaySkeleton /> : null}</ShellSkeleton>
+    );
+  }
   const resetToken = location.hash.startsWith('#reset=') ? location.hash.slice(7) : null;
   const leave = (msg, again) => { history.replaceState(null, '', location.pathname); setNotice(msg || ''); setForgot(!!again); load(); };
   if (resetToken) return <Reset token={resetToken} onDone={leave} />;

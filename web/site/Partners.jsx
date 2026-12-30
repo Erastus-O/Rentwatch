@@ -11,6 +11,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { INV_DESC } from '../../src/shared/domain.js';
 import { PARTNER_SERVICES, PARTNER_SIZES, PARTNER_BODIES, REPAIRS_DESC, checkPartner } from '../../src/shared/partners.js';
 import { Cta, Pill, SectionHead, Tick, PrivacyLink } from './bits.jsx';
+import { Pending } from '../loading.jsx';
 
 const WHY = [
   ['ClipboardList', 'Booked jobs, already paid for', 'Landlords book and pay RentWatch when they order. You get a confirmed job with the date, time, address and tenant contact, not an enquiry to chase.'],
@@ -154,7 +155,7 @@ function Apply() {
             <Checkbox label="RentWatch can contact us about this application" checked={v.consent} onChange={set('consent')} />
             <p className="rs-muted">Our <PrivacyLink /> explains how we use the details in your application.</p>
             {err && <p className="rs-err" role="alert">{err}</p>}
-            <div><Button type="submit" variant="primary" size="lg" disabled={busy}>{busy ? 'Sending…' : 'Send application'}</Button></div>
+            <div><Button type="submit" variant="primary" size="lg" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Send application</Pending></Button></div>
           </form>
         )}
       </div>

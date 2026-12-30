@@ -122,6 +122,10 @@
 
   /* the sidebar sits on the page, not on a panel */
   --nok-sidebar-background: #ffffff;
+
+  /* loading skeletons (web/loading.jsx): grey blocks on white, and a step darker inside the grey figure wells */
+  --rw-skeleton: #f1f1f1;
+  --rw-skeleton-well: #ebebeb;
 }
 
 /* Some components set their font inline; keep one typeface everywhere. */

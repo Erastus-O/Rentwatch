@@ -56,6 +56,7 @@ Plain English, short sentences, the reader's words. Say what happened and what t
 | Notices | `nok-color-text-info` / `nok-color-background-info` |
 | Charts | `nok-color-chart-1` (primary) and `nok-color-chart-2` (secondary) first, then `nok-color-chart-2…8`; up and down `nok-color-chart-positive` / `-negative` |
 | Behind overlays | `rw-scrim`; overlays cover the whole screen, navigation included |
+| Loading skeletons | `rw-skeleton` on white, `rw-skeleton-well` inside grey wells |
 
 Rules:
 
@@ -120,6 +121,26 @@ import { Input } from '@nokgridcore/ui/input';
 
 Allowed native elements: file inputs (no NokGridCore file picker), text links styled as links, and
 the terms checkbox on onboarding (its label holds two links).
+
+## Loading states
+
+Every screen that waits for data shows a skeleton of itself, never a "Loading…" line (Founder, 30 December 2026).
+The pieces are in `web/loading.jsx`, the app's presets in `web/ui.jsx` (`SkTop`, `SkFigs`, `SkTable`, `SkPanel`,
+`SkList`, `SkFields`, `SkTabs`, `SkSearch`, `SkKeyVals`, `SkCards`), the staff, developer and investor presets in
+`web/admin/shared.jsx` (`Wait`, `AdSkTiles`, `AdSkTable`, `AdSkSection`, `AdSkFields`, `ShellSkeleton`), and the
+app's page skeletons in `web/skeletons.jsx`.
+
+- **The real layout, with bones.** A skeleton is the screen's own components (title, figure tiles, panel, table with
+  its real column names, tabs) with grey bones where the data goes, so nothing moves when the data arrives. Text that
+  is known before the data (page titles, column names, tab labels) is shown as text.
+- **Calm.** A slow opacity pulse, no shimmer and no movement; it stops under `prefers-reduced-motion`.
+- **Accessible.** The region is `aria-busy` and says "Loading your dashboard…" once to screen readers; bones are hidden from them.
+- **Slow and failed loads.** After ten seconds a note at the foot of the screen says "Still loading… check your
+  connection." A failed load shows the screen's error with **Try again**.
+- **Buttons that wait on the server** keep their width: `Pending` swaps "Save changes" for "Saving…" in the same space,
+  and the button is disabled until the answer comes back.
+- **Start-up.** The app, the admin, the developer workspace and the investor area show the signed-in shell (navigation
+  and the page being opened) for whoever signed in last on that device, otherwise the sign-in card.
 
 ## The logo
 

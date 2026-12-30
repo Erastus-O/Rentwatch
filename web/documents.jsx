@@ -6,7 +6,7 @@ import { fT, EVID } from '../src/shared/domain.js';
 import { Tag, KeyVals, DataTable } from './ui.jsx';
 import { api, tPath, saveFile } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note } from './ui.jsx';
+import { Btn, Row, Note, Pending } from './ui.jsx';
 
 export const EVID_DOC_KINDS = { terms: 'Written terms or information sheet', deposit: 'Deposit protection certificate and prescribed information', gas: 'Gas safety record', eicr: 'Electrical safety report (EICR)', epc: 'Energy performance certificate', alarms: 'Smoke and CO alarm test record', licence: 'Property licence' };
 export const DOC_KINDS = { checkin: 'Check-in report', midterm: 'Mid-tenancy check report', checkout: 'Check-out report', ...EVID_DOC_KINDS, policy: 'Policy schedule', insurer: 'Insurer acknowledgement' };
@@ -70,7 +70,7 @@ export function DocumentBlock({ t, kind, canEdit = false, intro }) {
   const picker = label => (
     <label className={'file-btn' + (busy ? ' busy' : '')}>
       <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${docName(kind).toLowerCase()}`} />
-      <span>{busy ? 'Uploading…' : label}</span>
+      <span><Pending busy={busy} pending="Uploading…">{label}</Pending></span>
     </label>
   );
   return (
@@ -115,7 +115,7 @@ export function UploadButton({ t, kind, label, size = 'sm' }) {
   return (
     <label className={'file-btn file-btn-' + size + (busy ? ' busy' : '')}>
       <input type="file" accept={ACCEPT} disabled={busy} onChange={e => { upload(e.target.files[0]); e.target.value = ''; }} aria-label={`${label}: ${docName(kind).toLowerCase()}`} />
-      <span>{busy ? 'Uploading…' : label}</span>
+      <span><Pending busy={busy} pending="Uploading…">{label}</Pending></span>
     </label>
   );
 }
