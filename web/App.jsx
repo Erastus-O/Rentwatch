@@ -90,6 +90,8 @@ export function App() {
   }, [setUI]);
 
   const openDialog = useCallback(spec => setDialog(spec), []);
+  // Leaving the invitation screens drops the waiting code, so a later visit isn't sent back to Join.
+  useEffect(() => { if (!String(ui.access || '').startsWith('invite')) { try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ } } }, [ui.access]);
 
   useEffect(() => {
     setUnauthorisedHandler(() => setS(null));
@@ -150,7 +152,7 @@ export function App() {
 
   // A tenant invitation link always opens Join your rent account (Founder, 30 Dec 2026), even in a browser that is
   // signed in as a landlord: no landlord pages, no in-between screen. Creating the tenant account replaces the session.
-  const joining = !!S && S.user.role !== 'tenant' && pendingInvite() && String(ui.access || '').startsWith('invite');
+  const joining = !!S && pendingInvite() && String(ui.access || '').startsWith('invite');
   let body;
   if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
   else if (!S || joining) body = <Access />;

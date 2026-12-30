@@ -494,7 +494,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       return { ok: true, invite: { name: t.tenant.name, address: t.address, postcode: t.postcode, rent: t.rent, landlord: t.orgName, email: t.tenant.email, verification: verifying, ...(verifying && t.verify.flow === 'full' ? { journey: 'full', start: t.start } : {}) } };
     } catch (e) { auth.recordFail('invite:' + ip); throw e; }
   }, { auth: false });
-  route('POST', '/api/invites/accept', async ({ body, res, ip }) => {
+  route('POST', '/api/invites/accept', async ({ body, req, res, ip }) => {
     auth.checkRate('invite:' + ip);
     const pw = String(body.password || '');
     // Full journey (landlord set-up tenancies, verification running here): phase 1 is the tenant's personal details,
@@ -537,10 +537,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       });
       return id;
     });
+    // Opened in a browser signed in as someone else (e.g. the landlord testing the link): end that session too.
+    auth.endSession(cookies(req).rw_session);
     setCookie(res, auth.createSession(userId));
     return { ok: true };
   }, { auth: false });
-  route('POST', '/api/invites/reject', ({ body }) => {
+  route('POST', '/api/invites/reject', ({ body, ip }) => {
+    auth.checkRate('invite:' + ip);
     const { r, t } = findInvite(body.code, body.postcode);
     db.run('UPDATE invites SET cancelled_at = ? WHERE hash = ?', now(), r.hash);
     repo.audit({ orgId: t.orgId, tid: t.id, actor: 'Invite recipient', text: 'Invitation rejected by the recipient as the wrong person. Invitation cancelled. Check the contact details and reissue.' });

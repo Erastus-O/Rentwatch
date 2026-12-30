@@ -272,7 +272,7 @@ export function Access() {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, firstName: v.firstName, lastName: v.lastName, phone: v.phone, password: raw.password, confirm: raw.confirm, terms: true });
             try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
             for (const k of Object.keys(A_)) delete A_[k];
-            await refresh();
+            setUI({ access: 'tenant' }); await refresh();
           } catch (e) { if (/valid|expired/.test(e.message) && !/email/i.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
         }}>
         <Btn kind="tertiary" onClick={async () => {
@@ -296,7 +296,7 @@ export function Access() {
           try {
             await api('POST', '/api/invites/accept', { code: A_.code, postcode: A_.postcode, email: v.email, password: raw.password, confirm: raw.confirm, terms: true }); try { sessionStorage.removeItem('rw_invite_code'); } catch { /* private mode */ }
             for (const k of Object.keys(A_)) delete A_[k];
-            await refresh();
+            setUI({ access: 'tenant' }); await refresh();
           } catch (e) { if (/valid|expired/.test(e.message)) { to('invite'); toast(e.message); return; } throw e; }
         }}>
         <Btn kind="tertiary" onClick={async () => {
