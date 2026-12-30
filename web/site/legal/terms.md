@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.3 · Last updated 30 December 2026
+Version 0.4 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -194,6 +194,7 @@ You are responsible for your tenancies and for how you use RentWatch. In particu
 
 - **Accurate records.** You are responsible for the rent, payments and other details you enter. Dates and references you record are self-reported.
 - **Your tenants' information.** You must have the right to add your tenants' details and to invite them. You are responsible for your own duties under data protection law for the records you keep about your tenants.
+- **Your tenants see who opens their information.** Each time you, or someone in your team, opens a tenant's tenancy page, opens or downloads their documents or the photos they added, downloads their rent statement or receipts, or views the answers or report from their checks, RentWatch records when, who (by name) and what, and shows that record to the tenant. Our privacy notice explains this. Make sure your team knows.
 - **Fair treatment.** You must treat tenants fairly and lawfully, including tenants in financial difficulty.
 - **Repayment plans.** RentWatch never adds a repayment plan to the amount owed, and never adds interest, late fees or a percentage of the arrears. You must not use RentWatch to charge them.
 - **Contact pauses.** If a tenant tells RentWatch they are in Breathing Space or another debt protection, or asks for contact to change because it is unsafe, RentWatch pauses messages to them. You must respect this.
@@ -241,6 +242,8 @@ Your landlord set up your rent account, so they can see it. This includes:
 Your landlord sees your Universal Credit details only if you choose to share them.
 
 Your landlord can keep private notes that you cannot see. You can see the documents they upload for your tenancy, except their insurance papers.
+
+You can see each time your landlord, someone in their team or our staff opened your tenancy page, your documents or the photos you added, your rent statement or receipts, or the answers or report from your checks. It is in Settings, under Audit log.
 
 Only share what you are comfortable with your landlord seeing. If you write about your health or other personal circumstances, your landlord will see it.
 

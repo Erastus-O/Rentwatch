@@ -1,6 +1,6 @@
 # Privacy notice
 
-Version 0.3 · Last updated 30 December 2026
+Version 0.4 · Last updated 30 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details, our registration with the Information Commissioner's Office and some items in this notice are still being finalised, and we will update this page when they are.
 
@@ -21,6 +21,7 @@ For anything about your personal information, contact [PRIVACY CONTACT NAME OR R
 - Your properties, tenancies, rent accounts, payments you record, repayment plans, messages to tenants, notes, documents and photos you upload, adverts for homes to rent, viewing slots, and replies to enquiries.
 - Your subscription: plan, status, dates and invoices. Stripe handles your payment details; we do not see or store your full card or bank details.
 - A record of what you do in RentWatch (an audit trail), so both sides can see what happened and when.
+- A record of each time you, or someone in your team, opens your tenant's information: their tenancy page, their documents and the photos they added (opened or downloaded), their rent statement or receipts (downloaded), and the answers or report from any checks they did before their tenancy. It shows when, who (by name) and what was opened. Your tenant can see this record.
 
 ### Tenants
 
@@ -33,6 +34,8 @@ When you join, we also collect:
 - whether you get Universal Credit, if you choose to tell us, and whether you let your landlord see it;
 - whether you have asked us to pause contact because you are in Breathing Space or another debt protection, or because contact is unsafe;
 - anything you write in a message. If you choose to write about your health or other sensitive circumstances, we store it as part of your rent account, and your landlord can see it.
+
+We also keep a record of each time your landlord, someone in their team or our staff opens your information: your tenancy page, your documents and the photos you added, your rent statement or receipts, and the answers or report from any checks you did before your tenancy. It shows when, who and what. You can see it in Settings, under Audit log.
 
 ### Developers
 
@@ -72,7 +75,7 @@ Our staff use a separate admin platform. We hold their names, work emails, roles
 
 A landlord decides to use RentWatch to keep their rent accounts and to add their tenants' details. The landlord is responsible, as a controller, for the records they keep about their tenants and for how they use them.
 
-RentWatch is responsible for running the service, for accounts and sign-in, for security, for the emails we send, for features tenants use directly (such as asking for help or pausing contact), and for the other purposes in section 4.
+RentWatch is responsible for running the service, for accounts and sign-in, for security, for the emails we send, for features tenants use directly (such as asking for help or pausing contact), for the record of who has opened a tenant's information, and for the other purposes in section 4.
 
 If you are a tenant and have a question about why your landlord holds or uses your information, you can ask your landlord. You can also ask us, and we will help.
 
@@ -86,6 +89,7 @@ Data protection law says we must have a lawful basis for each use. Ours are:
 | Provide a tenant's account and the features they use | Contract with the tenant |
 | Hold tenants' details that their landlord adds, and show the shared rent account to both sides | Legitimate interests: landlords and tenants having one accurate rent record, and the tenant being able to see and respond to it |
 | Keep an audit trail of changes | Legitimate interests: fairness and accuracy for both sides, and resolving disputes |
+| Record each time a landlord, their team or our staff open a tenant's information, and show that record to the tenant | Legitimate interests: being open with tenants about who has seen their information, keeping it safe, and making everyone who opens it accountable |
 | Sign-in security, preventing misuse and fraud, and keeping the service working | Legitimate interests: keeping accounts and information safe |
 | Let you sign in using Google if you choose to, and keep your Google account ID so that only that Google account can sign in to your RentWatch account | Legitimate interests: giving you a quick, secure way to sign in that you choose, and keeping your account safe. You can stop at any time and use your email and password instead |
 | Pause contact when a tenant tells us they are in debt protection or contact is unsafe | Legitimate interests: protecting tenants, and helping landlords meet their duties |
@@ -112,6 +116,7 @@ We do not sell personal information. We share it only as follows.
 **Inside RentWatch:**
 
 - A tenant and their landlord see their shared rent account (our terms explain what each side sees).
+- A tenant sees the record of who has opened their information. It shows their landlord's name, or the name of the person in the landlord's team. Our staff appear only as "RentWatch staff".
 - A landlord receives the enquiries and viewing bookings people send about their adverts.
 - Members of a developer organisation see that organisation's workspace, according to their role.
 - Our staff see information only when they need it for their job. Staff can see a developer workspace only with a second person's approval, for a recorded reason and a limited time.
@@ -150,6 +155,7 @@ These periods are what we propose during the pilot. Some deletion is not yet aut
 |---|---|
 | Landlord and tenant accounts | While the account is open |
 | Rent accounts, payment records and audit trails | 6 years after the tenancy ends, because either side could bring a claim in that time |
+| Records of who opened a tenant's information | As long as we keep the tenancy's records (see the row above), and deleted with them |
 | Billing and invoice records | 6 years after the end of the financial year they relate to |
 | Enquiries and viewing bookings | 12 months after the advert closes |
 | Home alerts | Until you stop them. Unconfirmed alerts: 30 days |
@@ -182,7 +188,7 @@ You have the right to:
 
 To use any of these rights, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account if you have one. We may ask you to confirm who you are. We will reply within one month. If a request is complex, we may extend this by up to two more months and will tell you why. There is normally no charge.
 
-Some things you can do yourself: landlords can download rent statements and exports in the app, and anyone can unsubscribe from alerts and updates using the link in each email.
+Some things you can do yourself: landlords can download rent statements and exports in the app, tenants can see who has opened their information in Settings, under Audit log, and anyone can unsubscribe from alerts and updates using the link in each email.
 
 **Google sign-in.** You can stop using Google to sign in at any time and use your email and password instead. To unlink your Google account from RentWatch, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account, and we will remove your Google account ID within 5 working days. You can also remove RentWatch from your Google account's settings (Security, then your connections to third-party apps and services). That stops Google sharing your details with us in future, but it does not delete the Google account ID we hold, so ask us to unlink it too.
 
@@ -203,6 +209,7 @@ The app sorts a landlord's tenancies by arrears risk using simple rules: how muc
 - If you sign in using Google, our server checks Google's signed confirmation of who you are. We accept only an email address Google has verified, and only the Google account first linked to your RentWatch account can sign in to it. We do not keep Google's sign-in tokens.
 - Our database tables are in a private area that is not exposed to the internet through our database provider's public interface.
 - Staff use a separate admin platform. Sensitive staff actions need a second person's approval, and staff actions are recorded.
+- Each time a landlord, their team or our staff open a tenant's information, we record it, and the tenant can see the record.
 
 No system is completely secure. If we have a data breach that is likely to put you at high risk, we will tell you.
 
