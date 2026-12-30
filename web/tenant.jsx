@@ -8,7 +8,7 @@ import { useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { ADVICE, T0, gbp, fD, fT, bal, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, nextDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
-import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE } from '../src/shared/tenant-platform.js';
+import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE, tenancyStatus, documentChecks } from '../src/shared/tenant-platform.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals, Details } from './ui.jsx';
@@ -19,7 +19,7 @@ import { TenantDirectDebit } from './tenant-pay.jsx';
 import { PhotoPick, RepairPhotos, uploadRepairPhotos, repairPhotos, MAX_PHOTOS } from './repairs.jsx';
 import { TenantHomes } from './homes.jsx';
 import { TenantLettings } from './lettings.jsx';
-import { TenantVerification, SummaryBody, PrivacyLink } from './verification.jsx';
+import { TenantVerification, SummaryBody, PrivacyLink, StepDocuments } from './verification.jsx';
 import { SettingsForm, Security } from './settings.jsx';
 
 const TL = { charge: 'Rent due', receipt: 'Payment received', reversal: 'Correction', opening: 'Opening balance' };
@@ -204,7 +204,7 @@ function TenantDashboard() {
 }
 
 // The tenancy in brief: address, landlord, rent and due day, dates, deposit. Nothing else.
-function YourTenancy() {
+function YourTenancy({ status = null } = {}) {
   const { S } = useApp();
   const t = S.tenancy, j = t.locked ? S.verification?.journey : null;
   const ending = t.ending && t.ending.status === 'scheduled' ? t.ending : null;
@@ -226,6 +226,7 @@ function YourTenancy() {
         [t.start > T0() ? 'Starts' : 'Started', fD(t.start)],
         ...(ending ? [['Ends', fD(ending.end)]] : []),
         ['Deposit', deposit],
+        ...(status ? [['Status', status]] : []),
       ]} />
       {ending && <Gate tone="info" title={`Your tenancy ends on ${fD(ending.end)}`}>{ending.route === 'tenant' ? `You gave notice on ${fD(ending.notice)}.` : ending.route === 'agreed' ? 'You and your landlord agreed this date.' : "Your landlord has served notice that they need your home back. You don't have to leave before this date, and only a court can make you leave. Free advice: Shelter 0808 800 4444."} Rent is due until then.</Gate>}
       {dep?.status === 'protected' && dep.testNote && <Note>{dep.testNote}</Note>}
@@ -335,37 +336,22 @@ function LandlordSees({ t, A }) {
 }
 
 /* ---------------- Settings ---------------- */
-// Settings in tabs (Founder, 30 Dec 2026): Personal details, Audit log (who opened the tenant's documents), Security.
+// Settings in tabs (Founder, 30 Dec 2026): Personal details, Audit log (who viewed the tenant's details), Security.
 const T_TABS = [['details', 'Personal details'], ['audit', 'Audit log'], ['security', 'Security']];
 function TenantSettings() {
   const { S, me, ui, setUI } = useApp();
   const t = S.tenancy, tn = t.tenant || {};
   const i = Math.max(0, T_TABS.findIndex(([k]) => k === ui.tstab));
-  const v = t.locked ? S.verification : null;
-  const access = t.locked ? v?.access : t.verified?.access;
+  // Every time the landlord or RentWatch staff opened the tenant's details, documents or statement (server-side log,
+  // merged with the verification access log; Founder, 30 Dec 2026: "Record all views").
+  const views = t.views || [];
   const body = i === 1 ? (
-    <Panel title="Who has opened your documents">
-      {access?.length ? <DataTable label="Document access" cols={[{ label: 'When' }, { label: 'Who' }, { label: 'What' }]}
-        rows={access.map((a, n) => ({ key: n, cells: [fT(a.at), a.who, a.action.replace('document.', 'document ').replace('answers.view:', 'answers: ').replace('summary.view', 'summary')] }))} />
-        : <p>{access ? 'Nobody else has opened them yet.' : 'Nothing recorded yet.'}</p>}
+    <Panel title="Who has viewed your details">
+      {views.length ? <DataTable label="Who has viewed your details" cols={[{ label: 'When', grow: 0.8 }, { label: 'Who', grow: 0.8 }, { label: 'What', grow: 2 }]}
+        rows={views.map((a, n) => ({ key: n, cells: [fT(a.at), a.who, a.what] }))} />
+        : <p>Nobody has opened your details yet.</p>}
     </Panel>
-  ) : i === 2 ? <Security /> : (
-    <Panel title="Your details">
-      {t.locked ? <>
-        <KeyVals label="Your details" items={[['Name', me.name], ['Email', me.email]]} />
-        <Note>You can change these once your tenancy starts. Until then, ask your landlord.</Note>
-      </> : <SettingsForm key={t.rev + ':' + tn.name + tn.phone + tn.channel + tn.format} done="Details saved"
-        fields={[
-          { name: 'name', label: 'Full name', required: true, value: tn.name || me.name, attrs: { autoComplete: 'name' } },
-          { name: 'email', label: 'Email', value: me.email, disabled: true, help: 'You sign in with this email.' },
-          { name: 'phone', label: 'Phone (optional)', type: 'tel', value: tn.phone, attrs: { autoComplete: 'tel' } },
-          { name: 'channel', label: 'How we contact you', type: 'select', options: CHANNELS, value: tn.channel || 'email' },
-          { name: 'format', label: 'Format', type: 'select', options: FORMATS, value: tn.format || 'standard' },
-        ]}
-        save={v => api('PUT', tPath(t, '/tenant/details'), { name: v.name, phone: v.phone, channel: v.channel, format: v.format })} />}
-      <p className="note"><PrivacyLink />, including your right to see, correct or delete it.</p>
-    </Panel>
-  );
+  ) : i === 2 ? <Security /> : <PersonalDetails t={t} tn={tn} me={me} />;
   return (
     <>
       <div className="top"><div><h1>Settings</h1></div></div>
@@ -376,6 +362,62 @@ function TenantSettings() {
       </div>
       <div role="tabpanel" aria-label={T_TABS[i][1]}>{body}</div>
     </>
+  );
+}
+
+// Personal details (Founder, 30 Dec 2026): the tenant's details (phone, contact and format editable at any stage; the
+// name once the tenancy starts), their tenancy with its status, and their document checks with an upload where the
+// checks can still be changed. Uploads go through the checks' own step (StepDocuments) and its server rules.
+// The one button a step needs: Upload where something is needed; otherwise a quiet Replace or add (or Upload for an
+// optional step); nothing for a finished step with no document (answered another way).
+const uploadBtn = c => !c.canUpload ? null : ['Needed', 'Asked for again'].includes(c.status) ? ['secondary', 'Upload'] : c.docCount ? ['tertiary', 'Replace or add'] : c.status === 'Optional' ? ['tertiary', 'Upload'] : null;
+const DOC_TAG = { Done: 't-ok', 'Asked for again': 't-warn', Added: 't-info', Needed: 't-warn', Optional: 't-mute' };
+function PersonalDetails({ t, tn, me }) {
+  const { S } = useApp();
+  const contact = [
+    { name: 'phone', label: 'Phone (optional)', type: 'tel', value: tn.phone, attrs: { autoComplete: 'tel' } },
+    { name: 'channel', label: 'How we contact you', type: 'select', options: CHANNELS, value: tn.channel || 'email' },
+    { name: 'format', label: 'Format', type: 'select', options: FORMATS, value: tn.format || 'standard' },
+  ];
+  return (
+    <>
+      <Panel title="Your details">
+        {t.locked || t.setupWaiting ? <>
+          <KeyVals label="Your details" items={[['Name', tn.name || me.name], ['Email', me.email]]} />
+          <Note>Your name can be changed once your tenancy starts. Until then, ask your landlord.</Note>
+          <SettingsForm key={'c:' + tn.phone + tn.channel + tn.format} done="Details saved" fields={contact}
+            save={v => api('PUT', '/api/account/contact', { phone: v.phone, channel: v.channel, format: v.format })} />
+        </> : <SettingsForm key={t.rev + ':' + tn.name + tn.phone + tn.channel + tn.format} done="Details saved"
+          fields={[
+            { name: 'name', label: 'Full name', required: true, value: tn.name || me.name, attrs: { autoComplete: 'name' } },
+            { name: 'email', label: 'Email', value: me.email, disabled: true, help: 'You sign in with this email.' },
+            ...contact,
+          ]}
+          save={v => api('PUT', tPath(t, '/tenant/details'), { name: v.name, phone: v.phone, channel: v.channel, format: v.format })} />}
+        <p className="note"><PrivacyLink />, including your right to see, correct or delete it.</p>
+      </Panel>
+      <YourTenancy status={tenancyStatus(S)} />
+      <DocumentChecks />
+    </>
+  );
+}
+function DocumentChecks() {
+  const { S, ui, setUI, go } = useApp();
+  const list = documentChecks(S);
+  if (!list.length) return null;
+  const open = list.find(c => c.kind === ui.docCheck && c.canUpload);
+  const full = open && S.verification.checks.find(c => c.kind === open.kind);
+  return (
+    <Panel title="Your documents">
+      {list.map(c => (
+        <div className="docrow" key={c.kind}>
+          <span className="doc-meta"><b>{c.label}</b><small><Tag c={DOC_TAG[c.status]}>{c.status}</Tag></small></span>
+          {c.kind === open?.kind ? <Btn kind="tertiary" size="sm" onClick={() => setUI({ docCheck: null })} aria-expanded="true">Close</Btn>
+            : (b => b && <Btn kind={b[0]} size="sm" onClick={() => setUI({ docCheck: c.kind })} aria-label={`${b[1]}: ${c.label}`}>{b[1]}</Btn>)(uploadBtn(c))}
+        </div>))}
+      {full && <StepDocuments c={full} />}
+      {S.tenancy.locked && list.some(c => c.status === 'Added') && <Note>Then finish the step in <Btn kind="link" onClick={() => go('checks', { tvStep: list.find(c => c.status === 'Added').kind })}>your checks</Btn>.</Note>}
+    </Panel>
   );
 }
 

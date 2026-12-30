@@ -178,6 +178,12 @@ CREATE TABLE IF NOT EXISTS documents (
   uploaded_by TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS documents_tenancy ON documents(tenancy_id, kind, created_at);
+-- Who opened a tenant's details (src/server/views.js): the landlord's organisation or RentWatch staff, never the tenant.
+CREATE TABLE IF NOT EXISTS tenant_views (
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, at INTEGER NOT NULL,
+  actor_role TEXT NOT NULL CHECK (actor_role IN ('landlord','staff')), actor_id TEXT NOT NULL, actor_name TEXT NOT NULL, what TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tenant_views_tenancy ON tenant_views(tenancy_id, at);
 CREATE TABLE IF NOT EXISTS listings (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL REFERENCES orgs(id),
@@ -346,6 +352,6 @@ function wrap(db) {
 
 export function wipe(db) {
   db.exec(`DELETE FROM idempotency; DELETE FROM billing_events; DELETE FROM invoices; DELETE FROM subscriptions;
-    DELETE FROM viewing_bookings; DELETE FROM search_alerts; DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
+    DELETE FROM viewing_bookings; DELETE FROM search_alerts; DELETE FROM partner_applications; DELETE FROM documents; DELETE FROM tenant_views; DELETE FROM payment_events; DELETE FROM receipts; DELETE FROM payment_disputes; DELETE FROM withdrawals; DELETE FROM payments; DELETE FROM org_settings; DELETE FROM properties; DELETE FROM enquiries; DELETE FROM listing_photos; DELETE FROM listings; DELETE FROM outbox; DELETE FROM audit; DELETE FROM plans; DELETE FROM holds; DELETE FROM ledger; DELETE FROM invites;
     DELETE FROM tokens; DELETE FROM sessions; DELETE FROM users; DELETE FROM tenancies; DELETE FROM orgs;`);
 }

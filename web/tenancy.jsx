@@ -1,4 +1,5 @@
 // One tenancy: details, account, recovery, evidence, possession, insurance and activity tabs.
+import { useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Chip } from '@nokgridcore/ui/chip';
 import { Tab } from '@nokgridcore/ui/tab';
@@ -27,6 +28,9 @@ export function Tenancy() {
   const ctx = useApp();
   const { S, ui, setUI, go, me, blocked, act, toast } = ctx;
   const t = S.tenancies.find(x => x.id === ui.tid);
+  // Opening the tenancy page goes in the tenant's Audit log (the server counts the same person once in 30 minutes).
+  const viewed = t && t.status !== 'draft' ? t.id : null;
+  useEffect(() => { if (viewed) api('POST', `/api/tenancies/${encodeURIComponent(viewed)}/viewed`).catch(() => {}); }, [viewed]);
   if (!t) { setTimeout(() => go('portfolio')); return null; }
   // Held for tenant verification: the Verification page until the tenancy starts.
   if (t.status === 'draft' && verifyHeld(t)) return <LandlordVerification t={t} />;

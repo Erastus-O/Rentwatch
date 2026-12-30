@@ -338,7 +338,7 @@ async function openOwnDocument(ctx, d) {
   }
 }
 
-function StepDocuments({ c }) {
+export function StepDocuments({ c }) {
   const ctx = useApp();
   const { run, toast } = ctx;
   const types = c.evidenceTypes?.length ? c.evidenceTypes : V.EVIDENCE_TYPES[c.kind];

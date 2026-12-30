@@ -26,7 +26,7 @@ export const mask = email => {
   return d ? `${u.slice(0, 1)}•••@${d}` : '';
 };
 
-export function makeConsole(db, { ops, repo, collections, investments, outbox, clock = now }) {
+export function makeConsole(db, { ops, repo, collections, investments, outbox, viewLog = null, clock = now }) {
   const roles = s => (Array.isArray(s.roles) ? s.roles : String(s.roles).split(','));
   const can = (s, ws) => WORKSPACES[ws].some(r => roles(s).includes(r));
   const need = (s, ws) => { ops.requireStaff(s); if (!can(s, ws)) throw new HttpError(403, `Your role does not include ${ws}.`); };
@@ -132,6 +132,8 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, c
     const t = repo.load(id);
     if (!t) throw notFound();
     ops.audit(s.id, 'console.read.tenancy', id);
+    // The tenant sees "RentWatch staff" opened their tenancy (src/server/views.js); the staff member is in the staff audit.
+    viewLog?.staff(s, id, 'Opened your tenancy details');
     const n = names();
     const rows = ledgerRows(t);
     return {

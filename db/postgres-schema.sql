@@ -199,6 +199,13 @@ CREATE TABLE IF NOT EXISTS documents (
   uploaded_by TEXT NOT NULL, created_at BIGINT NOT NULL, notified_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS documents_tenancy ON documents(tenancy_id, kind, created_at);
+-- Who opened a tenant's details (src/server/views.js): the landlord's organisation or RentWatch staff, never the tenant.
+CREATE TABLE IF NOT EXISTS tenant_views (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, tenancy_id TEXT NOT NULL, at BIGINT NOT NULL,
+  actor_role TEXT NOT NULL CHECK (actor_role IN ('landlord','staff')), actor_id TEXT NOT NULL, actor_name TEXT NOT NULL, what TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tenant_views_tenancy ON tenant_views(tenancy_id, at);
 CREATE TABLE IF NOT EXISTS listings (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY,

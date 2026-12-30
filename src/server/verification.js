@@ -203,6 +203,17 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   const currentReport = tid => { const r = db.get('SELECT * FROM tv_reports WHERE tenancy_id = ? AND superseded_at IS NULL ORDER BY version DESC LIMIT 1', tid); return r ? { id: r.id, version: r.version, createdAt: r.created_at, content: S.open(r.content) } : null; };
   const decisionsOf = tid => db.all('SELECT * FROM tv_decisions WHERE tenancy_id = ? ORDER BY at', tid).map(d => ({ id: d.id, reportVersion: d.report_version, outcome: d.outcome, reasons: JSON.parse(d.reasons), explanation: S.open(d.explanation), detail: d.detail ? S.open(d.detail) : null, by: d.by_name, at: d.at }));
   const accessOf = tid => db.all('SELECT * FROM tv_access WHERE tenancy_id = ? ORDER BY at DESC LIMIT 200', tid).map(a => ({ action: a.action, document: a.document_id, who: a.actor_type === 'staff' ? 'RentWatch operations' : a.actor_type === 'landlord' ? 'Your landlord' : 'You', name: a.actor_name, type: a.actor_type, reason: a.reason, at: a.at }));
+  // The landlord's and staff's lines of the access log, in the tenant's Audit log words (src/server/views.js merges them).
+  const viewsOf = tid => {
+    const t = repo.load(String(tid)), o = optsFor(t);
+    return db.all(`SELECT a.*, d.name AS doc_name, d.check_kind, d.evidence_type FROM tv_access a LEFT JOIN tv_documents d ON d.id = a.document_id WHERE a.tenancy_id = ? AND a.actor_type <> 'tenant' ORDER BY a.at DESC LIMIT 200`, String(tid)).map(a => ({
+      at: a.at, role: a.actor_type, actorId: a.actor_id, actorName: a.actor_name,
+      what: a.action === 'summary.view' ? 'Opened the summary of your checks'
+        : a.action.startsWith('answers.view:') ? `Opened your answers: ${V.checkLabel(a.action.slice(13), o)}`
+        : a.action === 'document.view' ? `Opened a document from your checks${a.doc_name ? `: ${a.doc_name}` : ''}`
+        : 'Opened your checks',
+    }));
+  };
   const logAccess = (tid, action, actorType, actorId, actorName, { doc = null, reason = null } = {}) =>
     db.run('INSERT INTO tv_access (id, tenancy_id, document_id, action, actor_type, actor_id, actor_name, reason, at) VALUES (?,?,?,?,?,?,?,?,?)', uid(), tid, doc, action, actorType, actorId, actorName, reason, clock());
   // Stripe Identity: on for a tenancy when the adapter runs here and the landlord asked for it.
@@ -282,7 +293,7 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
       const row = rows[kind], d = docs.filter(x => x.check === kind), required = V.isRequired(kind, answers, t.verify.condition, o);
       const status = kind === 'right_to_rent' ? (row?.state === 'submitted' ? 'submitted' : 'missing') : V.checkStatus(row, required);
       return { kind, label, required, state: row?.state || 'not_started', status, review: row?.review || null, reviewNote: row?.reviewNote || '', missing: V.missingFor(kind, row?.answers || {}, d.length, o),
-        docCount: d.length, ...(tenant ? { answers: row?.answers || {}, documents: d, evidenceTypes: V.evidenceTypes(kind, o) } : {}), notice: V.notices(o)[kind] || null };
+        docCount: d.length, evidence: V.evidenceTypes(kind, o).length > 0, ...(tenant ? { answers: row?.answers || {}, documents: d, evidenceTypes: V.evidenceTypes(kind, o) } : {}), notice: V.notices(o)[kind] || null };
     });
   }
   function lastDecision(tid) { const all = decisionsOf(tid); return all[all.length - 1] || null; }
@@ -306,7 +317,9 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
   function tenantRecord(t) {
     if (!t?.verify?.required) return null;
     const j = J.isFull(t) ? J.tenantView(t) : null;
-    return { access: accessOf(t.id).filter(a => a.type !== 'tenant'), summary: j?.summary || null,
+    // The document checks the tenant did, state only (Settings, Personal details; uploads end with the decision).
+    const checks = checksView(t, rowsOf(t.id), docsOf(t.id), { tenant: false }).map(c => ({ kind: c.kind, label: c.label, state: c.state, review: c.review, required: c.required, docCount: c.docCount, evidence: c.evidence }));
+    return { access: accessOf(t.id).filter(a => a.type !== 'tenant'), summary: j?.summary || null, checks,
       deposit: j?.deposit?.status === 'protected' ? { amount: j.deposit.amount, schemeName: j.deposit.schemeName, schemeRef: j.deposit.schemeRef, protectedAt: j.deposit.protectedAt, testNote: j.deposit.testNote } : null };
   }
   // What the tenant's Identity step needs for the Stripe route (addendum 7A, 7B).
@@ -1095,11 +1108,11 @@ export function makeVerification(db, { repo, ops, outbox, auth, billing, docKey,
 
   return { on: true, journey: J, onJoined: (t, d) => J.onJoined(t, d), identityOn: !!identity, identityStart, identityRefresh, identityEvent, identityAnotherWay, redactionSweep, forOwnerLoad: forOwner, tenantState, tenantRecord, ownerState, saveCheck, upload, removeDocument, submit, tenantMessage, askReview, stepUpStart, stepUpConfirm, tenantDocument,
     ownerAnswers, ownerDocument, review, recordRtr, adults, recordReference, decide, lapse, reopen, reviewOutcome, landlordMessage, agreement, initialRent,
-    staffOpen, staffRequest, staffDocument, remindFollowUps, retentionSweep, deletionBlock, purgeTenancy, redactDeleted, wipe, seed, currentReport };
+    staffOpen, staffRequest, staffDocument, viewsOf, remindFollowUps, retentionSweep, deletionBlock, purgeTenancy, redactDeleted, wipe, seed, currentReport };
 }
 
 // Routes. Registered only when the module exists (the area is released and a document key is set).
-export function mountVerification({ route, sroute, Vf, sendNow }) {
+export function mountVerification({ route, sroute, Vf, sendNow, viewLog = null }) {
   const body = { bodyLimit: 16 * 1024 };
   const withSend = fn => async args => { const r = await fn(args); await sendNow(); return r; };
   // Tenant
@@ -1133,10 +1146,11 @@ export function mountVerification({ route, sroute, Vf, sendNow }) {
   route('POST', '/api/verification/rent/pay', ({ user, body: b }) => ({ ok: true, payment: J.rentPay(user, b) }), { ...body, async: true });
   route('GET', '/api/verification/inventory', ({ user }) => J.inventoryDocument(user));
   route('POST', '/api/verification/inventory/comment', withSend(({ user, body: b }) => J.inventoryComment(user, b)), body);
-  route('GET', '/api/verification/tenancies/:id/agreement', ({ user, params }) => J.ownerAgreement(user, params.id));
+  // The landlord opening the tenant's checks or agreement is in the tenant's Audit log (src/server/views.js).
+  route('GET', '/api/verification/tenancies/:id/agreement', ({ user, params }) => { const r = J.ownerAgreement(user, params.id); viewLog?.landlord(user, params.id, 'Opened your tenancy agreement'); return r; });
   route('POST', '/api/verification/tenancies/:id/terms', withSend(({ user, params, body: b }) => J.changeTerms(user, params.id, b)), body);
   // Landlord (organisation owner)
-  route('GET', '/api/verification/tenancies/:id', ({ user, params }) => Vf.ownerState(Vf.forOwnerLoad(user, params.id)));
+  route('GET', '/api/verification/tenancies/:id', ({ user, params }) => { const r = Vf.ownerState(Vf.forOwnerLoad(user, params.id)); viewLog?.landlord(user, params.id, 'Opened your checks'); return r; });
   route('GET', '/api/verification/tenancies/:id/checks/:kind', ({ user, params }) => Vf.ownerAnswers(user, params.id, params.kind));
   route('GET', '/api/verification/tenancies/:id/documents/:doc', ({ user, params }) => Vf.ownerDocument(user, params.id, params.doc));
   route('POST', '/api/verification/tenancies/:id/checks/:kind/review', withSend(({ user, params, body: b }) => Vf.review(user, params.id, params.kind, b)), body);

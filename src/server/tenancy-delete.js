@@ -28,7 +28,7 @@ const CHANGED = 'This tenancy changed while you were looking at it. Check it aga
 
 const stageOf = t => (t.status === 'active' ? 'active' : t.status === 'draft' || t.status === 'referred' ? 'draft' : 'ended');
 
-export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification }) {
+export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog = null }) {
   const count = (sql, ...a) => Number(db.get(sql, ...a)?.n || 0);
   // Tenant accounts on this tenancy.
   const tenantUsers = t => {
@@ -140,6 +140,8 @@ export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification })
     // too; the deletion entry below is the one kept.
     const charges = Number(db.run('DELETE FROM ledger WHERE tenancy_id = ?', t.id).changes);
     const docs = Number(db.run('DELETE FROM documents WHERE tenancy_id = ?', t.id).changes);
+    // Who opened the tenant's details goes with the tenancy record.
+    if (viewLog) viewLog.purge(t.id); else db.run('DELETE FROM tenant_views WHERE tenancy_id = ?', t.id);
     for (const sql of ['DELETE FROM plans WHERE tenancy_id = ?', 'DELETE FROM holds WHERE tenancy_id = ?', 'DELETE FROM obligations WHERE tenancy_id = ?', 'DELETE FROM audit WHERE tenancy_id = ?']) db.run(sql, t.id);
     if (stage === 'ended') db.run(`DELETE FROM outbox WHERE tenancy_id = ?`, t.id);
     const res = db.run('DELETE FROM tenancies WHERE id = ? AND rev = ?', t.id, t.rev);

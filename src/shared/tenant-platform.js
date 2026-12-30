@@ -86,3 +86,39 @@ export const CHECKS_STAGE = {
   awaiting_tenant: 'Not started', in_progress: 'In progress', submitted: 'Sent to your landlord', evidence_requested: 'Your landlord asked for more evidence',
   conditional: 'Your landlord set a condition', declined: 'Declined', lapsed: 'Lapsed', approved: 'Approved', signed: 'Approved', agreed: 'Signed by you and your landlord',
 };
+
+// The tenancy's status in one line, in the tenant's words (Settings, Personal details; Founder, 30 Dec 2026).
+export function tenancyStatus(S) {
+  const t = S?.tenancy;
+  if (!t) return '';
+  if (t.setupWaiting) return 'Your landlord is finishing the set-up';
+  if (t.locked) {
+    const v = S.verification, j = v?.journey, st = v?.stage || t.verify?.stage;
+    if (['awaiting_tenant', 'in_progress'].includes(st)) return 'Checks in progress';
+    if (st === 'evidence_requested') return 'Checks in progress: your landlord asked for more evidence';
+    if (st === 'submitted') return 'With your landlord for review';
+    if (['approved', 'signed'].includes(st)) return j && !j.agreed && (j.canSign || j.agreement?.needsResign) ? 'Agreement to sign' : 'Approved: your landlord is arranging the agreement';
+    if (st === 'agreed') return j && (j.canPayDeposit || j.canPayRent) ? (j.canPayDeposit && j.canPayRent ? 'Deposit and first rent to pay' : j.canPayDeposit ? 'Deposit to pay' : 'First rent to pay') : 'Payments being confirmed';
+    return CHECKS_STAGE[st] || 'Checks in progress';
+  }
+  if (t.status === 'returned' || t.status === 'archived') return 'Ended';
+  if (t.status === 'draft') return 'Being set up';
+  if (t.ending && t.ending.status === 'scheduled') return `Ending on ${fD(t.ending.end)}`;
+  return 'Active';
+}
+
+// The tenant's document checks and their state: Done, Added (the step still to finish), Needed, Asked for again or
+// Optional. Uploads only while the checks can be changed (TENANT_EDIT); afterwards the state only.
+export function documentChecks(S) {
+  const t = S?.tenancy, v = t?.locked ? S.verification : null;
+  const list = v ? v.checks : t?.verified?.checks || [];
+  const editable = !!v && TENANT_EDIT.includes(v.stage);
+  // The same steps take uploads as on the checks page (web/verification.jsx TenantStep): not Identity on the Stripe
+  // route, nor a guarantor's documents in the full journey until there are some.
+  const uploads = c => c.evidence && !(c.kind === 'identity' && v?.identity?.route === 'stripe') && !(v?.journey && c.kind === 'guarantor' && !c.docCount);
+  return list.filter(c => c.evidence).map(c => ({
+    kind: c.kind, label: c.label, docCount: c.docCount || 0,
+    status: c.review === 'requested' || c.review === 'disputed' ? 'Asked for again' : c.state === 'submitted' ? 'Done' : c.docCount ? 'Added' : c.required ? 'Needed' : 'Optional',
+    canUpload: editable && uploads(c),
+  }));
+}

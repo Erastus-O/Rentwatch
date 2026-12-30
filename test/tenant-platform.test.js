@@ -121,8 +121,9 @@ test('a tenant waiting for verification gets only what the dashboard needs; ever
   const tid = tidOf(DEMO_VERIFY.email);
   const c = await signin(DEMO_VERIFY.email, DEMO_VERIFY.password);
   const s = (await c.get('/api/state')).data;
-  assert.deepEqual(Object.keys(s.tenancy).sort(), ['address', 'deposit', 'dueDay', 'firstDue', 'id', 'locked', 'orgName', 'postcode', 'rent', 'start', 'status', 'tenant', 'verify'].sort());
-  assert.deepEqual(s.tenancy.tenant, { name: DEMO_VERIFY.name }, 'no contact details or anything else of the rent account');
+  assert.deepEqual(Object.keys(s.tenancy).sort(), ['address', 'deposit', 'dueDay', 'firstDue', 'id', 'locked', 'orgName', 'postcode', 'rent', 'start', 'status', 'tenant', 'verify', 'views'].sort());
+  assert.deepEqual(Object.keys(s.tenancy.tenant).sort(), ['channel', 'format', 'name', 'phone'], 'their own name and contact preferences (Settings), nothing else of the rent account');
+  assert.equal(s.tenancy.tenant.name, DEMO_VERIFY.name);
   assert.ok(s.tenancy.dueDay > 0 && s.tenancy.deposit > 0);
   for (const [m, p, b] of [['GET', `/api/v1/tenancies/${tid}/statement`], ['PUT', `/api/tenancies/${tid}/tenant/details`, { name: 'Riley M' }], ['PUT', `/api/tenancies/${tid}/tenant/contact`, { channel: 'email', format: 'standard' }],
     ['POST', `/api/tenancies/${tid}/tenant/report-payment`, { amount: '1', date: T0() }], ['GET', `/api/tenancies/${tid}/statement.csv`], ['GET', '/api/public/homes']]) {

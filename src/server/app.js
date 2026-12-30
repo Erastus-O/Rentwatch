@@ -28,11 +28,12 @@ import { makeInvestments } from './investments.js';
 import { makeCollections, realAdapter, fakeAdapter } from './collections.js';
 import { makeWallet } from './wallet.js';
 import { makeReceipts } from './receipts.js';
-import { makeDocuments, MAX_DOC_BYTES } from './documents.js';
+import { makeDocuments, MAX_DOC_BYTES, TENANT_KINDS, isRepairPhoto, docLabel } from './documents.js';
 import { makeInsurance } from './insurance.js';
 import { makeBilling } from './billing.js';
 import { makeAlerts } from './alerts.js';
 import { makeTenancyDelete } from './tenancy-delete.js';
+import { makeViewLog, docWhat } from './views.js';
 import { makeDashboard } from './dashboard.js';
 import * as C from './commands.js';
 import { seed, DEMO } from './seed.js';
@@ -68,7 +69,7 @@ const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
 // (Full journey: finishing or cancelling the tenant's own first-rent payment, which they start under /api/verification/.)
-const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/password$|verification\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
+const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/(password|contact)$|verification\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
 // A tenant invited when the landlord's set-up finished (website /start, phase 2), whose tenancy the landlord hasn't
 // confirmed yet (no verification): they see only that their landlord is finishing the set-up.
 const setupWaiting = t => !!(t && t.status === 'draft' && t.fromOnboarding && !t.lettings && !t.verify?.required);
@@ -104,13 +105,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const payments = makePayments(db, repo, { demo, secret: paymentsSecret, outbox, settings, receipts, stripe });
   const wallet = makeWallet(db, repo, { demo, settings, outbox, stripe });
   const documents = makeDocuments(db, repo, { outbox });
+  // Who opened the tenant's details (Founder, 30 Dec 2026: "Record all views"; src/server/views.js).
+  const viewLog = makeViewLog(db);
   const insurance = makeInsurance(db, repo, { outbox });
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo, sealer, outbox, adminUrl: adminHost ? `https://${adminHost}/` : `${publicUrl || ''}/admin` });
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
-  const con = makeConsole(db, { ops, repo, collections, investments, outbox });
+  const con = makeConsole(db, { ops, repo, collections, investments, outbox, viewLog });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
   const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
@@ -149,7 +152,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
       payments, settings, journeyAdapters: verificationJourney || {} }) : null;
   // Deleting a tenancy that isn't active and has no payment record (src/server/tenancy-delete.js).
-  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification });
+  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog });
   // The landlord dashboard (src/server/dashboard.js). inventoryDue is defined with the views below.
   const dashboard = makeDashboard({ db, repo, wallet, settings, tenancyDelete, inventoryDue: t => inventoryDue(t, documents.list(t.id)) });
   // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
@@ -169,7 +172,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   if (verification?.identityOn) collections.setIdentityHandler(ev => verification.identityEvent(ev));
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification };
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification, viewLog };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -215,6 +218,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // Full journey: from "Approve and sign", before or at move-in (the start date), until a check-in report is there.
   const inventoryDue = (t, docs) => !!(t.inventoryPrompt && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
   const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs), deletable: tenancyDelete.preview(t) }; };
+  // The tenant's Audit log: who opened their details, documents and statement, merged with the verification access log.
+  const viewsFor = t => viewLog.forTenant(t.id, verification?.viewsOf(t.id) || []);
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
   const tenantView = t => ({
     id: t.id, address: t.address, unit: t.unit, postcode: t.postcode, status: t.status, start: t.start, rent: t.rent, dueDay: t.dueDay, firstDue: t.firstDue,
@@ -227,6 +232,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     // After verification: what the tenant already saw while it was in progress (who opened their documents, the
     // summary their landlord sees, the deposit protection), so it stays in their rent account.
     verified: verification && t.verify?.required ? verification.tenantRecord(t) : null,
+    views: viewsFor(t),
     entries: t.entries.map(e => ({ id: e.id, type: e.type, p: e.p, d: e.d, rev: e.rev })),
     plans: t.plans.map(p => ({ id: p.id, v: p.v, by: p.by, extra: p.extra, first: p.first, review: p.review, status: p.status, acceptedAt: p.acceptedAt, baseline: p.baseline })),
     uc: { has: ucAccess(t) !== 'none', shared: ucAccess(t) === 'shared', requests: ucAccess(t) === 'shared' ? (t.uc.requests || []).map(r => ({ id: r.id, type: r.type, submitted: r.submitted, ref: r.ref, decision: r.decision, decided: r.decided, expected: r.expected, further: r.further })) : [] },
@@ -247,8 +253,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // The Dashboard's "Your tenancy" needs the rent, due day, start and deposit amount (Founder, 30 Dec 2026); still no
   // ledger, documents or anything else of the rent account.
   const lockedView = t => ({ id: t.id, address: t.address, postcode: t.postcode, orgName: t.orgName, rent: t.rent, start: t.start, status: t.status, locked: true,
-    dueDay: t.dueDay, firstDue: t.firstDue, deposit: t.deposit || 0,
-    tenant: { name: t.tenant.name }, verify: t.verify ? { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } : null });
+    dueDay: t.dueDay, firstDue: t.firstDue, deposit: t.deposit || 0, views: viewsFor(t),
+    // The tenant's own contact details, which they can change at any stage (Settings, Personal details).
+    tenant: { name: t.tenant.name, phone: t.tenant.phone || '', channel: t.tenant.channel || 'email', format: t.tenant.format || 'standard' }, verify: t.verify ? { stage: t.verify.stage, label: (VERIFY_STAGES[t.verify.stage] || [])[0] || '' } : null });
 
   /* ---------- access ---------- */
   // Authorisation comes from the server-side membership, never from a role the browser selects.
@@ -581,6 +588,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const t = repo.load(params.id);
     return user.role === 'owner' ? ownerView(t) : tenantView(t);
   });
+  // The landlord's tenancy page tells the server once when it opens (the portfolio and dashboard never do). The same
+  // person within 30 minutes counts once. Owner organisation only; nothing for anyone else.
+  route('POST', '/api/tenancies/:id/viewed', ({ user, params }) => {
+    ownerOnly(user);
+    access(user, params.id);
+    return { ok: true, recorded: viewLog.landlord(user, params.id, 'Opened your tenancy details') };
+  }, { bodyLimit: 1024 });
   // Delete a tenancy that isn't active and has no payment record (owner only; the expected revision guards against a
   // race; the landlord's reason is required). Checked again here, whatever the browser shows. Stripe is asked to redact
   // any identity session once the deletion is committed.
@@ -602,6 +616,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const q = s => '"' + String(s).replace(/"/g, '""') + '"';
     const lines = [['Date', 'Item', 'Amount', 'Balance'].join(',')].concat(ledgerRows(t).reverse().map(e => [e.d, LBL[e.type], (e.p / 100).toFixed(2), (e.run / 100).toFixed(2)].map(q).join(',')));
     res.setHeader('Content-Disposition', `attachment; filename="rent-statement-${t.id}.csv"`);
+    viewLog.landlord(user, t.id, 'Downloaded your rent statement');
     return { raw: lines.join('\n') + '\n', type: 'text/csv; charset=utf-8' };
   });
   route('PUT', '/api/tenancies/:id/setup', tcmd(C.setupStep));
@@ -669,6 +684,15 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('PUT', '/api/tenancies/:id/tenant/contact', tcmd(C.tenantContact, ['tenant']));
   // Settings: the tenant's name, phone and how they want to be contacted. The sign-in name follows the name.
   route('PUT', '/api/tenancies/:id/tenant/details', tcmd(C.tenantDetails, ['tenant']));
+  // Phone, how we contact them and the format: the tenant can change these at any stage, including while their checks
+  // are in progress (the one route of the tenant's details let through the verification lock). The name stays as it is:
+  // while checks are in progress it is the name being verified.
+  route('PUT', '/api/account/contact', ({ user, body }) => {
+    if (user.role !== 'tenant' || !user.tenancy_id) throw notFound();
+    access(user, user.tenancy_id, ['tenant']);
+    const result = repo.mutate(user.tenancy_id, t => C.tenantDetails(t, { name: t.tenant.name, phone: body?.phone ?? '', channel: body?.channel, format: body?.format }, ctxFor(user, t)));
+    return { ok: true, result };
+  }, { bodyLimit: 2048 });
 
   // Properties
   route('POST', '/api/properties', ({ user, body }) => ({ ok: true, ...properties.create(user, body) }));
@@ -678,7 +702,11 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/tenancies/:id/payments', async ({ user, params, body }) => ({ ok: true, payment: await payments.create(user, params.id, body) }), { idempotent: true, async: true });
   // The landlord's wallet: rent paid in RentWatch, and withdrawals to their bank account.
   route('GET', '/api/wallet', ({ user }) => wallet.get(user));
-  route('GET', '/api/receipts/:id', ({ user, params }) => receipts.pdf(user, params.id));
+  route('GET', '/api/receipts/:id', ({ user, params }) => {
+    const out = receipts.pdf(user, params.id);
+    if (user.role === 'owner') { const r = db.get('SELECT tenancy_id, number FROM receipts WHERE id = ?', params.id); if (r) viewLog.landlord(user, r.tenancy_id, `Downloaded your receipt ${r.number}`); }
+    return out;
+  });
   route('POST', '/api/wallet/withdrawals', async ({ user, body, idem }) => ({ ok: true, withdrawal: await wallet.withdraw(user, body, idem) }), { idempotent: true, async: true });
   route('POST', '/api/payments/:id/cancel', ({ user, params }) => payments.cancel(user, params.id));
   route('POST', '/api/payments/:id/demo-dispute', ({ user, params, body }) => ({ ok: true, ...payments.demoDispute(user, params.id, ['opened', 'won', 'lost'].includes(body.status) ? body.status : 'opened') }));
@@ -860,6 +888,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     // Active holds and the related record sit above the evidence; nothing sensitive is copied into the case.
     if (c.tenancyId) {
       const t = repo.load(c.tenancyId);
+      if (t) viewLog.staff(s, t.id, 'Opened a case about your tenancy');
       c.related = t ? { kind: 'tenancy', id: t.id, title: t.address, detail: `ref ${t.ref || '—'} · ${t.status} · landlord ${t.orgName}` } : null;
       c.holds = db.all('SELECT id, type, reason, opened_at FROM holds WHERE tenancy_id = ? AND cleared IS NULL', c.tenancyId).map(h => ({ id: h.id, type: h.type, reason: h.reason, openedAt: h.opened_at }));
     } else c.holds = [];
@@ -882,7 +911,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
 
   if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow, mode: lettings.mode });
-  if (verification) mountVerification({ route, sroute, Vf: verification, sendNow });
+  if (verification) mountVerification({ route, sroute, Vf: verification, sendNow, viewLog });
 
   route('POST', '/api/stripe/webhook', async ({ rawBody, req }) => ({ ok: true, ...(await payments.stripeEvent(stripe.verifyEvent(rawBody, req.headers['stripe-signature']))) }), { auth: false });
   route('POST', '/api/settings/payments/connect', ({ user, body }) => { ownerOnly(user); settings.connectPayout(user, body); return { ok: true }; });
@@ -911,7 +940,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
   route('POST', '/api/tenancies/:id/tenant/repairs/:rid/photos', ({ user, params, body }) => { access(user, params.id, ['tenant']); return { ok: true, document: documents.addRepairPhoto(user, params.id, params.rid, body) }; },
     { bodyLimit: Math.ceil(MAX_DOC_BYTES * 4 / 3) + 4096 });
-  route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => { access(user, params.id, ['owner', 'tenant']); return documents.get(user, params.id, params.doc); });
+  route('GET', '/api/tenancies/:id/documents/:doc', ({ user, params }) => {
+    access(user, params.id, ['owner', 'tenant']);
+    const d = documents.get(user, params.id, params.doc);
+    // The tenant's documents (not the landlord's own insurance papers or repair reports) go in the tenant's Audit log.
+    if (user.role === 'owner' && (TENANT_KINDS.includes(d.kind) || isRepairPhoto(d.kind))) viewLog.landlord(user, params.id, docWhat(docLabel(d.kind), d.name, { repairPhoto: isRepairPhoto(d.kind) }));
+    return d;
+  });
   route('POST', '/api/tenancies/:id/documents/:doc/remove', ({ user, params }) => { access(user, params.id); return documents.remove(user, params.id, params.doc); });
 
   // Rent insurance: the landlord's own policies and claims (never shown to the tenant)
