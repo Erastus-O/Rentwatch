@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.5 · Last updated 30 December 2026
+Version 0.6 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -157,12 +157,18 @@ These terms are governed by the law of England and Wales. Any dispute goes to th
 | Plan | Price | What it includes |
 |---|---|---|
 | Free trial | Free for 14 days | Up to two active tenancies. No card needed. |
-| Basic | £15 a month for each active tenancy | Rent accounts, repayment plans, evidence, tenant invitations. |
-| Premium | £25 a month for each active tenancy | Everything in Basic, plus listing homes to rent and booking inventories and repairs. |
+| Basic | £15 a month for each active tenancy | Rent accounts, repayment plans, evidence, tenant invitations. You pay the processing fee on rent paid in RentWatch (see B8). |
+| Premium | £25 a month for each active tenancy | Everything in Basic, plus listing homes to rent and booking inventories and repairs. We cover the processing fee on rent paid in RentWatch by bank, but not by card (see B8). |
 
 Prices include any VAT that applies. [VAT NUMBER, if registered.]
 
-You pay for each active tenancy, with a minimum of one. If the number of active tenancies changes, your next bill changes with it.
+You pay for each active tenancy, with a minimum of one.
+
+- **Adding a tenancy.** On Basic or Premium, a tenancy becomes active only once it is paid for. When you confirm a new tenancy, we show you what it will cost, and when you choose to pay, we charge the card saved for your plan that day. The charge is the tenancy's monthly price for the days left in your current billing period. From your next bill, you pay the full monthly price for it. We email you a receipt.
+- **Tenancies you paid for at set-up.** If you paid for tenancies when you set up your account on our website, you are not charged again when they start.
+- **If your bank asks you to confirm.** Some payments need you to confirm with your bank. Until you do, the tenancy shows as "Awaiting payment" and does not start. It starts once the payment is made. If you do not complete the payment, it lapses and nothing is charged.
+- **If the payment is declined**, nothing is charged and the tenancy stays in set-up. You can try again.
+- **When a tenancy ends or you delete it**, it comes off your plan. The unused part of its price for the current billing period becomes a credit on your next bill. We do not pay it back to your card. This does not affect your rights as a consumer (see B4).
 
 ### B2. Free trial
 
@@ -172,10 +178,11 @@ The trial starts when you create your account and lasts 14 days. You do not need
 
 - You pay monthly in advance through Stripe, our payment provider (see Part F).
 - Your plan starts when Stripe confirms your payment.
+- Each tenancy you add is charged on the day it starts, for the rest of that billing period (see B1).
 - If you move between Basic and Premium, the change applies straight away and Stripe adjusts the charge for the rest of the month.
-- If a payment fails, you have 7 days to put it right. After that, you cannot add new tenancies or use optional automated features until the payment is made.
+- If a monthly payment fails, you have 7 days to put it right. After that, you cannot add new tenancies or use optional automated features until the payment is made.
 
-**During the pilot, payments run in test mode, so you will not be charged.** We will email you at least 30 days before real billing starts, with the price, and you will need to confirm your plan and payment again before we take any money.
+**During the pilot, payments run in test mode, so you will not be charged.** The charges and receipts you see when you add a tenancy are tests too. We will email you at least 30 days before real billing starts, with the price, and you will need to confirm your plan and payment again before we take any money.
 
 ### B4. Cancelling
 
@@ -219,6 +226,8 @@ Renters can book a viewing at the times you open on an advert or, if it has none
 
 People who enquire or book a viewing give you their name and contact details, which you see on your Bookings page. Use them only to arrange the viewing and deal with their enquiry. If you move or cancel a viewing, RentWatch emails the renter the new time, or the reason you give for cancelling, so write it as you would write to them. RentWatch tells them when a home is let or an advert is withdrawn.
 
+Your current tenants can also see your live adverts in the app, in their Marketplace, and book a viewing with the details from their RentWatch account. A tenant may cancel their own upcoming viewing there: we email you, with their reason if they give one, and it appears in your activity log. A tenant's interest in another home is for arranging the viewing only. You must not use it against them, for example to put pressure on them to leave or to treat them less favourably.
+
 ### B7. Inventories and repairs (Premium): try only during the pilot
 
 During the pilot, booking an inventory or a repair in RentWatch is for trying the feature only. The clerks and contractors shown are examples, not real businesses. No one will visit, and no real payment is taken. Arrange real inventories and repairs yourself.
@@ -226,6 +235,13 @@ During the pilot, booking an inventory or a repair in RentWatch is for trying th
 ### B8. Rent payments
 
 You can set up rent payments in Settings, under Rent payments. You create your own Stripe account on Stripe's secure pages and accept Stripe's own terms for connected accounts. That agreement is between you and Stripe. Stripe checks your identity and holds your bank details; RentWatch keeps only your account's status and the last digits of your bank account. Your tenants' payments go to your Stripe account, and Stripe pays them out to your bank. RentWatch never holds rent money.
+
+**Processing fees.** Stripe charges a processing fee on each rent payment made in RentWatch. Your tenant never pays it.
+
+- On the free trial and Basic, the fee is yours: you receive the payment less the fee.
+- On Premium, we cover the fee on payments made by bank, so you receive the full amount. On card payments, the fee is yours, as on Basic.
+
+RentWatch shows you the fee for each payment.
 
 During the pilot, rent payments run in Stripe's test mode, so no real money moves, and collecting rent by Direct Debit is switched off (see Part F). Your tenant pays you the way you already agree. RentWatch records payments you or your tenant report.
 
@@ -270,7 +286,15 @@ RentWatch does not give advice. For free, independent advice, contact Citizens A
 
 Your tenancy is an agreement between you and your landlord. RentWatch is not part of it and cannot change it. If you disagree with something in your rent account, you can say so in RentWatch, and your landlord will be told.
 
-### C6. Leaving RentWatch
+### C6. Homes from your landlord (Marketplace)
+
+Once you have moved in, you can see the homes your landlord is advertising in RentWatch, under Marketplace, and book a viewing at the times they offer.
+
+- When you book, your landlord sees your name and email address from your RentWatch account, the phone number and note you choose to add, and the viewing time. Booking tells your landlord you may be thinking of moving, so book only if you are comfortable with that.
+- You can cancel an upcoming viewing in RentWatch. Your landlord is told by email, with your reason if you give one, and it is recorded in their activity log.
+- Booking or going to a viewing does not end your tenancy or commit you to anything. If you want to leave your current home, you still need to give the notice your tenancy requires.
+
+### C7. Leaving RentWatch
 
 You can stop using RentWatch at any time. To close your account, email support@rentwatch.org.uk. Closing your account ends your access. It does not delete your landlord's records of your tenancy, which they need to keep. Our privacy notice explains your rights.
 
