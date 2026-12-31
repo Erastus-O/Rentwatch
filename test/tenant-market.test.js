@@ -74,6 +74,23 @@ test('the tenant books a viewing with their account’s details; it shows, and a
   assert.ok((await o.get('/api/bookings')).data.bookings.some(x => x.id === b.id && x.email === 'jordan.ellis@example.com'));
 });
 
+test('the tenant cancels their own viewing: the time is freed, the landlord is told and it is logged (31 Dec 2026)', async () => {
+  const m = (await tn.get('/api/tenant/market')).data;
+  const v = m.viewings[0]; assert.ok(v, 'the viewing booked in the test before');
+  // Nobody else can cancel it: the landlord through this route, or an unknown id.
+  assert.equal((await o.post(`/api/tenant/viewings/${v.id}/cancel`, {})).status, 404);
+  assert.equal((await tn.post('/api/tenant/viewings/nope/cancel', {})).status, 404);
+  const r = await tn.post(`/api/tenant/viewings/${v.id}/cancel`, { reason: 'Found somewhere else.' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const b = db.get('SELECT * FROM viewing_bookings WHERE id = ?', v.id);
+  assert.equal(b.status, 'cancelled'); assert.match(b.cancel_reason, /renter: Found somewhere else/);
+  assert.ok((await tn.get(`/api/tenant/market/${v.listingId}/slots`)).data.slots.some(s => s.start === v.start), 'the time is free again');
+  assert.equal((await tn.get('/api/tenant/market')).data.viewings.length, 0);
+  assert.ok(db.get(`SELECT id FROM outbox WHERE dedupe_key = ?`, 'viewing-tenant-cancel:' + v.id), 'the landlord is told');
+  assert.ok(db.get(`SELECT id FROM audit WHERE text LIKE ?`, '%cancelled by the renter, Jordan Ellis%'), 'in the landlord’s activity log');
+  assert.equal((await tn.post(`/api/tenant/viewings/${v.id}/cancel`, {})).status, 409, 'only once');
+});
+
 test('a withdrawn advert leaves the Marketplace and its viewing is cancelled', async () => {
   const live = (await tn.get('/api/tenant/market')).data.listings[0];
   assert.equal((await o.post(`/api/listings/${live.id}/status`, { status: 'withdrawn' })).status, 200);

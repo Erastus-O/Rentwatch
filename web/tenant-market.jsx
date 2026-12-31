@@ -215,6 +215,13 @@ function Act({ l, enq, data, reload }) {
     ],
     submit: async v => { const e = await ctx.run(() => api('POST', `/api/listings/${l.id}/enquiries`, { ...v, kind }), kind === 'viewing' ? 'Viewing request sent' : 'Question sent'); if (!e) reload(); return e; },
   });
+  // The tenant cancels their own viewing (Founder, 31 Dec 2026): confirm first; the reason is optional.
+  const cancel = () => ctx.openDialog({
+    title: 'Cancel this viewing?', ok: 'Cancel viewing', cancel: 'No, keep it', danger: true,
+    intro: <p><b>{l.title}</b><br />{slotLine(l.viewing.start, l.viewing.mins)}. {data.landlord} will be told and the time is freed for others.</p>,
+    fields: [{ name: 'reason', label: 'Reason (optional)', type: 'textarea', height: 80, help: 'Your landlord sees this.' }],
+    submit: async v => { const e = await ctx.run(() => api('POST', `/api/tenant/viewings/${l.viewing.id}/cancel`, { reason: v.reason || '' }), 'Viewing cancelled'); if (!e) reload(); return e; },
+  });
   const enter = justBooked === l.id;
   useEffect(() => { if (enter) justBooked = null; }, [enter]);
   const question = !enq && <Btn kind="secondary" size="md" onClick={() => ask('enquiry')}>Ask a question</Btn>;
@@ -229,8 +236,9 @@ function Act({ l, enq, data, reload }) {
       {l.viewing ? <>
         <h2>Your viewing</h2>
         <Gate tone="ok" title="Viewing booked" className={enter ? 'tm-enter' : ''}>{slotLine(l.viewing.start, l.viewing.mins)}</Gate>
-        <p className="note">{data.landlord} will email you the address. If you can’t make it, reply to their email to cancel.</p>
-        {contact}{question && <Row>{question}</Row>}
+        <p className="note">{data.landlord} will email you the address.</p>
+        <Row>{question}<Btn kind="tertiary" size="md" onClick={cancel}>Cancel viewing</Btn></Row>
+        {contact}
       </> : l.openViewings ? <Booker l={l} data={data} reload={reload} question={question} contact={contact} />
         : <>
           <h2>Viewing</h2>

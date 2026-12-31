@@ -221,6 +221,24 @@ export function makeMarket(db, { outbox, availabilityOf = () => null } = {}) {
     ownLive(user, id);
     return bookViewing(id, { start: body?.start, phone: body?.phone, note: body?.note }, user);
   }
+  // The tenant cancels their own upcoming viewing (Founder, 31 Dec 2026). Only a booked viewing that has not started,
+  // with their current landlord, made with their account or email. The time becomes free again, the landlord is
+  // emailed and it goes in the landlord's activity log. The reason is optional.
+  function tenantCancel(user, bid, body) {
+    if (user?.role !== 'tenant' || !user.tenancy_id) throw notFound();
+    const org = tenantOrg(user);
+    const b = db.get(`SELECT * FROM viewing_bookings WHERE id = ? AND org_id = ? AND (user_id = ? OR lower(email) = ?)`, String(bid || ''), org, user.id, String(user.email || '').toLowerCase());
+    if (!b) throw notFound();
+    if (b.status !== 'booked') throw conflict('This viewing is already cancelled or has happened.');
+    if (b.start_at <= londonStamp()) throw conflict('This viewing has already started, so it can no longer be cancelled here.');
+    const reason = str(body?.reason, 300);
+    db.run(`UPDATE viewing_bookings SET status = 'cancelled', cancel_reason = ?, updated_at = ? WHERE id = ?`, reason ? 'Cancelled by the renter: ' + reason : 'Cancelled by the renter.', now(), b.id);
+    const title = docOf(db.get('SELECT doc FROM listings WHERE id = ?', b.listing_id)).title || 'A home';
+    notifyOwner(db, outbox, b.org_id, 'enquiry', { subject: `Viewing cancelled by ${b.name}: ${title}`, body: `${b.name} cancelled their viewing of "${title}" on ${slotText(b.start_at, b.mins)}.${reason ? ' Their reason: ' + reason : ''} The time is free for others to book.`, dedupe: 'viewing-tenant-cancel:' + b.id });
+    email(b.email, `Viewing cancelled: ${title}`, `You cancelled your viewing of "${title}" on ${slotText(b.start_at, b.mins)}. Your landlord has been told. You can book another time in RentWatch.`, 'viewing-cancel-own:' + b.id, b.org_id);
+    logOrg(b.org_id, b.name, `Viewing of "${title}" on ${slotText(b.start_at, b.mins)} cancelled by the renter, ${b.name}.${reason ? ' Reason: ' + reason : ''}`);
+    return { id: b.id, status: 'cancelled' };
+  }
 
   // The public website's list: live adverts only, with what a visitor needs to decide whether to enquire and the cover
   // photo. Never the landlord's tenancy link, enquiries, drafts or anything private; enquiring needs a tenant account.
@@ -466,5 +484,5 @@ export function makeMarket(db, { outbox, availabilityOf = () => null } = {}) {
     return { ok: true, emailed: status === 'replied' && !!e.email };
   }
 
-  return { tenantMarket, tenantSlots, tenantBook, publicHomes, enquireGuest, addAvailability, removeAvailability, freeSlots, bookViewing, updateBooking, bookingsFor, listBookings, rescheduleSlots, reschedule, cancelBooking, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
+  return { tenantMarket, tenantSlots, tenantBook, tenantCancel, publicHomes, enquireGuest, addAvailability, removeAvailability, freeSlots, bookViewing, updateBooking, bookingsFor, listBookings, rescheduleSlots, reschedule, cancelBooking, create, update, setPhoto, photo, addPhoto, removePhoto, movePhoto, photoById, setStatus, forOwner, market, enquiriesOf, enquire, reply };
 }

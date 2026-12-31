@@ -326,6 +326,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('GET', '/api/tenant/market', ({ user }) => market.tenantMarket(user));
   route('GET', '/api/tenant/market/:id/slots', ({ user, params }) => ({ slots: market.tenantSlots(user, params.id) }));
   route('POST', '/api/tenant/market/:id/viewings', ({ user, params, body }) => ({ ok: true, booking: market.tenantBook(user, params.id, body) }), { bodyLimit: 4096 });
+  route('POST', '/api/tenant/viewings/:id/cancel', ({ user, params, body }) => ({ ok: true, ...market.tenantCancel(user, params.id, body) }), { bodyLimit: 2048 });
   // Email alerts for new homes: create (sends a confirmation email), confirm, and stop.
   route('POST', '/api/public/alerts', ({ body }) => alerts.create(body), { auth: false, bodyLimit: 4 * 1024 });
   route('POST', '/api/public/alerts/confirm', ({ body }) => alerts.confirm(body.token), { auth: false, bodyLimit: 1024 });
