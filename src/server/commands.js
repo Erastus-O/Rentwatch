@@ -996,8 +996,15 @@ export function paidInventory(t, { invId, intent, session, outcome }, ctx) {
 export function cancelInventory(t, body, ctx) {
   const i = findInv(t, body.invId);
   if (i.status !== 'booked') throw conflict('Only a booked inventory can be cancelled.');
-  i.status = 'cancelled'; i.cancelled = { t: now(), reason: str(body.reason, 300) };
-  ctx.audit(`${invLabel(i.type)} on ${whenText(i)} cancelled${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}.`, 'shared');
+  if (ctx.byStaff && !str(body.reason, 300)) throw bad('Give the reason for cancelling the booking. The landlord is told.');
+  i.status = 'cancelled'; i.cancelled = { t: now(), reason: str(body.reason, 300), ...(ctx.byStaff ? { by: 'RentWatch' } : {}) };
+  ctx.audit(`${invLabel(i.type)} on ${whenText(i)} cancelled${ctx.byStaff ? ' by RentWatch' : ''}${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}.`, 'shared');
+  // RentWatch cancelling: a paid booking is refunded in full whatever the day, once a second staff member approves it.
+  if (ctx.byStaff && i.order?.status === 'paid') {
+    i.order.status = 'refund_requested'; i.order.closedAt = now(); i.order.refundKey = 'inv-refund:' + i.id;
+    ctx.audit(`A full refund of ${gbp(i.order.amount)} was requested for the cancelled ${invLabel(i.type).toLowerCase()}. A second RentWatch staff member checks it before it is sent.`);
+    return { refundRequest: { amount: i.order.amount, intent: i.order.intent || null, key: i.order.refundKey, part: 'order' } };
+  }
   // A paid booking cancelled before the day is refunded in full; on the day, the clerk's fee is kept.
   if (i.order?.status === 'paid') {
     const refund = i.date > T0();
@@ -1166,12 +1173,20 @@ export function decideRepairQuote(t, body, ctx) {
 export function cancelRepair(t, body, ctx) {
   const r = findRep(t, body.repId);
   if (!['booked', 'approved'].includes(r.status)) throw conflict('Only a booked repair visit can be cancelled.');
+  const part = r.status === 'approved' ? 'quote' : 'order';
   const o = r.status === 'approved' ? r.quote.order : r.order, v = repairVisit(r);
   const reason = str(body.reason, 300);
+  if (ctx.byStaff && !reason) throw bad('Give the reason for cancelling the visit. The landlord is told.');
   if (r.status === 'approved') { r.status = 'closed'; r.quote.status = 'cancelled'; r.closed = now(); }
-  else { r.status = 'cancelled'; r.cancelled = { t: now(), reason }; }
-  ctx.audit(`Repair visit on ${visitText(v)} cancelled${reason ? ': ' + reason : ''}.`, 'shared');
+  else { r.status = 'cancelled'; r.cancelled = { t: now(), reason, ...(ctx.byStaff ? { by: 'RentWatch' } : {}) }; }
+  ctx.audit(`Repair visit on ${visitText(v)} cancelled${ctx.byStaff ? ' by RentWatch' : ''}${reason ? ': ' + reason : ''}.`, 'shared');
   tellTenantRepair(t, ctx, 'Repair visit cancelled', `The repair visit on ${visitText(v)} has been cancelled. Your landlord will be in touch.`, `rep:${r.id}:cancel:${v.date}`);
+  // RentWatch cancelling: what was paid for this visit is refunded in full, once a second staff member approves it.
+  if (ctx.byStaff && o?.status === 'paid') {
+    o.status = 'refund_requested'; o.closedAt = now(); o.refundKey = 'rep-refund:' + r.id + ':' + v.date;
+    ctx.audit(`A full refund of ${gbp(o.amount)} was requested for the cancelled repair visit. A second RentWatch staff member checks it before it is sent.`);
+    return { refundRequest: { amount: o.amount, intent: o.intent || null, key: o.refundKey, part } };
+  }
   if (o?.status === 'paid') {
     const refund = v.date > T0();
     o.status = refund ? 'refunded' : 'kept'; o.closedAt = now();
@@ -1217,6 +1232,83 @@ export function tenantRepairAttendance(t, body, ctx) {
   r.attendance = { answer, note, t: now(), visit: repairVisit(r).date };
   ctx.audit(answer === 'confirmed' ? `Tenant confirmed access for the repair visit on ${visitText(repairVisit(r))}.` : `Tenant asked to move the repair visit: ${note}`, 'shared');
   notifyOwner(ctx.db, ctx.outbox, t.orgId, 'inventory', { tid: t.id, subject: `Repair: ${t.tenant.name} ${answer === 'confirmed' ? 'confirmed access' : 'asked to move the visit'}`, body: 'Open RentWatch to see the details.', dedupe: `repatt:${r.id}:${r.attendance.t}` });
+}
+
+/* ---------------- RentWatch staff: confirming, moving and refunding bookings ----------------
+   The admin platform's Inventory & repairs section (Founder request, 31 Dec 2026). Staff confirm the slot the landlord
+   chose or move it (with a reason); the tenant is told about a move the same way they were told about the booking.
+   A refund on a booking RentWatch cancelled is settled here once the two-person approval is decided. */
+export function staffScheduleInventory(t, body, ctx) {
+  const i = findInv(t, body.invId);
+  if (i.status !== 'booked') throw conflict('Only a booked inventory can be scheduled.');
+  if (i.order?.status === 'awaiting_payment') throw conflict('This booking is not paid for yet.');
+  const d = date(body.date, 'Choose a valid date.'), time = TIME(body.time);
+  const moved = d !== i.date || time !== i.time, reason = str(body.reason, 300), before = whenText(i);
+  if (moved) {
+    if (d < T0()) throw bad('Choose today or a later date.');
+    if (i.type === 'midterm' && d <= T0()) throw bad("Give the tenant at least 24 hours' notice: choose tomorrow or later.");
+    if (!reason) throw bad('Give the reason for moving the appointment. The landlord and the tenant are told.');
+    (i.history = i.history || []).push({ date: i.date, time: i.time, t: now(), by: ctx.actor, reason });
+    Object.assign(i, { date: d, time, attendance: null });
+  }
+  i.confirmed = { t: now(), by: ctx.actor };
+  ctx.audit(moved ? `${invLabel(i.type)} moved by RentWatch from ${before} to ${whenText(i)}: ${reason}.` : `${invLabel(i.type)} on ${whenText(i)} confirmed by RentWatch.`, 'shared');
+  if (moved && i.tenantInvited && t.status === 'active') tellTenant(t, ctx, `${invLabel(i.type)} moved`, `The ${invLabel(i.type).toLowerCase()} has moved to ${whenText(i)}. Please confirm in RentWatch or ask for another time.`, `inv:${i.id}:${d}:${time}`);
+  return { moved, before, when: whenText(i), label: invLabel(i.type), who: i.clerk ? `${i.clerk.name}${i.clerk.company ? ' (' + i.clerk.company + ')' : ''}` : 'the clerk' };
+}
+
+export function staffScheduleRepair(t, body, ctx) {
+  const r = findRep(t, body.repId);
+  if (!['booked', 'approved'].includes(r.status)) throw conflict('There is no visit booked for this repair.');
+  if ((r.status === 'approved' ? r.quote.order : r.order)?.status === 'awaiting_payment') throw conflict('This visit is not paid for yet.');
+  const v = repairVisit(r), window = oneOf(body.window, REPAIR_WINDOWS.map(x => x[0]), 'Choose a time of day.');
+  const reason = str(body.reason, 300), before = visitText(v);
+  const moved = String(body.date || '') !== v.date || window !== v.window;
+  if (moved) {
+    const d = visitDate(body.date, r.urgency);
+    if (!reason) throw bad('Give the reason for moving the visit. The landlord and the tenant are told.');
+    (r.history = r.history || []).push({ date: v.date, window: v.window, t: now(), by: ctx.actor, reason });
+    Object.assign(r.status === 'approved' ? r.quote.visit : r, { date: d, window });
+    r.attendance = null;
+  }
+  r.confirmed = { t: now(), by: ctx.actor };
+  const nv = repairVisit(r);
+  ctx.audit(moved ? `Repair visit moved by RentWatch from ${before} to ${visitText(nv)}: ${reason}.` : `Repair visit on ${visitText(nv)} confirmed by RentWatch.`, 'shared');
+  if (moved) tellTenantRepair(t, ctx, 'Repair visit moved', `The repair visit about ${repairLabel(r.cat).toLowerCase()} has moved to ${visitText(nv)}.${r.access === 'tenant' ? ' Please confirm you can let them in, or ask for another time, in RentWatch.' : ' They will collect keys, so you do not need to be in, but you can ask for another time in RentWatch.'}`, `rep:${r.id}:${nv.date}:${nv.window}`);
+  return { moved, before, when: visitText(nv), label: `Repair (${repairLabel(r.cat).toLowerCase()})`, who: r.trade ? `${r.trade.name} (${r.trade.company})` : 'the tradesperson' };
+}
+
+// A refund RentWatch owes because its staff cancelled a paid booking (terms B7: always in full, whatever the day). The
+// second person checks the request; they can send it back to be corrected, never decline it (Founder, 31 Dec 2026).
+// outcome: 'refunded' (sent, or simulated where no real payment was taken), 'approved' (approved but not sent: the
+// refunds switch is off, or Stripe did not accept it yet), 'correct' (the second person sent it back to the requester),
+// 'resubmitted' (the requester corrected it; it waits for a second person again). 'refund_refused' is an older state
+// with the same meaning as 'refund_correcting'.
+export const REFUND_OWED = ['refund_requested', 'refund_correcting', 'refund_approved', 'refund_refused'];
+const REFUND_FROM = { refunded: ['refund_requested', 'refund_approved'], approved: ['refund_requested'], correct: ['refund_requested'], resubmitted: ['refund_correcting', 'refund_refused'] };
+export function settleBookingRefund(t, { kind, itemId, part = 'order', outcome, refundId = null, simulated = false, note = '' }, ctx) {
+  const item = kind === 'inventory' ? findInv(t, itemId) : findRep(t, itemId);
+  const o = part === 'quote' ? item.quote?.order : item.order;
+  if (!REFUND_FROM[outcome]) throw bad('Unknown refund outcome.');
+  if (!o || !REFUND_FROM[outcome].includes(o.status)) return { ignored: true };
+  const what = kind === 'inventory' ? invLabel(item.type).toLowerCase() : 'repair visit';
+  const why = str(note, 500);
+  if (outcome === 'refunded') {
+    Object.assign(o, { status: 'refunded', closedAt: now(), ...(refundId ? { refund: refundId } : {}), ...(simulated ? { refundSimulated: true } : {}) });
+    delete o.correction;
+    ctx.audit(`${gbp(o.amount)} refunded for the ${what} RentWatch cancelled${simulated ? ' (demo: no money was taken, so none was sent)' : ''}.`, 'shared');
+  } else if (outcome === 'approved') {
+    o.status = 'refund_approved'; o.refundApprovedAt = now();
+    delete o.correction;
+    ctx.audit(`The full refund of ${gbp(o.amount)} for the cancelled ${what} was approved. It is sent once refunds can be sent${why ? ` (${why})` : ''}.`);
+  } else if (outcome === 'correct') {
+    o.status = 'refund_correcting'; o.correction = { t: now(), reason: why };
+    ctx.audit(`The refund of ${gbp(o.amount)} for the cancelled ${what} was sent back to be corrected${why ? ': ' + why : ''}. The landlord is still refunded in full.`);
+  } else {
+    o.status = 'refund_requested';
+    ctx.audit(`The corrected refund of ${gbp(o.amount)} for the cancelled ${what} is waiting for a second RentWatch staff member again${why ? ': ' + why : ''}.`);
+  }
+  return { status: o.status, amount: o.amount, what };
 }
 
 /* ---------------- rent insurance: policies and claims ----------------

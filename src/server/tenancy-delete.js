@@ -8,14 +8,16 @@
 // a lettings tenancy, a tenant account used for another tenancy, ...) are explained when Delete is pressed.
 //
 // The landlord gives a reason (REASONS; "Other" needs an explanation). One transaction removes the tenancy and its
-// records (rent charges, documents, plans, holds, obligations, invitations, messages, its activity entries, and
-// everything tenant verification holds for it). A tenant account made for this tenancy only is closed: sessions and
+// records (rent charges, documents, plans, holds, obligations, invitations, messages, its activity entries, RentWatch's
+// handling of its inventory and repair bookings with the staff notes on them and on its tenant, and everything tenant
+// verification holds for it). A refund RentWatch still owes on a booking it cancelled keeps the tenancy until it is sent. A tenant account made for this tenancy only is closed: sessions and
 // links ended, sign-in details removed so the email can be invited again, and the tenant gets a short neutral email.
 // After the commit, Stripe is asked to redact any identity session (the sweep retries a failure). One activity entry
 // is kept for the landlord's Activity log in Settings: who, when, the address and the reason (no tenant details), plus
 // a staff audit entry.
 import { bad, conflict, notFound } from './repo.js';
 import { now, contactRestricted } from '../shared/domain.js';
+import { REFUND_OWED } from './commands.js';
 
 const SUPPORT = 'Contact RentWatch support if it was set up by mistake.';
 const OPEN_ORDER = ['awaiting_payment', 'paid', 'kept'];
@@ -28,7 +30,7 @@ const CHANGED = 'This tenancy changed while you were looking at it. Check it aga
 
 const stageOf = t => (t.status === 'active' ? 'active' : t.status === 'draft' || t.status === 'referred' ? 'draft' : 'ended');
 
-export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog = null }) {
+export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog = null, requests = () => null }) {
   const count = (sql, ...a) => Number(db.get(sql, ...a)?.n || 0);
   // Tenant accounts on this tenancy.
   const tenantUsers = t => {
@@ -63,6 +65,8 @@ export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, v
     if (lock) return lock;
     const ended = stageOf(t) === 'ended';
     if (!ended && count('SELECT COUNT(*) AS n FROM ledger WHERE tenancy_id = ?', t.id)) return `Money is recorded on this tenancy\u2019s rent account, so it is kept as a record. ${SUPPORT}`;
+    // A full refund RentWatch owes for a booking it cancelled (terms B7) stays on record until it has been sent.
+    if ([...(t.inventories || []).map(i => i.order), ...(t.repairs || []).flatMap(r => [r.order, r.quote?.order])].some(o => REFUND_OWED.includes(o?.status))) return `RentWatch is refunding you for a booking it cancelled on this tenancy, and the refund hasn\u2019t been sent yet. You can delete the tenancy once it has been sent. ${SUPPORT}`;
     if ((t.inventories || []).some(i => OPEN_ORDER.includes(i.order?.status) && (!ended || i.status === 'booked'))) return 'An inventory booking for this tenancy has been paid for or is waiting for payment. Cancel the booking first (a paid booking cancelled before the day is refunded), then delete the tenancy.';
     if ((t.repairs || []).some(r => ['booked', 'approved'].includes(r.status) || r.order?.status === 'awaiting_payment' || r.quote?.order?.status === 'awaiting_payment')) return 'A repair on this tenancy still has a contractor booked or a payment waiting. Record it as done or cancel it first, then delete the tenancy.';
     if (!ended && (t.repairs || []).some(r => OPEN_ORDER.includes(r.order?.status) || OPEN_ORDER.includes(r.quote?.order?.status))) return `A repair for this tenancy has been paid for, so it is kept as a record. ${SUPPORT}`;
@@ -142,6 +146,10 @@ export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, v
     const docs = Number(db.run('DELETE FROM documents WHERE tenancy_id = ?', t.id).changes);
     // Who opened the tenant's details goes with the tenancy record.
     if (viewLog) viewLog.purge(t.id); else db.run('DELETE FROM tenant_views WHERE tenancy_id = ?', t.id);
+    // RentWatch's handling of its bookings (service_requests) and the staff notes on them go with the tenancy record,
+    // and so do staff notes on its tenant (privacy notice s.8). The staff audit (who opened or changed what) is kept.
+    const svc = requests()?.purgeTenancy(t) || { rows: 0, notes: 0 };
+    const tenantNotes = Number(db.run(`DELETE FROM staff_notes WHERE subject_kind = 'tenant' AND subject_id = ?`, t.id).changes);
     for (const sql of ['DELETE FROM plans WHERE tenancy_id = ?', 'DELETE FROM holds WHERE tenancy_id = ?', 'DELETE FROM obligations WHERE tenancy_id = ?', 'DELETE FROM audit WHERE tenancy_id = ?']) db.run(sql, t.id);
     if (stage === 'ended') db.run(`DELETE FROM outbox WHERE tenancy_id = ?`, t.id);
     const res = db.run('DELETE FROM tenancies WHERE id = ? AND rev = ?', t.id, t.rev);
@@ -151,7 +159,7 @@ export function makeTenancyDelete({ db, repo, outbox, auth, ops, verification, v
     const said = reason.detail ? (reason.code === 'other' ? reason.detail : `${reason.label}: ${reason.detail}`) : reason.label;
     repo.audit({ orgId: t.orgId, tid: t.id, actor: user.name,
       text: `Tenancy at ${t.address || 'a new home'} deleted ${stage === 'ended' ? 'after it ended' : 'before it started'}. Reason: ${said.replace(/[.\s]+$/, '')}.${parts.length ? ' (' + parts.join('; ') + '.)' : ''}` });
-    ops?.audit(user.id, 'tenancy.deleted', t.id, `${stage === 'ended' ? 'ended' : 'draft'} tenancy deleted by the landlord; reason: ${reason.label}${closed ? '; tenant account closed' : ''}`);
+    ops?.audit(user.id, 'tenancy.deleted', t.id, `${stage === 'ended' ? 'ended' : 'draft'} tenancy deleted by the landlord; reason: ${reason.label}${closed ? '; tenant account closed' : ''}${svc.rows || svc.notes || tenantNotes ? `; ${svc.rows} booking handling record(s) and ${svc.notes + tenantNotes} staff note(s) deleted` : ''}`);
     return { result: { deleted: true, id: t.id, accountClosed: closed > 0, tenantTold: told > 0 }, pendingRedaction: ver.pending };
   }
 

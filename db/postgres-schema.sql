@@ -785,7 +785,7 @@ CREATE INDEX IF NOT EXISTS tv_deliveries_tenancy ON tv_deliveries(tenancy_id, at
 CREATE TABLE IF NOT EXISTS sensitive_access (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('customer_request','payment_investigation','safeguarding','legal_request','fraud_check','quality_check')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('customer_request','payment_investigation','safeguarding','legal_request','fraud_check','quality_check','service_fulfilment')),
   ref TEXT, note TEXT, at BIGINT NOT NULL, expires_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sensitive_access_live ON sensitive_access(staff_id, subject_kind, subject_id, expires_at);
@@ -833,6 +833,16 @@ CREATE TABLE IF NOT EXISTS job_runs (
 CREATE INDEX IF NOT EXISTS job_runs_recent ON job_runs(job, started_at);
 CREATE INDEX IF NOT EXISTS job_runs_run ON job_runs(run_id);
 
+-- adminRequests
+CREATE TABLE IF NOT EXISTS service_requests (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('inventory','repair')), item_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, org_id TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new','acknowledged','scheduled','in_progress')),
+  assignee TEXT, acknowledged_at BIGINT, acknowledged_by TEXT, scheduled_at BIGINT, started_at BIGINT, conversation_id TEXT,
+  rev BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS service_requests_tenancy ON service_requests(tenancy_id);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
@@ -853,3 +863,7 @@ ALTER TABLE orgs ADD COLUMN IF NOT EXISTS is_test BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
 ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS purpose TEXT;
 ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS subject_kind TEXT;
+
+-- adminPurposes (Inventory & repairs, 31 Dec 2026: the fulfilment purpose; the app also widens it on start)
+ALTER TABLE sensitive_access DROP CONSTRAINT IF EXISTS sensitive_access_purpose_check;
+ALTER TABLE sensitive_access ADD CONSTRAINT sensitive_access_purpose_check CHECK (purpose IN ('customer_request','payment_investigation','safeguarding','legal_request','fraud_check','quality_check','service_fulfilment'));

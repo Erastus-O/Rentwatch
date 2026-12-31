@@ -9,10 +9,10 @@ const read = f => readFileSync(f, 'utf8');
 const admin = read('web/admin/Admin.jsx'), shared = read('web/admin/shared.jsx'), css = read('web/admin/admin.css');
 const landlords = read('web/admin/sections/landlords.jsx'), tenants = read('web/admin/sections/tenants.jsx');
 
-test('navigation follows the plan: Dashboard, Support, Landlords, Tenants, Developers, Investors, (Lettings), Finance, System; no Analytics yet', () => {
+test('navigation follows the plan: Dashboard, Support, Landlords, Tenants, Inventory & repairs, Developers, Investors, (Lettings), Finance, System; no Analytics yet', () => {
   const nav = admin.slice(admin.indexOf('const NAV = ['), admin.indexOf('];', admin.indexOf('const NAV = [')));
   const keys = [...nav.matchAll(/\['(\w+)', '([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual(keys, ['dashboard', 'support', 'landlords', 'tenants', 'developers', 'investors', 'lettings', 'finance', 'system']);
+  assert.deepEqual(keys, ['dashboard', 'support', 'landlords', 'tenants', 'inventory', 'developers', 'investors', 'lettings', 'finance', 'system']);
   assert.doesNotMatch(nav, /analytics/i, 'Analytics stays hidden until Phase 2');
   assert.match(admin, /const menuOf = m => NAV\.filter\(\(\[k\]\) => OPEN_TO_ALL\.includes\(k\) \|\| \(m\.sections \|\| \[\]\)\.includes\(k\)\)/, 'items come from the server’s sections');
   for (const old of ['today', 'queue', 'approvals', 'people', 'developments', 'controls', 'rent']) assert.match(admin, new RegExp(`\\b${old}: `), `#${old} redirects`);

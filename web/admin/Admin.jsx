@@ -14,13 +14,14 @@ import { Landlords, Signups } from './sections/landlords.jsx';
 import { Tenants, Tenancies } from './sections/tenants.jsx';
 import { Dashboard, DashboardSkeleton } from './sections/dashboard.jsx';
 import { SupportSection } from './sections/support.jsx';
+import { Inventory } from './sections/inventory.jsx';
 import { SearchBox, SearchPage } from './sections/search.jsx';
 import { Lettings } from './lettings.jsx';
 
 // Navigation (admin platform plan, section 2.1): one item per job, each shown only to the roles that may use it (the
 // server sends `sections` and enforces the same rule). Analytics arrives in Phase 2 and stays hidden until then.
 const NAV = [
-  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['support', 'Support', 'Inbox'], ['landlords', 'Landlords', 'Building2'], ['tenants', 'Tenants', 'Users'],
+  ['dashboard', 'Dashboard', 'LayoutDashboard'], ['support', 'Support', 'Inbox'], ['landlords', 'Landlords', 'Building2'], ['tenants', 'Tenants', 'Users'], ['inventory', 'Inventory & repairs', 'ClipboardCheck'],
   ['developers', 'Developers', 'Building'], ['investors', 'Investors', 'TrendingUp'], ['lettings', 'Lettings', 'ClipboardList'], ['finance', 'Finance', 'Wallet'], ['system', 'System', 'SlidersHorizontal'],
 ];
 const OPEN_TO_ALL = ['dashboard'];
@@ -190,7 +191,7 @@ export default function Admin() {
   const searchable = (me.can || []).includes('search.global');
   const allowed = page === 'account' || (page === 'search' && searchable) || (page === 'tenancies' && (me.can || []).includes('tenancies.list')) || nav.some(([k]) => k === navOf(page));
   const title = page === 'account' ? 'Change password' : page === 'search' ? 'Search' : page === 'signups' ? 'Landlords' : page === 'tenancies' ? 'Tenants' : (NAV.find(p => p[0] === page) || NAV[0])[1];
-  const views = { dashboard: Dashboard, support: SupportSection, landlords: Landlords, signups: Signups, tenants: Tenants, tenancies: Tenancies, developers: Developments, investors: Investors, lettings: Lettings, finance: Finance, system: Controls, search: SearchPage };
+  const views = { dashboard: Dashboard, support: SupportSection, inventory: Inventory, landlords: Landlords, signups: Signups, tenants: Tenants, tenancies: Tenancies, developers: Developments, investors: Investors, lettings: Lettings, finance: Finance, system: Controls, search: SearchPage };
   const View = page === 'account' ? Account : allowed ? views[page] || Dashboard : null;
   const held = me.held?.length && ['developers', 'investors', 'lettings'].includes(page) && me.held.includes(page);
   return (
@@ -213,7 +214,7 @@ export default function Admin() {
       <main className="ad-main">
         <div className="ad-head"><h1>{title}</h1>{searchable && <SearchBox key={page === 'search' ? location.hash : 'box'} />}</div>
         {held ? <p className="ad-test" role="note"><b>Held back on production.</b> Customers can't use this area yet; staff see records only.</p> : null}
-        {View ? <View me={me} key={page === 'landlords' || page === 'tenants' ? `${page}/${route().id || ''}` : page === 'support' || page === 'system' ? `${page}/${route().id || ''}/${route().tab || ''}` : location.hash} /> : <p className="ad-err">Your role doesn't include this section.</p>}
+        {View ? <View me={me} key={page === 'landlords' || page === 'tenants' || page === 'inventory' ? `${page}/${route().id || ''}` : page === 'support' || page === 'system' ? `${page}/${route().id || ''}/${route().tab || ''}` : location.hash} /> : <p className="ad-err">Your role doesn't include this section.</p>}
       </main>
     </div>
   );

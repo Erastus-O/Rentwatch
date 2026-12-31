@@ -121,7 +121,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // landlord's own rules (a verification email, a tenant invitation) for a staff action.
   // Each scheduled step writes job_runs (src/server/schedule.js, src/server/admin/health.js).
   const jobs = makeJobs(db, { clock: now, log });
-  const admin = makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv, demo, clock: now, sealer, jobs, log,
+  const admin = makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv, demo, clock: now, sealer, jobs, log, repo, commands: C, stripe, documents,
     // Customers read staff replies in the app: the app's address (the website project's own address is not the app).
     appUrl: process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || ''), hooks: {
     sendNow: () => sendNow(),
@@ -175,7 +175,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     ? makeVerification(db, { repo, ops, outbox, auth, billing, docKey: verifyKey, demo, appLink: hash => `${appUrl}/app#${hash}`, ctxFor: (u, t) => ctxFor(u, t), identity, ...(identityOpt.settings ? { identitySettings: identityOpt.settings } : {}),
       payments, settings, journeyAdapters: verificationJourney || {} }) : null;
   // Deleting a tenancy that isn't active and has no payment record (src/server/tenancy-delete.js).
-  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog });
+  const tenancyDelete = makeTenancyDelete({ db, repo, outbox, auth, ops, verification, viewLog, requests: () => admin.requests });
   // The landlord dashboard (src/server/dashboard.js). inventoryDue is defined with the views below.
   const dashboard = makeDashboard({ db, repo, wallet, settings, tenancyDelete, inventoryDue: t => inventoryDue(t, documents.list(t.id)) });
   // The first month's rent of a full-journey tenancy goes through the existing rent payment, before the account opens.
@@ -966,7 +966,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/partner-applications/:id/status', ({ staff: s, params, body }) => con.decidePartner(s, params.id, body.status));
   sroute('GET', '/api/v1/ops/investors', ({ staff: s }) => con.investorsView(s));
   sroute('POST', '/api/v1/ops/investors/unsubscribe', ({ staff: s, body }) => con.unsubscribeInvestor(s, body.email));
-  sroute('GET', '/api/v1/ops/finance', ({ staff: s }) => con.finance(s));
+  // Finance also lists every refund RentWatch still owes on a booking it cancelled, until it is sent (Inventory & repairs).
+  sroute('GET', '/api/v1/ops/finance', ({ staff: s }) => ({ ...con.finance(s), bookingRefunds: admin.requests?.refundsOwed() ?? [] }));
   sroute('POST', '/api/v1/ops/cases', ({ staff: s, body }) => con.openSupportCase(s, body));
   sroute('GET', '/api/v1/ops/staff', ({ staff: s }) => con.staffList(s));
   sroute('POST', '/api/v1/ops/staff', ({ staff: s, body }) => con.addStaff(s, body));

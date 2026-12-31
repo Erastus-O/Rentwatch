@@ -466,6 +466,32 @@ export function makeSupport(db, { ops, outbox, sealer = { seal: x => x, open: x 
     return { ...r, matched: kind };
   }
 
+  // Staff start a conversation with a landlord about one of their records (admin Inventory & repairs: a booking). The
+  // first message is a staff reply: shown in the landlord's Help and emailed through the outbox. Then it works like any
+  // other conversation (waiting on the customer until they answer).
+  async function startWith(s, { user, subject, body, topic = 'other', note = '' } = {}) {
+    need(ops, s, 'support.reply');
+    if (!user || !kindOf(user)) throw bad('This record has no account to write to.');
+    const subj = clean(subject, SUBJECT_MAX);
+    if (!subj) throw bad('Give the conversation a subject.');
+    if (subj.length > SUBJECT_MAX) throw bad(`Keep the subject under ${SUBJECT_MAX} characters.`);
+    const text = clean(body, BODY_MAX);
+    if (!text) throw bad('Write the message first.');
+    if (text.length > BODY_MAX) throw bad(`Keep a message under ${BODY_MAX.toLocaleString('en-GB')} characters.`);
+    const t = clock(), id = 'conv_' + uid(), ref = newRef(), mid = 'msg_' + uid(), kind = kindOf(user);
+    db.tx(() => {
+      db.run(`INSERT INTO support_conversations (id, ref, channel, customer_kind, user_id, org_id, tenancy_id, topic, subject, status, priority, team, assignee, first_replied_at, created_at, updated_at)
+        VALUES (?,?, 'email', ?,?,?,?,?,?, 'waiting_customer', 'P3', 'support', ?,?,?,?)`, id, ref, kind, user.id, user.org_id || null, user.tenancy_id || null, TOPICS[topic] ? topic : 'other', subj, s.id, t, t, t);
+      const oid = outbox.enqueue({ orgId: user.org_id || null, kind: 'supportReply', channel: 'email', recipient: user.email, subject: `${subj} [${ref}]`,
+        body: `RentWatch support wrote to you about “${subj}” (${ref}):\n\n${text}\n\nRead the conversation and reply in RentWatch: ${appUrl}/app#help`, dedupe: `support-reply:${mid}` });
+      db.run('INSERT INTO support_messages (id, conversation_id, author_kind, author_id, vis, body, outbox_id, created_at) VALUES (?,?,?,?,?,?,?,?)', mid, id, 'staff', s.id, 'public', text, oid, t);
+      if (note) msg(id, 'system', s.id, 'internal', String(note).slice(0, 300));
+    });
+    ops.audit(s.id, 'conversation.staff_start', id, `${ref} · ${text.length} characters · emailed`, null, { subjectKind: 'conversation' });
+    await hooks.sendNow?.();
+    return { id, ref };
+  }
+
   // Counts for the dashboard and the needs-attention list (team-scoped like the inbox).
   function attention(s) {
     if (!can(s, 'support.read')) return null;
@@ -493,5 +519,5 @@ export function makeSupport(db, { ops, outbox, sealer = { seal: x => x, open: x 
 
   const exists = id => !!db.get('SELECT id FROM support_conversations WHERE id = ?', id);
   const byRef = ref => db.get('SELECT id FROM support_conversations WHERE ref = ?', ref);
-  return { customerList, customerGet, customerCreate, customerReply, list, detail, reply, note, assign, setStatus, setPriority, setTags, escalate, logEmail, attention, forRecord, markBreaches, retentionSweep, exists, byRef };
+  return { customerList, customerGet, customerCreate, customerReply, list, detail, reply, note, assign, setStatus, setPriority, setTags, escalate, logEmail, startWith, attention, forRecord, markBreaches, retentionSweep, exists, byRef };
 }

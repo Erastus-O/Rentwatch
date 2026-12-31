@@ -381,13 +381,16 @@ export function usePurposeLoad(path) {
   useEffect(() => { load(); }, [load]);
   return { ...st, load };
 }
-const PURPOSE_HELP = { customer_request: 'The customer asked us for help', payment_investigation: 'A payment, refund or dispute needs checking', safeguarding: 'Someone may be at risk', legal_request: 'A court, police or subject access request', fraud_check: 'Signs of fraud or account takeover', quality_check: 'Checking our own work' };
-export function PurposePrompt({ subjectKind, subjectId, what, purposes, onDone, onCancel }) {
-  const [v, setV] = useState({ purpose: '', ref: '', note: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+const PURPOSE_HELP = { service_fulfilment: 'Arranging or carrying out this booking', customer_request: 'The customer asked us for help', payment_investigation: 'A payment, refund or dispute needs checking', safeguarding: 'Someone may be at risk', legal_request: 'A court, police or subject access request', fraud_check: 'Signs of fraud or account takeover', quality_check: 'Checking our own work' };
+// `suggested` (from the server's 428): a prefilled purpose and reference, so the usual case is one click (Inventory &
+// repairs: "inventory or repair booking" with the booking's reference). Staff can still choose another purpose.
+export function PurposePrompt({ subjectKind, subjectId, what, purposes, suggested = null, onDone, onCancel }) {
+  const [v, setV] = useState({ purpose: suggested?.purpose || '', ref: suggested?.ref || '', note: '' }), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const submit = async e => {
     e.preventDefault(); setErr('');
     if (!v.purpose) return setErr('Choose why you need it.');
     if (v.purpose === 'customer_request' && !v.ref.trim()) return setErr('Give the case or conversation reference for this support request.');
+    if (v.purpose === 'service_fulfilment' && !v.ref.trim()) return setErr('Give the booking reference (INV-… or REP-…).');
     setBusy(true);
     try { await api('POST', '/api/v1/ops/access', { subjectKind, subjectId, ...v }); onDone(); } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -399,7 +402,7 @@ export function PurposePrompt({ subjectKind, subjectId, what, purposes, onDone, 
       <Select label="Reason" placeholder="Choose a reason" value={v.purpose} onValueChange={x => setV(s => ({ ...s, purpose: x }))}>
         {Object.entries(purposes || {}).map(([k, l]) => <Option key={k} value={k} label={l.charAt(0).toUpperCase() + l.slice(1)}>{l.charAt(0).toUpperCase() + l.slice(1)}{PURPOSE_HELP[k] ? ` · ${PURPOSE_HELP[k]}` : ''}</Option>)}
       </Select>
-      <Input label={v.purpose === 'customer_request' ? 'Case or conversation reference (required)' : 'Case or conversation reference (optional)'} value={v.ref} onChange={e => setV(s => ({ ...s, ref: e.target.value }))} />
+      <Input label={v.purpose === 'service_fulfilment' ? 'Booking reference (required)' : v.purpose === 'customer_request' ? 'Case or conversation reference (required)' : 'Case or conversation reference (optional)'} value={v.ref} onChange={e => setV(s => ({ ...s, ref: e.target.value }))} />
       <Input label="Note (optional, staff only)" value={v.note} onChange={e => setV(s => ({ ...s, note: e.target.value }))} />
       <Err>{err}</Err>
       <div className="ad-actions"><Button type="submit" size="sm" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Opening…">Open for 30 minutes</Pending></Button>{onCancel && <Button size="sm" variant="tertiary" type="button" onClick={onCancel}>Cancel</Button>}</div>

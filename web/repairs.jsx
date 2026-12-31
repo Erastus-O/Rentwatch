@@ -336,7 +336,7 @@ export function RepairFlow({ homes, done, pre }) {
 }
 
 /* ---------- one repair ---------- */
-const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full (cancelled before the day)', kept: 'Fee kept (cancelled on the day)', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid' };
+const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full', kept: 'Fee kept (cancelled on the day)', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid', refund_requested: 'RentWatch cancelled it: a full refund is on its way', refund_correcting: 'RentWatch cancelled it: a full refund is on its way', refund_approved: 'RentWatch cancelled it: the full refund is approved and will be sent; we’ll email you when it is', refund_refused: 'RentWatch cancelled it: a full refund is on its way' };
 // A tenant's report that hasn't been booked: what they said, and the two ways forward.
 function ReportDetail({ ctx, t, r, back }) {
   const raised = fT(r.reported.t);

@@ -103,7 +103,7 @@ const payState = i => i.order?.status || 'none';
 const SORTS = [['soon', 'Upcoming first, then newest'], ['newest', 'Newest date first'], ['oldest', 'Oldest date first'], ['home', 'Home, A to Z']];
 const EMPTY = { status: [], type: [], props: [], pay: [], from: '', to: '', sort: 'soon' };
 const STATE_TAG = { upcoming: ['Upcoming', 't-info'], overdue: ['Overdue', 't-red'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
-const PAY_TAG = { paid: ['Paid', 't-ok'], refunded: ['Refunded', 't-info'], kept: ['Fee kept', 't-mute'] };
+const PAY_TAG = { paid: ['Paid', 't-ok'], refunded: ['Refunded', 't-info'], kept: ['Fee kept', 't-mute'], refund_requested: ['Refund on its way', 't-info'], refund_correcting: ['Refund on its way', 't-info'], refund_approved: ['Refund approved', 't-info'], refund_refused: ['Refund on its way', 't-info'], awaiting_payment: ['Awaiting payment', 't-info'], unpaid: ['Not paid', 't-mute'] };
 const toggle = (list, k) => (list.includes(k) ? list.filter(x => x !== k) : [...list, k]);
 const when = i => (i.status === 'completed' ? i.completed : i.date) || '';
 
@@ -406,7 +406,7 @@ function InventoryList({ ctx, homes, add }) {
 }
 
 /* ---------- one inventory: every detail, its payment and its report ---------- */
-const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full (cancelled before the day)', kept: 'Fee kept (cancelled on the day)' };
+const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full', kept: 'Fee kept (cancelled on the day)', refund_requested: 'RentWatch cancelled it: a full refund is on its way', refund_correcting: 'RentWatch cancelled it: a full refund is on its way', refund_approved: 'RentWatch cancelled it: the full refund is approved and will be sent; we’ll email you when it is', refund_refused: 'RentWatch cancelled it: a full refund is on its way', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid' };
 function InventoryDetail({ ctx, t, i, back }) {
   const { go } = ctx;
   const st = invState(i), o = i.order, open = st === 'upcoming' || st === 'overdue';
@@ -419,7 +419,7 @@ function InventoryDetail({ ctx, t, i, back }) {
           <Btn kind="link" icon="ArrowLeft" iconPosition="left" onClick={back}>Back</Btn>
           <h1>{invLabel(i.type)}</h1>
           <p className="sub">{t.address} · {fD(when(i))}{i.status === 'booked' ? ` at ${i.time}` : ''}</p>
-          <Row className="tight inv-tags"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}{o && <Tag c={PAY_TAG[o.status][1]}>{`${PAY_TAG[o.status][0]} ${gbp(o.amount)}`}</Tag>}</Row>
+          <Row className="tight inv-tags"><Tag c={STATE_TAG[st][1]}>{STATE_TAG[st][0]}</Tag>{i.status === 'completed' ? responseTag(i) : i.status === 'booked' ? attendanceTag(i) : null}{o && <Tag c={(PAY_TAG[o.status] || ['', 't-info'])[1]}>{`${(PAY_TAG[o.status] || [o.status])[0]} ${gbp(o.amount)}`}</Tag>}</Row>
         </div>
         {open && <Row>
           <Btn kind="primary" size="md" onClick={() => completeDialog(ctx, t, i)}>Record report</Btn>
@@ -451,7 +451,7 @@ function InventoryDetail({ ctx, t, i, back }) {
             ['Paid with', (INV_PAY.find(m => m[0] === o.method) || [, o.method])[1]],
             ['Reference', o.ref],
             ['Paid', fT(o.paidAt)],
-            ['Status', PAY_TEXT[o.status] + (o.closedAt ? `, ${fT(o.closedAt)}` : '')],
+            ['Status', (PAY_TEXT[o.status] || o.status) + (o.closedAt ? `, ${fT(o.closedAt)}` : '')],
           ]} /> : <Note>Booked before payments were taken in RentWatch.</Note>}
           {o?.simulated && <Note>Demo payment: no money was taken.</Note>}
         </Panel>
