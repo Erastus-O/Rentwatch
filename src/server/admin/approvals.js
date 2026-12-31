@@ -55,7 +55,8 @@ export function makeApprovals(db, { ops, clock = now }) {
       case 'booking_refund': {
         sentence = `Refund ${gbp(p.amount)} to ${p.landlord || 'the landlord'} for the ${p.what || 'booking'} RentWatch cancelled at ${String(p.address || 'a tenancy').split(',')[0]}.`;
         facts.push(['What changes', p.provider === 'stripe' ? 'The full amount goes back to the landlord’s card or bank through Stripe (test mode) once the refunds switch is on; until then it is recorded as approved, not sent. It can’t be undone after Stripe accepts it.' : 'This booking was simulated (no money was taken), so approving records it as refunded and nothing is sent.'],
-          ['Amount', gbp(p.amount)], ['Booking', p.ref || '—'], ['Paid through', p.provider === 'stripe' ? 'Stripe, test mode' : 'Simulated (demo)']);
+          ['Amount', gbp(p.amount)], ['Booking', p.ref || '—'], ['Paid through', p.provider === 'stripe' ? 'Stripe, test mode' : 'Simulated (demo)'],
+          ['If something is wrong', 'Send it back to the requester to correct (for example the wrong booking or a duplicate), with the reason. When RentWatch cancels, the landlord is always refunded in full (terms B7), so this refund can’t be declined.']);
         records.push({ label: `${p.ref || 'Booking'} in Inventory & repairs`, href: `#inventory/${encodeURIComponent(p.requestId || '')}` });
         break;
       }
@@ -111,6 +112,8 @@ export function makeApprovals(db, { ops, clock = now }) {
           : 'Stays waiting until a second person approves or refuses it. It doesn’t expire.',
       approvedBy: a.approved_by ? staffName(a.approved_by) : null, decidedAt: a.decided_at ? Number(a.decided_at) : null,
       decisionNote: a.status === 'rejected' ? (J(a.result)?.reason || null) : null,
+      // A staff-cancellation refund is never refused: the second person sends it back to be corrected.
+      ...(a.kind === 'booking_refund' ? { refuseLabel: 'Send back to correct', refusePrompt: 'What needs correcting? (the requester sees this; the landlord is still refunded in full)', refusedLabel: 'Sent back to correct' } : {}),
     };
   }
 

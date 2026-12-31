@@ -17,17 +17,25 @@
 // - The landlord's contact details need a purpose window ("inventory or repair booking", prefilled with the booking's
 //   reference; one click). The tenant's only where the tenant lets the visitor in, behind the same prompt, and the
 //   opening shows in the tenant's audit log ("RentWatch staff: Opened your details (inventory or repair booking)").
+// - Opening a tenant's repair photo or inventory report from a booking needs inventory.manage (not finance's read
+//   access) and writes the tenant's audit log ("Opened your repair photo (inventory or repair booking)", "Opened your
+//   check-in report: <file> (inventory or repair booking)") as well as the staff audit.
 // - Moving a slot and cancelling need a reason; the landlord is emailed through the outbox, the tenant as the
-//   landlord's own flow does. A refund on a booking RentWatch cancels is a two-person action (`booking_refund`, the
-//   approvers of `refund`), sent through the same Stripe refund call the landlord's cancel uses, and only while the
-//   `refunds` switch is on in test mode. Without a real payment (demo bookings) the approval records it as refunded.
+//   landlord's own flow does. A refund on a booking RentWatch cancels is always made in full (terms B7; Founder,
+//   31 Dec 2026). It is a two-person action (`booking_refund`, the approvers of `refund`) that guards the amount and the
+//   payment: the second person approves it or sends it back to the requester to correct ("refund needs correcting",
+//   with their reason); nothing declines it. It is sent through the same Stripe refund call the landlord's cancel uses,
+//   and only while the `refunds` switch is on in test mode; otherwise it is "approved, not sent", the landlord is told it
+//   is approved and will be sent, and it stays in Needs attention and Finance until someone with inventory.refund sends
+//   it (the landlord is emailed again). Without a real payment (demo bookings) the approval records it as refunded.
 // - Acknowledge targets (proposed, staffed hours Mon–Fri 09:00–17:30 London as the support inbox): urgent repairs
 //   4 staffed hours, everything else 1 staffed day, from when the booking is paid.
-import { bad, notFound, conflict } from '../repo.js';
+import { bad, notFound, conflict, HttpError } from '../repo.js';
 import { now, fD, T0, isISODate, INV_TYPES, invLabel, REPAIR_CATS, repairLabel, windowLabel, repairVisit } from '../../shared/domain.js';
 import { need, can } from './policy.js';
 import { parseList, runList } from './lists.js';
 import { mask, FULFIL_LABEL } from './privacy.js';
+import { TENANT_KINDS, docLabel } from '../documents.js';
 import { dueFor } from './support.js';
 
 export const SCHEMA = `
@@ -46,8 +54,13 @@ export const ACK_PRIORITY = { urgent: 'P1', standard: 'P2' };
 export const DEFINITION = 'Inventory bookings and repair requests that are paid for and not yet acknowledged. Target: urgent repairs within 4 staffed hours, everything else within 1 staffed day (Mon–Fri 09:00–17:30 London), from when the booking was paid.';
 export const STATUSES = ['new', 'acknowledged', 'scheduled', 'in_progress', 'completed', 'cancelled', 'closed', 'awaiting_payment', 'awaiting_landlord'];
 const OPEN = new Set(['new', 'acknowledged', 'scheduled', 'in_progress']);
-const PAYMENTS = ['paid', 'unpaid', 'refund_pending', 'refunded', 'refund_refused', 'kept', 'none'];
-const PAY_OF = { paid: 'paid', awaiting_payment: 'unpaid', unpaid: 'unpaid', refunded: 'refunded', kept: 'kept', refund_requested: 'refund_pending', refund_approved: 'refund_pending', refund_refused: 'refund_refused' };
+// Payment states shown to staff. A staff-cancellation refund is never refused: refund_pending (waiting for a second
+// person), refund_correcting (sent back to the requester; older 'refund_refused' records mean the same), refund_approved
+// (approved, not sent yet), refunded.
+const PAYMENTS = ['paid', 'unpaid', 'refund_pending', 'refund_correcting', 'refund_approved', 'refunded', 'kept', 'none'];
+const PAY_OF = { paid: 'paid', awaiting_payment: 'unpaid', unpaid: 'unpaid', refunded: 'refunded', kept: 'kept', refund_requested: 'refund_pending', refund_correcting: 'refund_correcting', refund_refused: 'refund_correcting', refund_approved: 'refund_approved' };
+const OWED = new Set(['refund_pending', 'refund_correcting', 'refund_approved']);
+const lowerFirst = x => String(x).charAt(0).toLowerCase() + String(x).slice(1);
 const TYPES = [...INV_TYPES.map(x => x[0]), ...REPAIR_CATS.map(x => x[0])];
 const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '');
 const json = s => { try { return JSON.parse(s); } catch { return {}; } };
@@ -123,7 +136,8 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
       id, kind, itemId: it.id, tenancyId: ten.id, orgId: ten.orgId, ref: (kind === 'repair' ? it.ref : it.order?.ref) || (kind === 'inventory' ? 'INV-' : 'REP-') + String(it.id).slice(0, 8).toUpperCase(),
       type: kind === 'inventory' ? it.type : it.cat, typeLabel: kind === 'inventory' ? invLabel(it.type) : repairLabel(it.cat), urgency,
       address: ten.address, postcode: ten.postcode, landlord: org?.name || 'Landlord', test: !!Number(org?.is_test), status, stage: st?.stage || 'new',
-      payment: { status: order ? PAY_OF[order.status] || order.status : 'none', amount: order?.amount ?? null, simulated: !!order?.simulated, provider: order ? (order.provider === 'stripe' ? `Stripe (${paymentEnv} mode)` : 'Simulated (no money taken)') : null },
+      payment: { status: order ? PAY_OF[order.status] || order.status : 'none', amount: order?.amount ?? null, simulated: !!order?.simulated, provider: order ? (order.provider === 'stripe' ? `Stripe (${paymentEnv} mode)` : 'Simulated (no money taken)') : null,
+        ...(order && ['refund_correcting', 'refund_refused'].includes(order.status) ? { correction: order.correction?.reason || order.refundNote || null } : {}) },
       slot, receivedAt, ackDue, sla, acknowledgedAt: st?.acknowledged_at ? Number(st.acknowledged_at) : null,
       assignee: st?.assignee ? { id: st.assignee, name: names[st.assignee] || 'Staff', you: st.assignee === s?.id } : null,
       tenantReported: !!it.reported, attendance: it.attendance?.answer || null, conversationId: st?.conversation_id || null, rev: st ? Number(st.rev) : 1, // a booking nobody has handled yet is at revision 1 (the row made on first action)
@@ -205,6 +219,7 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
     const open = OPEN.has(row.status), manage = can(s, 'inventory.manage');
     const order = currentOrder(row.kind, it);
     const paid = !order || ['paid'].includes(order.status);
+    const refund = refundOf(s, row, order);
     return {
       ...shape(row),
       request: row.kind === 'inventory'
@@ -221,6 +236,7 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
       landlordSummary: { orgId: row.orgId, name: org?.name || '', owner: own?.name || null, email: own ? mask(own.email) : null, phone: phoneOf(row.orgId, own) ? '•••• ' + String(phoneOf(row.orgId, own)).replace(/\s/g, '').slice(-3) : null, business: org?.business_name || null },
       tenantAccess: tenantGivesAccess(row.kind, it),
       files: docsFor(row.kind, it, ten.id),
+      refund,
       timeline: timeline(row.kind, it, row.id),
       conversation: conv ? { id: conv.id, ref: conv.ref, subject: conv.subject, status: conv.status, visible: ops.canSeeTeam(s, conv.team) } : null,
       conversations: support?.forRecord(s, { orgId: row.orgId })?.slice(0, 5) ?? null,
@@ -230,6 +246,8 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
         acknowledge: manage && row.status === 'new', assign: manage && open, schedule: manage && open && paid && !!row.slot, start: manage && open && row.status !== 'in_progress' && paid,
         complete: manage && open && paid, cancel: manage && (open || row.status === 'awaiting_payment'),
         link: manage && can(s, 'support.read'), converse: manage && can(s, 'support.reply') && !!own,
+        openFiles: manage, // a tenant's photos and reports: the people who arrange the booking, not finance
+        correctRefund: !!refund?.canCorrect, sendRefund: !!refund?.canSend,
       },
     };
   }
@@ -263,15 +281,22 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
     return load(null).some(x => x.row.ref.toUpperCase() === r && (kind === 'landlord' ? x.row.orgId === subjectId : kind === 'tenant' && x.row.tenancyId === subjectId && tenantGivesAccess(x.row.kind, x.it)));
   }
 
-  // A photo the tenant added, or a report: staff open it for the booking. Recorded; a tenant's photo also shows in the
-  // tenant's audit log.
+  // A photo the tenant added, or a report: staff who arrange the booking open it (inventory.manage; finance reads the
+  // booking but not the tenant's files). Recorded in the staff audit; a tenant's document (their repair photo, or an
+  // inventory report the tenant can see) also shows in the tenant's audit log, as privacy notice s.6 says.
+  const tenantLine = (d, name) => (d.kind.startsWith('repairphoto-') ? `Opened your repair photo (${FULFIL_LABEL})`
+    : TENANT_KINDS.includes(d.kind) ? `Opened your ${lowerFirst(docLabel(d.kind))}: ${name} (${FULFIL_LABEL})` : null);
   function file(s, id, docId) {
-    need(ops, s, 'inventory.read');
+    need(ops, s, 'inventory.manage');
     const { row, it, ten } = find(s, id);
     const f = docsFor(row.kind, it, ten.id).find(d => d.id === docId);
     if (!f) throw notFound();
-    const d = db.get('SELECT name, mime, data FROM documents WHERE id = ?', docId);
-    if (f.kind === 'photo') viewLog?.staff(s, ten.id, `Opened your repair photo (${FULFIL_LABEL})`);
+    const d = db.get('SELECT kind, name, mime, data FROM documents WHERE id = ?', docId);
+    const line = tenantLine(d, d.name);
+    if (line) {
+      viewLog?.staff(s, ten.id, line);
+      ops.audit(s.id, 'request.file', ten.id, `${row.ref} · ${f.kind}: ${f.name} · ${FULFIL_LABEL}`, null, { subjectKind: 'tenant' });
+    }
     ops.audit(s.id, 'request.file', row.id, `${f.kind}: ${f.name}`, null, { subjectKind: 'request' });
     return { name: d.name, mime: d.mime, data: d.data };
   }
@@ -363,11 +388,7 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
     const fn = row.kind === 'inventory' ? C.cancelInventory : C.cancelRepair;
     const r = repo.mutate(row.tenancyId, t => fn(t, { [row.kind === 'inventory' ? 'invId' : 'repId']: row.itemId, reason: why }, ctxFor(t, s)));
     let action = null;
-    if (r?.refundRequest) {
-      const what = row.kind === 'inventory' ? row.typeLabel.toLowerCase() : `repair visit (${row.typeLabel.toLowerCase()})`;
-      action = ops.request(s, 'booking_refund', { requestId: row.id, tenancyId: row.tenancyId, itemId: row.itemId, kind: row.kind, part: r.refundRequest.part, key: r.refundRequest.key,
-        amount: r.refundRequest.amount, ref: row.ref, what, address: row.address, landlord: row.landlord, orgId: row.orgId, provider: r.refundRequest.intent ? 'stripe' : 'simulated' }, `Cancelled by RentWatch: ${why}`);
-    }
+    if (r?.refundRequest) action = ops.request(s, 'booking_refund', refundPayload(row, r.refundRequest), `Cancelled by RentWatch: ${why}`);
     const money = r?.refundRequest ? `\n\nYou paid £${(r.refundRequest.amount / 100).toFixed(2)} for it. We're refunding it in full; you'll get another email when the refund is sent.` : '';
     const emailed = tellLandlord(row, `${row.kind === 'inventory' ? row.typeLabel : 'Repair visit'} cancelled`, `We've had to cancel the ${row.kind === 'inventory' ? row.typeLabel.toLowerCase() : 'repair visit'} at ${row.address}${row.slot ? ` on ${row.slot.label}` : ''}.\n\nWhy: ${why}${money}`, `svc-cancel:${row.id}`);
     ops.audit(s.id, 'request.cancel', row.id, `${row.ref} · ${why.slice(0, 200)}${action ? ` · refund waiting for approval (${action.id})` : ''}${emailed ? ' · landlord emailed' : ''}`, null, { subjectKind: 'request' });
@@ -393,28 +414,123 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
     return { ok: true, conversationId: c.id, ref: c.ref };
   }
 
-  /* ---------- refunds (two people) ---------- */
+  /* ---------- refunds (two people; never declined) ---------- */
+  const whatOf = row => (row.kind === 'inventory' ? row.typeLabel.toLowerCase() : `repair visit (${row.typeLabel.toLowerCase()})`);
+  // The action's payload. The amount is always the full amount of the order (terms B7); nobody types it.
+  const refundPayload = (row, rr) => ({ requestId: row.id, tenancyId: row.tenancyId, itemId: row.itemId, kind: row.kind, part: rr.part, key: rr.key,
+    amount: rr.amount, ref: row.ref, what: whatOf(row), address: row.address, landlord: row.landlord, orgId: row.orgId, provider: rr.intent ? 'stripe' : 'simulated' });
   const orderOf = (t, p) => { const list = p.kind === 'inventory' ? t.inventories : t.repairs; const it = (list || []).find(x => x.id === p.itemId); return p.part === 'quote' ? it?.quote?.order : it?.order; };
-  const settle = (p, outcome, extra = {}) => repo.mutate(p.tenancyId, t => C.settleBookingRefund(t, { kind: p.kind, itemId: p.itemId, part: p.part, outcome, ...extra }, ctxFor(t, null)));
+  const partOf = (row, it, o) => (row.kind === 'repair' && it.quote?.order && o === it.quote.order ? 'quote' : 'order');
+  const settle = (p, outcome, extra = {}, s = null) => repo.mutate(p.tenancyId, t => C.settleBookingRefund(t, { kind: p.kind, itemId: p.itemId, part: p.part, outcome, ...extra }, ctxFor(t, s)));
+  const lastAction = rid => db.get(`SELECT * FROM ops_actions WHERE kind = 'booking_refund' AND payload LIKE ? ORDER BY created_at DESC LIMIT 1`, `%"requestId":"${rid}"%`);
+  // Whether an approved refund can go to Stripe now (the refunds switch, Stripe set up, test mode only).
+  const canSubmit = () => !!stripe?.enabled && ops.isOn('refunds') && paymentEnv === 'test';
+  const money = p => `£${(p / 100).toFixed(2)}`;
+  const tellApproved = p => tellLandlord({ orgId: p.orgId, tenancyId: p.tenancyId, ref: p.ref }, 'Refund approved',
+    `We've approved the full refund of ${money(p.amount)} for the cancelled ${p.what} at ${p.address}. It hasn't been sent yet: we'll send it to the card or account you paid with, and email you again when it has been sent.`, `svc-refund-approved:${p.requestId}`);
+  const tellSent = (p, simulated) => tellLandlord({ orgId: p.orgId, tenancyId: p.tenancyId, ref: p.ref }, 'Refund sent',
+    `We've refunded ${money(p.amount)} for the cancelled ${p.what} at ${p.address}.${simulated ? ' This booking was a demo, so no money was taken and none was sent.' : ' It usually reaches you within 5 to 10 working days.'}`, `svc-refund:${p.requestId}`);
+  // Stripe refunds with the booking's own idempotency key, so a retry never refunds twice.
+  async function submit(p, o) {
+    const re = await stripe.refund(o.intent, o.amount, { key: p.key || o.refundKey });
+    settle(p, 'refunded', { refundId: re?.id || null });
+    return re?.id || null;
+  }
+
+  // What the booking page shows about a refund RentWatch owes, and who may act on it.
+  function refundOf(s, row, o) {
+    if (!o || !OWED.has(PAY_OF[o.status])) return null;
+    const a = lastAction(row.id), names = staffNames();
+    const state = PAY_OF[o.status];
+    const mine = !!a && a.requested_by === s?.id;
+    return {
+      state, amount: o.amount,
+      correction: state === 'refund_correcting' ? { reason: o.correction?.reason || o.refundNote || null, at: o.correction?.t || (a?.decided_at ? Number(a.decided_at) : null), by: a?.approved_by ? names[a.approved_by] || 'Staff' : null } : null,
+      requestedBy: a ? (mine ? 'You' : names[a.requested_by] || 'Staff') : null, actionId: a?.id || null,
+      approvedAt: state === 'refund_approved' ? o.refundApprovedAt || (a?.decided_at ? Number(a.decided_at) : null) : null,
+      submittable: state === 'refund_approved' ? (!o.intent || canSubmit()) : null,
+      canCorrect: state === 'refund_correcting' && can(s, 'inventory.manage') && (mine || !a || ops.has(s, 'manager')),
+      canSend: state === 'refund_approved' && can(s, 'inventory.refund') && (!o.intent || canSubmit()),
+    };
+  }
+
+  // The requester (or a manager) corrects a refund the second person sent back, and asks again. The amount stays the
+  // full amount of the order.
+  async function correctRefund(s, id, { note } = {}) {
+    need(ops, s, 'inventory.manage');
+    const why = String(note || '').trim().slice(0, 500);
+    if (!why) throw bad('Say what you checked or corrected. The second person sees it.');
+    const { row, it } = find(s, id);
+    const o = currentOrder(row.kind, it);
+    if (!o || !['refund_correcting', 'refund_refused'].includes(o.status)) throw conflict('This refund is not waiting to be corrected.');
+    const a = lastAction(row.id);
+    if (a && a.requested_by !== s.id && !ops.has(s, 'manager')) throw new HttpError(403, 'The person who asked for this refund corrects it, or a manager.');
+    const part = partOf(row, it, o), key = o.refundKey || (a ? JSON.parse(a.payload).key : null) || `${row.kind === 'inventory' ? 'inv' : 'rep'}-refund:${row.itemId}`;
+    const p = refundPayload(row, { part, key, amount: o.amount, intent: o.intent || null });
+    settle(p, 'resubmitted', { note: why }, s);
+    const action = ops.request(s, 'booking_refund', p, `Corrected and asked again: ${why}`);
+    ops.audit(s.id, 'request.refund', row.id, `${row.ref} · corrected and asked again (${action.id}) · ${why.slice(0, 200)}`, null, { subjectKind: 'request' });
+    return { ok: true, refundAction: action.id };
+  }
+
+  // Send a refund that was approved while it couldn't be sent (the refunds switch was off, or Stripe didn't accept it).
+  async function sendRefund(s, id) {
+    need(ops, s, 'inventory.refund');
+    const { row, it } = find(s, id);
+    const o = currentOrder(row.kind, it);
+    if (!o || o.status !== 'refund_approved') throw conflict('Only an approved refund that has not been sent yet can be sent.');
+    const a = lastAction(row.id);
+    const p = { ...(a ? JSON.parse(a.payload) : {}), ...refundPayload(row, { part: partOf(row, it, o), key: o.refundKey || (a ? JSON.parse(a.payload).key : null), amount: o.amount, intent: o.intent || null }) };
+    let state;
+    if (!o.intent) { settle(p, 'refunded', { simulated: true }, s); state = 'refunded'; }
+    else {
+      if (!canSubmit()) throw conflict('Refunds can’t be sent now: the refunds switch is off, or this server is not in Stripe test mode. It stays approved, not sent.');
+      try { await submit(p, o); state = 'submitted'; }
+      catch (e) { ops.audit(s.id, 'request.refund', row.id, `${row.ref} · send failed · ${String(e.message).slice(0, 200)}`, null, { subjectKind: 'request' }); throw new HttpError(502, `Stripe didn’t accept the refund: ${e.message}. It stays approved, not sent.`); }
+    }
+    tellSent(p, state === 'refunded');
+    ops.audit(s.id, 'request.refund', row.id, `${row.ref} · ${state === 'refunded' ? 'recorded refunded (no real payment)' : 'sent'}`, null, { subjectKind: 'request' });
+    return done({ ok: true, state });
+  }
+
   ops.onApproved('booking_refund', async (p, { approvedBy }) => {
     const t = repo.load(p.tenancyId), o = t && orderOf(t, p);
     if (!o || o.status !== 'refund_requested') return { state: 'skipped', note: 'The refund is no longer waiting.' };
     let result;
     if (!o.intent) { settle(p, 'refunded', { simulated: true }); result = { state: 'refunded', note: 'No real payment was taken (simulated booking), so nothing was sent to Stripe.' }; }
-    else if (!stripe?.enabled || !ops.isOn('refunds') || paymentEnv !== 'test') { settle(p, 'approved'); result = { state: 'approved', note: 'Refund submission is switched off. Approved, not sent.' }; }
+    else if (!canSubmit()) { settle(p, 'approved'); result = { state: 'approved', note: 'Refund submission is switched off. Approved, not sent: it stays in Needs attention and Finance until it is sent.' }; }
     else {
-      const re = await stripe.refund(o.intent, o.amount, { key: p.key });
-      settle(p, 'refunded', { refundId: re?.id || null });
-      result = { state: 'submitted', refund: re?.id || null };
+      // Stripe not accepting it doesn't undo the approval: it stays approved, not sent, and can be sent again.
+      try { result = { state: 'submitted', refund: await submit(p, o) }; }
+      catch (e) { settle(p, 'approved', { note: `Stripe didn't accept it: ${String(e.message).slice(0, 200)}` }); result = { state: 'approved', note: `Stripe didn't accept the refund (${e.message}). Approved, not sent.` }; }
     }
-    if (result.state !== 'approved') tellLandlord({ orgId: p.orgId, tenancyId: p.tenancyId, ref: p.ref }, 'Refund sent', `We've refunded £${(p.amount / 100).toFixed(2)} for the cancelled ${p.what} at ${p.address}.${result.state === 'refunded' ? ' This booking was a demo, so no money was taken and none was sent.' : ' It usually reaches you within 5 to 10 working days.'}`, `svc-refund:${p.requestId}`);
+    if (result.state === 'approved') tellApproved(p); else tellSent(p, result.state === 'refunded');
     ops.audit(approvedBy, 'request.refund', p.requestId, `${p.ref} · ${result.state}`, null, { subjectKind: 'request' });
     await sendNow?.();
     return result;
   }, {
     precheck: p => { const t = repo.load(p.tenancyId), o = t && orderOf(t, p); if (!o || o.status !== 'refund_requested') throw conflict('This refund is no longer waiting for approval.'); },
-    onRejected: (p, { rejectedBy, reason }) => { settle(p, 'refused', { note: reason }); ops.audit(rejectedBy, 'request.refund', p.requestId, `${p.ref} · refused${reason ? ` · ${reason}` : ''}`, null, { subjectKind: 'request' }); },
+    // Refusing never declines the refund: it goes back to the requester to correct, with the reason.
+    onRejected: (p, { rejectedBy, reason }) => { settle(p, 'correct', { note: reason }); ops.audit(rejectedBy, 'request.refund', p.requestId, `${p.ref} · sent back to be corrected${reason ? ` · ${reason}` : ''}`, null, { subjectKind: 'request' }); },
   });
+
+  // Every refund RentWatch still owes on a booking (Finance): waiting, sent back, approved not sent.
+  function refundsOwed() {
+    return load(null).map(x => x.row).filter(r => OWED.has(r.payment.status))
+      .map(r => ({ id: r.id, ref: r.ref, what: r.typeLabel, address: String(r.address).split(',')[0], landlord: r.landlord, amount: r.payment.amount, state: r.payment.status, correction: r.payment.correction || null, test: r.test, href: `#inventory/${encodeURIComponent(r.id)}` }));
+  }
+
+  // With the tenancy (inside tenancy-delete's transaction): RentWatch's handling rows for its bookings and the staff
+  // notes on those bookings (privacy notice s.8: deleted with the tenancy's records).
+  function purgeTenancy(t) {
+    const ids = new Set(db.all('SELECT id FROM service_requests WHERE tenancy_id = ?', t.id).map(r => r.id));
+    for (const i of t.inventories || []) ids.add('inv_' + i.id);
+    for (const r of t.repairs || []) ids.add('rep_' + r.id);
+    let notes = 0;
+    for (const rid of ids) notes += Number(db.run(`DELETE FROM staff_notes WHERE subject_kind = 'request' AND subject_id = ?`, rid).changes);
+    const rows = Number(db.run('DELETE FROM service_requests WHERE tenancy_id = ?', t.id).changes);
+    return { rows, notes };
+  }
 
   /* ---------- dashboard ---------- */
   // Needs attention: new requests (late after their acknowledge target: error), and open bookings whose visit date has
@@ -428,18 +544,21 @@ export function makeRequests(db, { ops, privacy, repo, commands: C, stripe = nul
       if (r.status === 'new') items.push({ key: `request:${r.id}`, kind: 'request', tone: r.sla === 'late' ? 'error' : 'warning', at: r.ackDue, atKind: 'due', title,
         why: r.sla === 'late' ? 'Not acknowledged within its target' : r.urgency === 'urgent' ? 'New urgent repair, not acknowledged' : 'New request, not acknowledged', detail: `${r.landlord}${r.urgency === 'urgent' ? ' · urgent' : ''}`, href });
       else if (r.sla === 'visit_passed') items.push({ key: `request:${r.id}`, kind: 'request', tone: 'warning', at: null, title, why: 'Visit date passed, not completed', detail: r.landlord, href });
+      // A refund RentWatch owes stays here until it is sent.
+      if (r.payment.status === 'refund_correcting') items.push({ key: `refund:${r.id}`, kind: 'request', tone: 'error', at: null, title, why: 'Refund sent back to be corrected', detail: `${r.landlord}${r.payment.correction ? ` · ${r.payment.correction}` : ''}`, href });
+      else if (r.payment.status === 'refund_approved') items.push({ key: `refund:${r.id}`, kind: 'request', tone: 'warning', at: null, title, why: 'Refund approved, not sent yet', detail: r.landlord, href });
     }
     return { new: rows.filter(r => r.status === 'new').length, late: rows.filter(r => r.sla === 'late').length, any: rows.length > 0, items };
   }
 
   const exists = id => { try { find(null, id); return true; } catch { return false; } };
-  return { list, detail, landlordContact, tenantContact, fulfilRef, file, acknowledge, assign, schedule, start, complete, cancel, link, converse, attention, exists };
+  return { list, detail, landlordContact, tenantContact, fulfilRef, file, acknowledge, assign, schedule, start, complete, cancel, link, converse, correctRefund, sendRefund, refundsOwed, purgeTenancy, attention, exists };
 }
 
 const ACTION_WORDS = {
   'request.acknowledge': 'Acknowledged', 'request.assign': 'Assigned', 'request.confirm': 'Slot confirmed to the landlord', 'request.reschedule': 'Moved',
   'request.start': 'Marked in progress', 'request.complete': 'Completed', 'request.cancel': 'Cancelled', 'request.link_conversation': 'Conversation linked',
   'request.start_conversation': 'Conversation started with the landlord', 'request.landlord_contact': "Opened the landlord's contact details",
-  'request.tenant_contact': "Opened the tenant's contact details", 'request.file': 'Opened a file', 'request.refund': 'Refund decision',
+  'request.tenant_contact': "Opened the tenant's contact details", 'request.file': 'Opened a file', 'request.refund': 'Refund',
 };
 

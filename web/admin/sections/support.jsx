@@ -276,7 +276,7 @@ export function Approvals({ me }) {
   const [view, setView] = useState('pending');
   const q = useLoad(`/api/v1/ops/approvals?status=${view}`), { data, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
-  const decide = async (a, decision, reason) => { setE2(''); setMsg(''); await api('POST', `/api/v1/ops/approvals/${a.id}/decide`, { decision, reason }); setForm(null); setMsg(decision === 'approved' ? `Approved: ${a.sentence}` : `Refused: ${a.sentence}`); load(); };
+  const decide = async (a, decision, reason) => { setE2(''); setMsg(''); await api('POST', `/api/v1/ops/approvals/${a.id}/decide`, { decision, reason }); setForm(null); setMsg(decision === 'approved' ? `Approved: ${a.sentence}` : `${a.refusedLabel || 'Refused'}: ${a.sentence}`); load(); };
   return (<section>
     <div className="ad-inbox-head">
       <p className="ad-muted">Actions that need a second authorised person. You can't approve your own request.</p>
@@ -286,7 +286,7 @@ export function Approvals({ me }) {
     <Wait q={q} label="approvals"><ApprovalSkeleton /></Wait>
     {data && (data.items.length ? <ul className="ad-approvals">{data.items.map(a => (
       <li key={a.id}>
-        <div className="ad-appr-head"><h3>{a.sentence}</h3>{view !== 'pending' && <Tag tone={a.status === 'rejected' ? 'error' : a.status === 'failed' ? 'warning' : 'success'}>{a.status === 'rejected' ? 'Refused' : label('status', a.status)}</Tag>}</div>
+        <div className="ad-appr-head"><h3>{a.sentence}</h3>{view !== 'pending' && <Tag tone={a.status === 'rejected' ? 'error' : a.status === 'failed' ? 'warning' : 'success'}>{a.status === 'rejected' ? a.refusedLabel || 'Refused' : label('status', a.status)}</Tag>}</div>
         <p className="ad-muted">{a.kindLabel} · asked by {a.mine ? 'you' : a.requestedBy} · {when(a.requestedAt)}</p>
         <dl className="ad-facts">
           <div><dt>Their reason</dt><dd>{a.reason}</dd></div>
@@ -296,9 +296,9 @@ export function Approvals({ me }) {
             : <div><dt>Decided</dt><dd>{a.approvedBy} · {when(a.decidedAt)}{a.decisionNote ? <div>Reason: {a.decisionNote}</div> : null}</dd></div>}
         </dl>
         {view === 'pending' && (a.canDecide ? (form?.id === a.id
-          ? <ReasonForm label={form.decision === 'rejected' ? 'Why refuse? (the requester sees this)' : ''} fields={form.decision === 'rejected' ? [] : [{ name: 'reason', label: 'Note (optional)' }]} submitLabel={form.decision === 'rejected' ? 'Refuse' : 'Approve'} onCancel={() => setForm(null)}
+          ? <ReasonForm label={form.decision === 'rejected' ? a.refusePrompt || 'Why refuse? (the requester sees this)' : ''} fields={form.decision === 'rejected' ? [] : [{ name: 'reason', label: 'Note (optional)' }]} submitLabel={form.decision === 'rejected' ? a.refuseLabel || 'Refuse' : 'Approve'} onCancel={() => setForm(null)}
             onSubmit={v => { if (form.decision === 'approved') return decide(a, 'approved', v.reason); return decide(a, 'rejected', v.reason); }} />
-          : <div className="ad-actions"><Button size="sm" variant="secondary" onClick={() => setForm({ id: a.id, decision: 'approved' })}>Approve</Button><Button size="sm" variant="tertiary" onClick={() => setForm({ id: a.id, decision: 'rejected' })}>Refuse</Button></div>)
+          : <div className="ad-actions"><Button size="sm" variant="secondary" onClick={() => setForm({ id: a.id, decision: 'approved' })}>Approve</Button><Button size="sm" variant="tertiary" onClick={() => setForm({ id: a.id, decision: 'rejected' })}>{a.refuseLabel || 'Refuse'}</Button></div>)
           : <p className="ad-muted">{a.mine ? 'Your request: a colleague decides it.' : `Needs one of: ${a.whoCanApprove.map(r => label('role', r)).join(', ')}.`}</p>)}
       </li>))}</ul>
       : <p className="ad-muted ad-empty">{view === 'pending' ? 'Nothing waiting for a second person.' : 'No decisions yet.'}</p>)}

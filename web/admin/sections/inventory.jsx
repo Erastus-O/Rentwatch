@@ -12,8 +12,10 @@ import { api, when, date, gbp, label, Tag, Err, Ok, Text, Bone, Tiles, useLoad, 
 
 export const REQ_STATUS = { new: 'New', acknowledged: 'Acknowledged', scheduled: 'Scheduled', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled', closed: 'Closed by landlord', awaiting_payment: 'Awaiting payment', awaiting_landlord: 'With the landlord' };
 const STATUS_TONE = { new: 'info', acknowledged: 'neutral', scheduled: 'info', in_progress: 'warning', completed: 'success', cancelled: 'neutral', closed: 'neutral', awaiting_payment: 'warning', awaiting_landlord: 'neutral' };
-const PAY = { paid: 'Paid', unpaid: 'Unpaid', refund_pending: 'Refund waiting for approval', refunded: 'Refunded', refund_refused: 'Refund refused', kept: 'Fee kept', none: 'No payment' };
-const PAY_TONE = { paid: 'success', unpaid: 'warning', refund_pending: 'warning', refunded: 'info', refund_refused: 'error', kept: 'neutral', none: 'neutral' };
+// A refund RentWatch owes after cancelling is never refused: it waits for a second person, goes back to be corrected,
+// or is approved and waits to be sent.
+const PAY = { paid: 'Paid', unpaid: 'Unpaid', refund_pending: 'Refund waiting for approval', refund_correcting: 'Refund needs correcting', refund_approved: 'Refund approved, not sent', refunded: 'Refunded', kept: 'Fee kept', none: 'No payment' };
+const PAY_TONE = { paid: 'success', unpaid: 'warning', refund_pending: 'warning', refund_correcting: 'error', refund_approved: 'warning', refunded: 'info', kept: 'neutral', none: 'neutral' };
 const INV_TYPES = [['checkin', 'Check-in inventory'], ['midterm', 'Mid-tenancy check'], ['checkout', 'Check-out inventory']];
 const REPAIR_CATS = [['plumbing', 'Plumbing and leaks'], ['heating', 'Heating and hot water'], ['electrical', 'Electrics'], ['damp', 'Damp and mould'], ['appliance', 'Appliances'], ['doors', 'Doors, windows and locks'], ['outside', 'Roof, gutters and outside'], ['other', 'Something else']];
 const WINDOWS = [['am', 'Morning, 8am to 12pm'], ['pm', 'Afternoon, 12pm to 5pm']];
@@ -178,6 +180,7 @@ function Request({ id, me }) {
             onSubmit={v => post('cancel', { reason: v.reason }, res => (res.refundAction ? 'Cancelled. The landlord was emailed, and the full refund waits for a second person under Support → Approvals.' : 'Cancelled. The landlord was emailed.'))} />}
           {r.can.cancel && r.payment.status === 'paid' && <p className="ad-muted">Cancelling refunds the landlord in full once a second person (finance or reviewer) approves it.</p>}
         </section>}
+        {r.refund && <Refund r={r} post={post} safe={safe} form={form} setForm={setForm} />}
         <section>
           <h3 className="ad-h3">Conversation</h3>
           {r.conversation ? <p className="ad-inline ad-case-link">{r.conversation.visible ? <a href={href('support', 'inbox', r.conversation.id)}>{r.conversation.ref}: {r.conversation.subject}</a> : `${r.conversation.ref}: ${r.conversation.subject}`}</p>
@@ -194,6 +197,31 @@ function Request({ id, me }) {
       </aside>
     </div>
   </>);
+}
+
+// A refund RentWatch owes on a booking it cancelled: always in full (terms B7). Sent back by the second person: the
+// requester corrects it and asks again. Approved while it couldn't be sent: send it once refunds can be sent.
+function Refund({ r, post, safe, form, setForm }) {
+  const f = r.refund;
+  return (<section>
+    <h3 className="ad-h3">Refund</h3>
+    <dl className="ad-facts">
+      <div><dt>Amount</dt><dd className="ad-num">{gbp(f.amount)} (in full)</dd></div>
+      <div><dt>State</dt><dd><PayTag p={{ status: f.state }} /></dd></div>
+      {f.requestedBy && <div><dt>Asked for by</dt><dd>{f.requestedBy}</dd></div>}
+      {f.correction && <div><dt>Sent back</dt><dd>{f.correction.by ? `${f.correction.by} · ` : ''}{f.correction.at ? when(f.correction.at) : ''}{f.correction.reason ? <div className="ad-wrap">Reason: {f.correction.reason}</div> : null}</dd></div>}
+      {f.approvedAt && <div><dt>Approved</dt><dd>{when(f.approvedAt)}</dd></div>}
+    </dl>
+    {f.state === 'refund_pending' && <p className="ad-muted">Waiting for a second person under Support → Approvals.</p>}
+    {f.state === 'refund_correcting' && <p className="ad-muted">The landlord is still refunded in full. {r.can.correctRefund ? 'Check or correct it, then ask again.' : 'The person who asked for it (or a manager) corrects it and asks again.'}</p>}
+    {f.state === 'refund_approved' && <p className="ad-muted">{f.submittable ? 'Approved, not sent yet. The landlord was told it will be sent.' : 'Approved, not sent: refunds can’t be sent now (the refunds switch is off). The landlord was told it will be sent; it stays in Needs attention and Finance until it is.'}</p>}
+    {(r.can.correctRefund || r.can.sendRefund) && <div className="ad-actions ad-panel-actions">
+      {r.can.correctRefund && <Button size="sm" variant="secondary" onClick={() => setForm(form === 'refund' ? null : 'refund')}>Correct and ask again</Button>}
+      {r.can.sendRefund && <Button size="sm" variant="secondary" onClick={() => safe(post('refund/send', {}, 'Refund sent. The landlord was emailed.'))}>Send the refund</Button>}
+    </div>}
+    {form === 'refund' && <ReasonForm label="What did you check or correct? (the second person sees this)" submitLabel="Ask again" onCancel={() => setForm(null)}
+      onSubmit={v => post('refund/correct', { note: v.reason }, 'Asked again. A second person approves it under Support → Approvals.')} />}
+  </section>);
 }
 
 // The landlord's contact details: masked until a purpose window is open (prefilled: one click), then shown and recorded.
@@ -244,11 +272,12 @@ function Files({ r }) {
   };
   return (<section className="ad-req-sec">
     <h3 className="ad-h3">{r.kind === 'inventory' ? 'Report file' : 'Photos and reports'}</h3>
-    {r.files.length ? <ul className="ad-plain ad-files">{r.files.map(f => <li key={f.id}><Button size="sm" variant="tertiary" onClick={() => openFile(f)}><Icon name={f.mime.startsWith('image/') ? 'Image' : 'FileText'} size="sm" aria-hidden="true" /> {f.name}</Button> <span className="ad-muted">{f.kind === 'photo' ? 'Photo from the tenant' : `Report · ${f.by}`} · {when(f.at)}</span></li>)}</ul>
+    {r.files.length ? <ul className="ad-plain ad-files">{r.files.map(f => <li key={f.id}>{r.can.openFiles ? <Button size="sm" variant="tertiary" onClick={() => openFile(f)}><Icon name={f.mime.startsWith('image/') ? 'Image' : 'FileText'} size="sm" aria-hidden="true" /> {f.name}</Button> : <span>{f.name}</span>} <span className="ad-muted">{f.kind === 'photo' ? 'Photo from the tenant' : `Report · ${f.by}`} · {when(f.at)}</span></li>)}</ul>
       : <p className="ad-muted">{r.kind === 'inventory' ? 'No report attached yet. Attach it when you mark the inventory completed.' : 'No photos. Tenants can add photos to a repair they reported.'}</p>}
+    {r.files.length > 0 && !r.can.openFiles && <p className="ad-muted">Your role doesn't include opening tenants' photos and reports. The people who arrange bookings open them.</p>}
     <Err>{err}</Err>
     {view && <figure className="ad-file-view">{view.mime.startsWith('image/') ? <img src={view.src} alt={`${view.name}, from the ${r.kind === 'repair' ? 'repair' : 'inventory'}`} /> : <a href={view.src} download={view.name}>Download {view.name}</a>}
-      <figcaption className="ad-muted">{view.name} · opening it was recorded{view.kind === 'photo' ? ", and shows in the tenant's audit log" : ''}. <Button size="sm" variant="tertiary" onClick={() => setView(null)}>Close</Button></figcaption></figure>}
+      <figcaption className="ad-muted">{view.name} · opening it was recorded{view.kind === 'photo' || r.kind === 'inventory' ? ", and shows in the tenant's audit log" : ''}. <Button size="sm" variant="tertiary" onClick={() => setView(null)}>Close</Button></figcaption></figure>}
   </section>);
 }
 

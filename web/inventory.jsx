@@ -103,7 +103,7 @@ const payState = i => i.order?.status || 'none';
 const SORTS = [['soon', 'Upcoming first, then newest'], ['newest', 'Newest date first'], ['oldest', 'Oldest date first'], ['home', 'Home, A to Z']];
 const EMPTY = { status: [], type: [], props: [], pay: [], from: '', to: '', sort: 'soon' };
 const STATE_TAG = { upcoming: ['Upcoming', 't-info'], overdue: ['Overdue', 't-red'], completed: ['Completed', 't-ok'], cancelled: ['Cancelled', 't-mute'] };
-const PAY_TAG = { paid: ['Paid', 't-ok'], refunded: ['Refunded', 't-info'], kept: ['Fee kept', 't-mute'], refund_requested: ['Refund on its way', 't-info'], refund_approved: ['Refund on its way', 't-info'], refund_refused: ['Refund under review', 't-mute'], awaiting_payment: ['Awaiting payment', 't-info'], unpaid: ['Not paid', 't-mute'] };
+const PAY_TAG = { paid: ['Paid', 't-ok'], refunded: ['Refunded', 't-info'], kept: ['Fee kept', 't-mute'], refund_requested: ['Refund on its way', 't-info'], refund_correcting: ['Refund on its way', 't-info'], refund_approved: ['Refund approved', 't-info'], refund_refused: ['Refund on its way', 't-info'], awaiting_payment: ['Awaiting payment', 't-info'], unpaid: ['Not paid', 't-mute'] };
 const toggle = (list, k) => (list.includes(k) ? list.filter(x => x !== k) : [...list, k]);
 const when = i => (i.status === 'completed' ? i.completed : i.date) || '';
 
@@ -406,7 +406,7 @@ function InventoryList({ ctx, homes, add }) {
 }
 
 /* ---------- one inventory: every detail, its payment and its report ---------- */
-const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full', kept: 'Fee kept (cancelled on the day)', refund_requested: 'RentWatch cancelled it: a full refund is on its way', refund_approved: 'RentWatch cancelled it: a full refund is on its way', refund_refused: 'Refund under review: RentWatch will contact you', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid' };
+const PAY_TEXT = { paid: 'Paid', refunded: 'Refunded in full', kept: 'Fee kept (cancelled on the day)', refund_requested: 'RentWatch cancelled it: a full refund is on its way', refund_correcting: 'RentWatch cancelled it: a full refund is on its way', refund_approved: 'RentWatch cancelled it: the full refund is approved and will be sent; we’ll email you when it is', refund_refused: 'RentWatch cancelled it: a full refund is on its way', awaiting_payment: 'Waiting for payment', unpaid: 'Not paid' };
 function InventoryDetail({ ctx, t, i, back }) {
   const { go } = ctx;
   const st = invState(i), o = i.order, open = st === 'upcoming' || st === 'overdue';

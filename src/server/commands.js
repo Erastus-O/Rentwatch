@@ -1001,9 +1001,9 @@ export function cancelInventory(t, body, ctx) {
   ctx.audit(`${invLabel(i.type)} on ${whenText(i)} cancelled${ctx.byStaff ? ' by RentWatch' : ''}${i.cancelled.reason ? ': ' + i.cancelled.reason : ''}.`, 'shared');
   // RentWatch cancelling: a paid booking is refunded in full whatever the day, once a second staff member approves it.
   if (ctx.byStaff && i.order?.status === 'paid') {
-    i.order.status = 'refund_requested'; i.order.closedAt = now();
-    ctx.audit(`A full refund of ${gbp(i.order.amount)} was requested for the cancelled ${invLabel(i.type).toLowerCase()}. A second RentWatch staff member approves it before it is sent.`);
-    return { refundRequest: { amount: i.order.amount, intent: i.order.intent || null, key: 'inv-refund:' + i.id, part: 'order' } };
+    i.order.status = 'refund_requested'; i.order.closedAt = now(); i.order.refundKey = 'inv-refund:' + i.id;
+    ctx.audit(`A full refund of ${gbp(i.order.amount)} was requested for the cancelled ${invLabel(i.type).toLowerCase()}. A second RentWatch staff member checks it before it is sent.`);
+    return { refundRequest: { amount: i.order.amount, intent: i.order.intent || null, key: i.order.refundKey, part: 'order' } };
   }
   // A paid booking cancelled before the day is refunded in full; on the day, the clerk's fee is kept.
   if (i.order?.status === 'paid') {
@@ -1183,9 +1183,9 @@ export function cancelRepair(t, body, ctx) {
   tellTenantRepair(t, ctx, 'Repair visit cancelled', `The repair visit on ${visitText(v)} has been cancelled. Your landlord will be in touch.`, `rep:${r.id}:cancel:${v.date}`);
   // RentWatch cancelling: what was paid for this visit is refunded in full, once a second staff member approves it.
   if (ctx.byStaff && o?.status === 'paid') {
-    o.status = 'refund_requested'; o.closedAt = now();
-    ctx.audit(`A full refund of ${gbp(o.amount)} was requested for the cancelled repair visit. A second RentWatch staff member approves it before it is sent.`);
-    return { refundRequest: { amount: o.amount, intent: o.intent || null, key: 'rep-refund:' + r.id + ':' + v.date, part } };
+    o.status = 'refund_requested'; o.closedAt = now(); o.refundKey = 'rep-refund:' + r.id + ':' + v.date;
+    ctx.audit(`A full refund of ${gbp(o.amount)} was requested for the cancelled repair visit. A second RentWatch staff member checks it before it is sent.`);
+    return { refundRequest: { amount: o.amount, intent: o.intent || null, key: o.refundKey, part } };
   }
   if (o?.status === 'paid') {
     const refund = v.date > T0();
@@ -1278,22 +1278,35 @@ export function staffScheduleRepair(t, body, ctx) {
   return { moved, before, when: visitText(nv), label: `Repair (${repairLabel(r.cat).toLowerCase()})`, who: r.trade ? `${r.trade.name} (${r.trade.company})` : 'the tradesperson' };
 }
 
+// A refund RentWatch owes because its staff cancelled a paid booking (terms B7: always in full, whatever the day). The
+// second person checks the request; they can send it back to be corrected, never decline it (Founder, 31 Dec 2026).
 // outcome: 'refunded' (sent, or simulated where no real payment was taken), 'approved' (approved but not sent: the
-// refunds switch is off), 'refused' (the second person said no).
+// refunds switch is off, or Stripe did not accept it yet), 'correct' (the second person sent it back to the requester),
+// 'resubmitted' (the requester corrected it; it waits for a second person again). 'refund_refused' is an older state
+// with the same meaning as 'refund_correcting'.
+export const REFUND_OWED = ['refund_requested', 'refund_correcting', 'refund_approved', 'refund_refused'];
+const REFUND_FROM = { refunded: ['refund_requested', 'refund_approved'], approved: ['refund_requested'], correct: ['refund_requested'], resubmitted: ['refund_correcting', 'refund_refused'] };
 export function settleBookingRefund(t, { kind, itemId, part = 'order', outcome, refundId = null, simulated = false, note = '' }, ctx) {
   const item = kind === 'inventory' ? findInv(t, itemId) : findRep(t, itemId);
   const o = part === 'quote' ? item.quote?.order : item.order;
-  if (!o || !['refund_requested', 'refund_approved'].includes(o.status)) return { ignored: true };
+  if (!REFUND_FROM[outcome]) throw bad('Unknown refund outcome.');
+  if (!o || !REFUND_FROM[outcome].includes(o.status)) return { ignored: true };
   const what = kind === 'inventory' ? invLabel(item.type).toLowerCase() : 'repair visit';
+  const why = str(note, 500);
   if (outcome === 'refunded') {
     Object.assign(o, { status: 'refunded', closedAt: now(), ...(refundId ? { refund: refundId } : {}), ...(simulated ? { refundSimulated: true } : {}) });
+    delete o.correction;
     ctx.audit(`${gbp(o.amount)} refunded for the ${what} RentWatch cancelled${simulated ? ' (demo: no money was taken, so none was sent)' : ''}.`, 'shared');
   } else if (outcome === 'approved') {
-    o.status = 'refund_approved';
-    ctx.audit(`The refund of ${gbp(o.amount)} for the cancelled ${what} was approved. It is sent once refunds are switched on.`);
+    o.status = 'refund_approved'; o.refundApprovedAt = now();
+    delete o.correction;
+    ctx.audit(`The full refund of ${gbp(o.amount)} for the cancelled ${what} was approved. It is sent once refunds can be sent${why ? ` (${why})` : ''}.`);
+  } else if (outcome === 'correct') {
+    o.status = 'refund_correcting'; o.correction = { t: now(), reason: why };
+    ctx.audit(`The refund of ${gbp(o.amount)} for the cancelled ${what} was sent back to be corrected${why ? ': ' + why : ''}. The landlord is still refunded in full.`);
   } else {
-    o.status = 'refund_refused';
-    ctx.audit(`The refund of ${gbp(o.amount)} for the cancelled ${what} was not approved${note ? ': ' + note : ''}.`);
+    o.status = 'refund_requested';
+    ctx.audit(`The corrected refund of ${gbp(o.amount)} for the cancelled ${what} is waiting for a second RentWatch staff member again${why ? ': ' + why : ''}.`);
   }
   return { status: o.status, amount: o.amount, what };
 }

@@ -136,6 +136,8 @@ export function mountAdmin({ sroute, A }) {
   sroute('POST', '/api/v1/ops/requests/:id/cancel', ({ staff: s, params, body }) => R.cancel(s, params.id, body));
   sroute('POST', '/api/v1/ops/requests/:id/link-conversation', ({ staff: s, params, body }) => R.link(s, params.id, body));
   sroute('POST', '/api/v1/ops/requests/:id/conversation', ({ staff: s, params, body }) => R.converse(s, params.id, body), { bodyLimit: 16 * 1024 });
+  sroute('POST', '/api/v1/ops/requests/:id/refund/correct', ({ staff: s, params, body }) => R.correctRefund(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/refund/send', ({ staff: s, params }) => R.sendRefund(s, params.id));
 }
 
 // The customer's side of support, on the app host (landlord and tenant sessions): Help → Contact RentWatch.
@@ -157,4 +159,5 @@ export const WRITE_ROUTES = [
   'POST /api/v1/ops/approvals/:id/decide',
   'POST /api/v1/ops/requests/:id/acknowledge', 'POST /api/v1/ops/requests/:id/assign', 'POST /api/v1/ops/requests/:id/schedule', 'POST /api/v1/ops/requests/:id/start',
   'POST /api/v1/ops/requests/:id/complete', 'POST /api/v1/ops/requests/:id/cancel', 'POST /api/v1/ops/requests/:id/link-conversation', 'POST /api/v1/ops/requests/:id/conversation',
+  'POST /api/v1/ops/requests/:id/refund/correct', 'POST /api/v1/ops/requests/:id/refund/send',
 ];

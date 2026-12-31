@@ -5,6 +5,7 @@
 // All data is the FICTIONAL demo seed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { start, setClock, NOON } from './helpers.js';
 import { staffByRole, staffClient } from './admin-helpers.js';
 import { DEMO } from '../src/server/seed.js';
@@ -202,15 +203,46 @@ test('complete an inventory with its report file (documents module): the tenant 
   const file = await by.rent.get(`/api/v1/ops/requests/${inv.id}/files/${det.files[0].id}`);
   assert.equal(file.status, 200); assert.equal(file.data.mime, 'application/pdf');
   assert.equal(audits('request.file', inv.id).length, 1);
+  // C1: the tenant's inventory report opened from a booking shows in the tenant's audit log, as "RentWatch staff".
+  const v = db.get('SELECT * FROM tenant_views WHERE tenancy_id = ? ORDER BY at DESC LIMIT 1', inv.tenancyId);
+  assert.equal(v.what, 'Opened your check-in report: report.pdf (inventory or repair booking)'); assert.equal(v.actor_role, 'staff'); assert.equal(v.actor_name, 'RentWatch staff');
+  const t = audits('request.file', inv.tenancyId);
+  assert.equal(t.length, 1); assert.equal(t[0].subject_kind, 'tenant'); assert.match(t[0].detail, /INV-OTLEY21/);
+  // C4: finance reads the booking but can't open the tenant's files.
+  const fin = (await by.finance.get(`/api/v1/ops/requests/${inv.id}`)).data;
+  assert.equal(fin.can.openFiles, false); assert.equal(det.can.openFiles, true);
+  assert.equal((await by.finance.get(`/api/v1/ops/requests/${inv.id}/files/${det.files[0].id}`)).status, 403);
 });
 
-test('cancel and refund: a paid booking RentWatch cancels waits for a second person; simulated, switch off, Stripe test and refused', async () => {
+test("C1 and C4: a tenant's repair photo opens only for inventory.manage, and shows in the tenant's audit log", async () => {
+  const tn = await env.client().tenant();
+  const ttid = db.get('SELECT tenancy_id FROM users WHERE email = ?', DEMO.tenant.email).tenancy_id;
+  const PNG = 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]).toString('base64');
+  const rid = (await tn.post(`/api/tenancies/${ttid}/tenant/repairs`, { cat: 'damp', problem: 'Mould on the bedroom wall behind the wardrobe (FICTIONAL).' })).data.result.id;
+  assert.equal((await tn.post(`/api/tenancies/${ttid}/tenant/repairs/${rid}/photos`, { name: 'wall.png', data: PNG })).status, 200);
+  const path = `/api/v1/ops/requests/rep_${rid}`;
+  const det = (await by.support.get(path)).data;
+  const photo = det.files.find(f => f.kind === 'photo');
+  assert.ok(photo);
+  for (const r of ['finance']) assert.equal((await by[r].get(`${path}/files/${photo.id}`)).status, 403, `${r} can't open a tenant's photo`);
+  for (const r of ['reviewer', 'readonly']) assert.equal((await by[r].get(`${path}/files/${photo.id}`)).status, 403, r);
+  const before = db.get('SELECT COUNT(*) AS n FROM tenant_views WHERE tenancy_id = ?', ttid).n;
+  assert.equal((await by.finance.get(`${path}/files/${photo.id}`)).status, 403);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM tenant_views WHERE tenancy_id = ?', ttid).n, before, 'a refused open writes nothing');
+  for (const r of ['support', 'rent', 'manager', 'owner']) assert.equal((await by[r].get(`${path}/files/${photo.id}`)).status, 200, r);
+  const lines = db.all(`SELECT * FROM tenant_views WHERE tenancy_id = ? AND what = 'Opened your repair photo (inventory or repair booking)'`, ttid);
+  assert.equal(lines.length, 4, 'one line per member of staff (30-minute dedupe per person)');
+  assert.ok(lines.every(l => l.actor_role === 'staff'));
+  assert.equal(audits('request.file', ttid).filter(a => a.subject_kind === 'tenant').length, 4);
+});
+
+test('cancel and refund: a paid booking RentWatch cancels waits for a second person; simulated, switch off then sent, Stripe test, sent back and corrected, Stripe failing', async () => {
   // Four fresh paid bookings on the demo landlord's active tenancy (FICTIONAL): book them as the landlord would.
   const owner = await env.client().owner();
   const tid = db.get(`SELECT id FROM tenancies WHERE org_id = ? AND doc LIKE '%Hawthorn Grove%'`, org).id;
   const book = async (date) => (await owner.post(`/api/tenancies/${tid}/repairs`, { cat: 'doors', urgency: 'standard', problem: 'The back door lock sticks and is hard to turn (FICTIONAL).', date, window: 'am', access: 'keys', method: 'card' })).data.result;
   const ids = [];
-  for (const d of ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24']) ids.push('rep_' + (await book(d)).id);
+  for (const d of ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28']) ids.push('rep_' + (await book(d)).id);
   const cancel = id => by.support.post(`/api/v1/ops/requests/${id}/cancel`, { reason: 'No tradesperson available that week (FICTIONAL)' });
   assert.equal((await by.support.post(`/api/v1/ops/requests/${ids[0]}/cancel`, {})).status, 400, 'a reason is needed');
   const pending = id => db.get(`SELECT * FROM ops_actions WHERE kind = 'booking_refund' AND status = 'pending' AND payload LIKE ?`, `%${id}%`);
@@ -236,12 +268,22 @@ test('cancel and refund: a paid booking RentWatch cancels waits for a second per
   for (const id of ids.slice(1)) D.repo.mutate(tid, t => { t.repairs.find(x => x.id === id.slice(4)).order.intent = 'pi_test_' + id.slice(4); });
   const calls = [];
   const was = { enabled: D.stripe.enabled, refund: D.stripe.refund };
-  D.stripe.enabled = true; D.stripe.refund = async (intent, amount, opts) => { calls.push({ intent, amount, ...opts }); return { id: 're_test_1' }; };
+  let failNext = false;
+  D.stripe.enabled = true; D.stripe.refund = async (intent, amount, opts) => { if (failNext) { failNext = false; throw new Error('card_declined (FICTIONAL)'); } calls.push({ intent, amount, ...opts }); return { id: 're_test_' + (calls.length) }; };
+  const attention = async (c = by.finance) => (await c.get('/api/v1/ops/dashboard?test=include')).data.attention;
   try {
-    // 2. Refunds switch off: approved, not sent.
+    // 2. Refunds switch off: approved, not sent. The landlord is told it is approved and will be sent; it stays in Needs
+    // attention and Finance; it can't be sent until refunds can be sent.
     await cancel(ids[1]);
     await by.reviewer.post(`/api/v1/ops/approvals/${pending(ids[1]).id}/decide`, { decision: 'approved' });
     assert.equal(orderOf(ids[1]).status, 'refund_approved'); assert.equal(calls.length, 0);
+    assert.equal(mail(`svc-refund-approved:${ids[1]}`).length, 1); assert.equal(mail(`svc-refund:${ids[1]}`).length, 0, 'not "sent" yet');
+    assert.match(D.outbox.read(mail(`svc-refund-approved:${ids[1]}`)[0].id).body, /approved the full refund of £85\.00.*email you again when it has been sent/s);
+    let d1 = (await by.finance.get(`/api/v1/ops/requests/${ids[1]}`)).data;
+    assert.equal(d1.payment.status, 'refund_approved'); assert.equal(d1.refund.state, 'refund_approved'); assert.equal(d1.refund.submittable, false); assert.equal(d1.can.sendRefund, false);
+    assert.equal((await attention()).find(x => x.key === `refund:${ids[1]}`)?.why, 'Refund approved, not sent yet');
+    assert.equal((await by.finance.get('/api/v1/ops/finance')).data.bookingRefunds.find(x => x.id === ids[1])?.state, 'refund_approved');
+    assert.equal((await by.finance.post(`/api/v1/ops/requests/${ids[1]}/refund/send`)).status, 409, 'the refunds switch is off');
     // 3. Refunds switch on (test mode): sent through the same Stripe refund call as the landlord's own cancel.
     db.run(`INSERT INTO ops_switches (key, enabled, reason, updated_by, updated_at) VALUES ('refunds', 1, 'test', 'test', 0) ON CONFLICT(key) DO UPDATE SET enabled = 1`);
     await cancel(ids[2]);
@@ -249,15 +291,117 @@ test('cancel and refund: a paid booking RentWatch cancels waits for a second per
     assert.equal(r3.status, 200);
     assert.deepEqual(calls, [{ intent: 'pi_test_' + ids[2].slice(4), amount: 8500, key: `rep-refund:${ids[2].slice(4)}:2026-12-23` }]);
     assert.equal(orderOf(ids[2]).status, 'refunded'); assert.equal(orderOf(ids[2]).refund, 're_test_1');
-    // 4. Refused: the order says so; nothing is sent.
+    // The approved one from step 2 is sent now, by finance (inventory.refund), with its own idempotency key.
+    d1 = (await by.finance.get(`/api/v1/ops/requests/${ids[1]}`)).data;
+    assert.equal(d1.can.sendRefund, true);
+    assert.equal((await by.support.post(`/api/v1/ops/requests/${ids[1]}/refund/send`)).status, 403, 'support has no inventory.refund');
+    assert.equal((await by.finance.post(`/api/v1/ops/requests/${ids[1]}/refund/send`)).status, 200);
+    assert.deepEqual(calls[1], { intent: 'pi_test_' + ids[1].slice(4), amount: 8500, key: `rep-refund:${ids[1].slice(4)}:2026-12-22` });
+    assert.equal(orderOf(ids[1]).status, 'refunded'); assert.equal(mail(`svc-refund:${ids[1]}`).length, 1, 'the landlord is emailed when it is sent');
+    assert.ok(!(await attention()).some(x => x.key === `refund:${ids[1]}`), 'gone from Needs attention once sent');
+    assert.ok(!(await by.finance.get('/api/v1/ops/finance')).data.bookingRefunds.some(x => x.id === ids[1]), 'and from Finance');
+    assert.equal((await by.finance.post(`/api/v1/ops/requests/${ids[1]}/refund/send`)).status, 409, 'only once');
+    // 4. "Refused" sends it back to the requester to correct; it is never declined. Nothing is sent meanwhile.
     await cancel(ids[3]);
-    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${pending(ids[3]).id}/decide`, { decision: 'rejected' })).status, 400, 'refusing needs a reason');
-    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${pending(ids[3]).id}/decide`, { decision: 'rejected', reason: 'Landlord asked to keep the credit (FICTIONAL)' })).status, 200);
-    assert.equal(orderOf(ids[3]).status, 'refund_refused'); assert.equal(calls.length, 1);
-    assert.equal((await by.support.get(`/api/v1/ops/requests/${ids[3]}`)).data.payment.status, 'refund_refused');
+    const a4 = pending(ids[3]);
+    const shown = (await by.finance.get('/api/v1/ops/approvals')).data.items.find(x => x.id === a4.id);
+    assert.equal(shown.refuseLabel, 'Send back to correct'); assert.ok(shown.facts.some(([k, v]) => k === 'If something is wrong' && /can’t be declined/.test(v)));
+    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${a4.id}/decide`, { decision: 'rejected' })).status, 400, 'sending back needs a reason');
+    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${a4.id}/decide`, { decision: 'rejected', reason: 'Check it is not a duplicate of REP-1 (FICTIONAL)' })).status, 200);
+    assert.equal(orderOf(ids[3]).status, 'refund_correcting'); assert.equal(calls.length, 2);
+    let d4 = (await by.support.get(`/api/v1/ops/requests/${ids[3]}`)).data;
+    assert.equal(d4.payment.status, 'refund_correcting'); assert.equal(d4.payment.correction, 'Check it is not a duplicate of REP-1 (FICTIONAL)');
+    assert.equal(d4.refund.correction.reason, 'Check it is not a duplicate of REP-1 (FICTIONAL)'); assert.equal(d4.refund.correction.by, 'Finance Person');
+    assert.equal(d4.can.correctRefund, true, 'the requester corrects it');
+    assert.equal((await attention(by.support)).find(x => x.key === `refund:${ids[3]}`)?.tone, 'error');
+    assert.equal((await by.finance.get('/api/v1/ops/finance')).data.bookingRefunds.find(x => x.id === ids[3])?.state, 'refund_correcting');
+    assert.equal(mail(`svc-refund:${ids[3]}`).length, 0); assert.equal(mail(`svc-refund-approved:${ids[3]}`).length, 0);
+    const landlordView = (await owner.get(`/api/state`)).data.tenancies.find(x => x.id === tid).repairs.find(x => x.id === ids[3].slice(4)).order.status;
+    assert.equal(landlordView, 'refund_correcting', 'the landlord app shows "a full refund is on its way" for this state');
+    // Only the requester (or a manager) corrects it, with a note; finance can't; the amount stays the full amount.
+    assert.equal((await by.rent.post(`/api/v1/ops/requests/${ids[3]}/refund/correct`, { note: 'Checked' })).status, 403, 'not the requester');
+    assert.equal((await by.finance.post(`/api/v1/ops/requests/${ids[3]}/refund/correct`, { note: 'Checked' })).status, 403, 'finance has no inventory.manage');
+    assert.equal((await by.support.post(`/api/v1/ops/requests/${ids[3]}/refund/correct`, {})).status, 400, 'a note is needed');
+    const c4 = await by.support.post(`/api/v1/ops/requests/${ids[3]}/refund/correct`, { note: 'Not a duplicate: REP-1 is another tenancy (FICTIONAL)', amount: 1 });
+    assert.equal(c4.status, 200); assert.ok(c4.data.refundAction);
+    assert.equal(orderOf(ids[3]).status, 'refund_requested');
+    const a4b = pending(ids[3]);
+    assert.equal(a4b.id, c4.data.refundAction); assert.equal(JSON.parse(a4b.payload).amount, 8500, 'always the full amount');
+    assert.equal((await by.support.post(`/api/v1/ops/requests/${ids[3]}/refund/correct`, { note: 'Again' })).status, 409, 'not waiting to be corrected');
+    assert.equal((await by.support.post(`/api/v1/ops/approvals/${a4b.id}/decide`, { decision: 'approved' })).status, 403, 'still two people');
+    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${a4b.id}/decide`, { decision: 'approved' })).status, 200);
+    assert.equal(orderOf(ids[3]).status, 'refunded'); assert.equal(calls[2].key, `rep-refund:${ids[3].slice(4)}:2026-12-24`);
+    assert.equal(mail(`svc-refund:${ids[3]}`).length, 1);
+    // 5. Stripe not accepting the refund on approval: approved, not sent (never stuck waiting); sent later.
+    await cancel(ids[4]);
+    D.repo.mutate(tid, t => { t.repairs.find(x => x.id === ids[4].slice(4)).order.intent = 'pi_test_' + ids[4].slice(4); });
+    failNext = true;
+    assert.equal((await by.finance.post(`/api/v1/ops/approvals/${pending(ids[4]).id}/decide`, { decision: 'approved' })).status, 200);
+    assert.equal(orderOf(ids[4]).status, 'refund_approved'); assert.equal(mail(`svc-refund-approved:${ids[4]}`).length, 1);
+    assert.equal((await by.manager.post(`/api/v1/ops/requests/${ids[4]}/refund/send`)).status, 200, 'managers send too');
+    assert.equal(orderOf(ids[4]).status, 'refunded');
   } finally { Object.assign(D.stripe, was); db.run(`DELETE FROM ops_switches WHERE key = 'refunds'`); }
   assert.equal(audits('request.cancel', ids[0]).length, 1);
-  assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'request.refund' AND target = ? AND detail LIKE '%refused%'`, ids[3]));
+  assert.ok(db.get(`SELECT id FROM ops_audit WHERE action = 'request.refund' AND target = ? AND detail LIKE '%sent back to be corrected%'`, ids[3]));
+  // No staff-cancellation refund can end refused.
+  assert.ok(!doc(tid).repairs.some(r => r.order?.status === 'refund_refused'));
+});
+
+test('C3: a legacy "refund_refused" booking is treated as needing correction, and the landlord\'s own cancel rules are unchanged', async () => {
+  const owner = await env.client().owner();
+  const tid = db.get(`SELECT id FROM tenancies WHERE org_id = ? AND doc LIKE '%Hawthorn Grove%'`, org).id;
+  const book = async (date) => (await owner.post(`/api/tenancies/${tid}/repairs`, { cat: 'doors', urgency: 'standard', problem: 'The front door sticks in wet weather (FICTIONAL).', date, window: 'pm', access: 'keys', method: 'card' })).data.result;
+  const r = await book('2026-12-29');
+  const id = 'rep_' + r.id;
+  await by.support.post(`/api/v1/ops/requests/${id}/cancel`, { reason: 'No tradesperson (FICTIONAL)' });
+  D.repo.mutate(tid, t => { t.repairs.find(x => x.id === r.id).order.status = 'refund_refused'; });
+  db.run(`UPDATE ops_actions SET status = 'rejected' WHERE kind = 'booking_refund' AND payload LIKE ?`, `%${id}%`);
+  const d = (await by.support.get(`/api/v1/ops/requests/${id}`)).data;
+  assert.equal(d.payment.status, 'refund_correcting'); assert.equal(d.can.correctRefund, true);
+  assert.equal((await by.support.post(`/api/v1/ops/requests/${id}/refund/correct`, { note: 'Asked again (FICTIONAL)' })).status, 200);
+  assert.equal(doc(tid).repairs.find(x => x.id === r.id).order.status, 'refund_requested');
+  // The landlord cancelling before the day: refunded in full at once, no staff approval (unchanged).
+  const own = await book('2026-12-30');
+  const c = await owner.post(`/api/tenancies/${tid}/repairs/${own.id}/cancel`, {});
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  assert.equal(doc(tid).repairs.find(x => x.id === own.id).order.status, 'refunded');
+  assert.ok(!db.get(`SELECT id FROM ops_actions WHERE kind = 'booking_refund' AND payload LIKE ?`, `%rep_${own.id}%`));
+});
+
+test("C2: deleting a tenancy deletes its bookings' handling rows and the staff notes on them; an unsent refund keeps it", async () => {
+  const owner = await env.client().owner();
+  // A new draft tenancy for the demo landlord, given a booked, paid repair (FICTIONAL): booked on Hawthorn Grove as the
+  // landlord would, then copied onto the draft.
+  const pid = (await owner.get('/api/state')).data.properties[0].id;
+  const tid = (await owner.post('/api/tenancies', { propertyId: pid })).data.id;
+  const hg = db.get(`SELECT id FROM tenancies WHERE org_id = ? AND doc LIKE '%Hawthorn Grove%'`, org).id;
+  const booked = (await owner.post(`/api/tenancies/${hg}/repairs`, { cat: 'doors', urgency: 'standard', problem: 'The back gate latch is broken (FICTIONAL).', date: '2026-12-29', window: 'am', access: 'keys', method: 'card' })).data.result;
+  const copy = { ...doc(hg).repairs.find(x => x.id === booked.id), id: 'delrep' + booked.id.slice(0, 8), ref: 'REP-DEL-0001' };
+  D.repo.mutate(tid, t => { t.repairs = [copy]; t.rev++; });
+  const id = 'rep_' + copy.id;
+  assert.equal((await by.support.get(`/api/v1/ops/requests/${id}`)).status, 200);
+  // Handled by staff (a service_requests row), a note on the booking and one on its tenant, then cancelled by RentWatch.
+  assert.equal((await by.support.post(`/api/v1/ops/requests/${id}/acknowledge`)).status, 200);
+  assert.equal((await by.support.post('/api/v1/ops/notes', { subject: `request:${id}`, text: 'Landlord prefers mornings (FICTIONAL).' })).status, 200);
+  assert.equal((await by.support.post(`/api/v1/ops/requests/${id}/cancel`, { reason: 'No tradesperson that week (FICTIONAL)' })).status, 200);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM service_requests WHERE tenancy_id = ?', tid).n, 1);
+  const rev = () => db.get('SELECT rev FROM tenancies WHERE id = ?', tid).rev;
+  const del = () => owner.req('DELETE', `/api/tenancies/${tid}`, { reason: 'mistake', rev: rev() }, { 'Idempotency-Key': randomUUID() });
+  // While the full refund RentWatch owes isn't sent, the tenancy can't be deleted.
+  const blocked = await del();
+  assert.equal(blocked.status, 409); assert.match(blocked.data.error, /refund hasn’t been sent yet/);
+  await by.finance.post(`/api/v1/ops/approvals/${db.get(`SELECT id FROM ops_actions WHERE kind = 'booking_refund' AND status = 'pending' AND payload LIKE ?`, `%${id}%`).id}/decide`, { decision: 'approved' });
+  assert.equal(doc(tid).repairs[0].order.status, 'refunded');
+  // A note on its tenant goes too (privacy s.8: notes on a tenancy are deleted with its records at the latest).
+  db.run(`INSERT INTO staff_notes (id, subject_kind, subject_id, text, pinned, author, created_at) VALUES ('note_del_t', 'tenant', ?, 'FICTIONAL', 0, 'stf_x', 1)`, tid);
+  const gone = await del();
+  assert.equal(gone.status, 200, JSON.stringify(gone.data));
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM service_requests WHERE tenancy_id = ?', tid).n, 0, 'handling rows deleted');
+  assert.equal(db.get(`SELECT COUNT(*) AS n FROM staff_notes WHERE subject_kind = 'request' AND subject_id = ?`, id).n, 0, 'notes on the booking deleted');
+  assert.equal(db.get(`SELECT COUNT(*) AS n FROM staff_notes WHERE subject_kind = 'tenant' AND subject_id = ?`, tid).n, 0, 'notes on its tenant deleted');
+  assert.equal((await by.support.get(`/api/v1/ops/requests/${id}`)).status, 404);
+  assert.ok(audits('request.cancel', id).length === 1, 'the staff audit is kept (privacy s.8: 6 years)');
+  assert.match(db.get(`SELECT detail FROM ops_audit WHERE action = 'tenancy.deleted' AND target = ?`, tid).detail, /1 booking handling record\(s\) and 2 staff note\(s\) deleted/);
 });
 
 test('notes and conversations on a request; Needs attention and the tile from the acknowledge target', async () => {

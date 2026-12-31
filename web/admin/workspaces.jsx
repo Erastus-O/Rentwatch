@@ -181,6 +181,10 @@ export function Finance() {
       <Section title="Refund requests" intro="A refund needs a requester and a different approver (Approvals).">
         <Table cols={['Amount', 'Reason', 'State', 'Requested']} empty="No refunds." rows={f.refunds.map(r => <tr key={r.id}><td>{gbp(r.amount)}</td><td>{r.reason}</td><td>{label('status', r.state)}</td><td>{when(r.created_at)}</td></tr>)} />
       </Section>
+      <Section title="Booking refunds RentWatch owes" intro="Inventory and repair bookings RentWatch cancelled are refunded in full. Each stays here until it is sent: waiting for a second person (Approvals), sent back to be corrected, or approved and not sent yet.">
+        <Table cols={['Booking', 'Landlord', 'Amount', 'State']} empty="Nothing owed." rows={(f.bookingRefunds || []).map(x => <tr key={x.id}><td><a href={x.href}>{x.ref}</a> · {x.what} · {x.address}{x.test ? ' (test account)' : ''}</td><td>{x.landlord}</td><td>{gbp(x.amount)}</td>
+          <td>{({ refund_pending: 'Waiting for approval', refund_correcting: 'Sent back to be corrected', refund_approved: 'Approved, not sent' })[x.state] || x.state}{x.correction ? <div className="ad-muted">{x.correction}</div> : null}</td></tr>)} />
+      </Section>
       <Section title="Provider exceptions" intro="Stripe events that failed or were quarantined. Retry failed ones under System → Failed jobs; quarantined ones need investigation.">
         <Table cols={['Event', 'Scope', 'State', 'Error', 'Received']} empty="None." rows={f.exceptions.map(x => <tr key={x.id}><td>{x.type}</td><td>{label('status', x.scope)}</td><td>{label('status', x.state)}</td><td className="ad-muted">{x.error}</td><td>{when(x.received_at)}</td></tr>)} />
       </Section>
