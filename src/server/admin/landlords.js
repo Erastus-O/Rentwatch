@@ -40,7 +40,7 @@ export const DRAFT_LIST = {
   defaultSort: '-updated',
 };
 
-export function makeLandlords(db, { ops, data, privacy, billing, outbox, hooks, demo = false }) {
+export function makeLandlords(db, { ops, data, privacy, billing, outbox, hooks, demo = false, inbox = null }) {
   const t = () => data.clock();
   const staffNames = () => Object.fromEntries(db.all('SELECT id, name FROM staff').map(x => [x.id, x.name]));
 
@@ -184,7 +184,8 @@ export function makeLandlords(db, { ops, data, privacy, billing, outbox, hooks, 
     org(id);
     const rowsC = db.all(`SELECT id, title, status, priority, team, created_at, due_at FROM cases WHERE org_id = ? OR tenancy_id IN (SELECT id FROM tenancies WHERE org_id = ?) ORDER BY created_at DESC LIMIT 100`, id, id);
     const mine = rowsC.filter(c => ops.canSeeTeam(s, c.team));
-    return { cases: mine.map(c => ({ id: c.id, title: c.title, status: c.status, priority: c.priority, team: c.team, createdAt: Number(c.created_at), dueAt: Number(c.due_at) })), hidden: rowsC.length - mine.length };
+    return { cases: mine.map(c => ({ id: c.id, title: c.title, status: c.status, priority: c.priority, team: c.team, createdAt: Number(c.created_at), dueAt: Number(c.due_at) })), hidden: rowsC.length - mine.length,
+      conversations: inbox?.forRecord(s, { orgId: id }) ?? null };
   }
 
   // The owner's full email, behind a purpose window.

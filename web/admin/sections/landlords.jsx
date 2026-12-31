@@ -198,6 +198,7 @@ export function ActivityTab({ id }) {
   </>);
 }
 
+const CONV_WORD = { open: 'New', waiting_us: 'Waiting on us', waiting_customer: 'Waiting on customer', solved: 'Solved', closed: 'Closed' };
 export function SupportTab({ path, me }) {
   const q = useLoad(path), { data, err, load } = q;
   const [open, setOpen] = useState(null);
@@ -208,7 +209,12 @@ export function SupportTab({ path, me }) {
       <StaffTable label="Cases" cols={[{ label: 'Priority', grow: 0.5 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Opened']} empty="No cases you can see."
         rows={data.cases.map(c => <tr key={c.id} onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpen(c.id)}><td><Pri p={c.priority} /></td><td>{c.title}</td><td>{label('team', c.team)}</td><td>{STATUS[c.status]}</td><td>{date(c.createdAt)}</td></tr>)} />
       {data.hidden > 0 && <p className="ad-muted">{data.hidden} more case{data.hidden === 1 ? '' : 's'} in other teams' queues.</p>}
-      <p className="ad-muted">Customer conversations arrive here with the Support inbox (next release).</p>
+      {data.conversations && <>
+        <h3 className="ad-h3 ad-gap">Conversations</h3>
+        <StaffTable label="Conversations" cols={[{ label: 'Priority', grow: 0.5 }, { label: 'Conversation', grow: 3 }, 'Status', 'Opened']} empty="No support conversations."
+          rows={data.conversations.map(c => <tr key={c.id} onClick={() => { location.hash = href('support', 'inbox', c.id); }} tabIndex={0} onKeyDown={e => e.key === 'Enter' && (location.hash = href('support', 'inbox', c.id))}>
+            <td><Pri p={c.priority} /></td><td><a href={href('support', 'inbox', c.id)} onClick={e => e.stopPropagation()}>{c.subject}</a><div className="ad-muted">{c.ref}</div></td><td>{CONV_WORD[c.status] || label('status', c.status)}</td><td>{date(c.createdAt)}</td></tr>)} />
+      </>}
     </>}
     {open && <CaseView id={open} me={me} onClose={() => setOpen(null)} onChanged={load} />}
   </>);

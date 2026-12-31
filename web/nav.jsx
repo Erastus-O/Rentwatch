@@ -64,6 +64,7 @@ function NavBody({ collapsed, onCollapsedChange, onNavigate, trailing }) {
           </SidebarGroup>
         )}
         <SidebarGroup label="Account" showDivider>
+          <Item collapsed={collapsed} href="#help" label="Help" icon="HelpCircle" active={ui.view === 'help'} onSelect={() => nav('help')} />
           <Item collapsed={collapsed} href="#signout" label="Sign out" icon="LogOut" onSelect={signout} />
         </SidebarGroup>
       </SidebarContent>

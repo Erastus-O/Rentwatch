@@ -927,3 +927,65 @@ estimate, medium confidence.
 - Left for Session B: the Dashboard's company figures and full needs-attention list (P1-05 dashboard half, P1-11), the
   Support inbox (P1-07 to P1-10), readable Approvals, `job_runs` and System health (P1-12), the global search box, the
   cross-landlord `GET tenancies` list, and moving Developers and Investors to the list contract.
+
+**Phase 1, Session B: built on the staging branch, 31 December 2026 (CTO).** Not deployed. Retention for support
+conversations (D5) is recorded as proposed and its sweep does nothing until the CLO and the Founder approve it.
+
+- Dashboard (P1-05 dashboard half, P1-11): `GET dashboard` (`src/server/admin/dashboard.js`). Business row: new
+  landlords (7 days, previous 7 days in small print), active tenancies, paying landlords, MRR estimated from seats, tenancies
+  in arrears, rent through RentWatch (7 days, "client money"). Service row: open conversations, past their reply target,
+  urgent unassigned cases, waiting for a second person, system status (one word). Each tile carries its exact definition
+  (shown under "Definitions"); money tiles only with `landlords.money`; a tile whose source has no rows is `null` ("No
+  data"); test accounts (`orgs.is_test`, set on every FICTIONAL demo org) are left out unless "Include test accounts" is
+  chosen; one failing query blanks only its tile. "Needs attention" is one list, each record once (an escalated case is
+  folded into its conversation), errors first: conversations late, due within 2 hours or new and unassigned; cases late,
+  due soon or urgent with no owner; approvals the viewer can decide; seat payments waiting for the bank (warning, error
+  after 24 hours) and failed seat payments; past-due subscriptions; holds open more than 7 days; failed messages,
+  quarantined Stripe events, failed scheduled steps and components Down (System roles; finance sees quarantine). Each
+  item says why and links to the record.
+- Support inbox (P1-07 to P1-10; D2): `src/server/admin/support.js`. Tables `support_conversations` (reference
+  S-YYYY-NNNNN, channel, customer kind, user/org/tenancy links, sealed contact for logged emails, topic, status, priority,
+  team, assignee, first and next reply due, first reply, breach, solved reason, case link, previous conversation, rev),
+  `support_messages` (public or internal), `support_tags`. Customer side on the app host: Help in the landlord and tenant
+  menu (`web/help.jsx`), `GET|POST /api/support/conversations`, `GET /api/support/conversations/:id`,
+  `POST /api/support/conversations/:id/reply`: own conversations only (anyone else 404), public messages only, replies
+  signed "RentWatch support", 5,000 characters a message, 120 a subject, 5 new conversations a day and 20 messages an
+  hour per account (429). A reply reopens a solved conversation within 14 days, after that it starts a new one that
+  follows the old. Staff side: `GET|POST conversations`, `GET conversations/:id`, `POST conversations/:id/{reply,note,assign,status,priority,tags,escalate}`
+  (writes take `rev`; stale gives 409). Reply queues one email per message in the outbox (`supportReply`, dedupe
+  `support-reply:<message id>`) and sets the first reply; contact pauses never block it. Staffed-hours reply targets
+  (Mon–Fri 09:00–17:30 London; P1 4 h, P2 1 day, P3 2 days; bank holidays not yet skipped), paused while waiting on the
+  customer, restarted by a customer reply from the oldest unanswered message; the first breach is marked once. Escalation
+  opens one case per conversation (stable key `conversation:<id>`), linked both ways (the case page links back). Team
+  routing (support, rent, payments, finance) scopes reading like cases; reviewers read and don't reply; `support.log_email`
+  is support only. Every read and change is in the staff audit. The customer panel shows no rent-account or contact
+  data, so it needs no purpose window; the record it links to still asks for one (the conversation reference is the
+  purpose reference). Retention sweep `retentionSweep` (`SUPPORT_RETENTION.approved = false`) in the cron.
+- Readable approvals: `GET approvals?status=pending|decided`, `POST approvals/:id/decide` (`src/server/admin/approvals.js`):
+  a sentence per kind (switch on, hold release, refund, developer support access, verification access, Lettings refunds
+  and retention, manual adjustment, live publication; unknown kinds read as labelled facts, never JSON), who asked and
+  when, what changes, the records with links, the reason, how long it stays open (approvals don't expire; access grants
+  end N hours after approval), and a duplicate warning when the same change waits twice. Refusing needs a reason, kept
+  with the decision and in the audit; the requester still can't approve their own.
+- `job_runs` and System → Health (P1-12): `src/server/admin/health.js`, `src/server/schedule.js`. The Vercel cron
+  (`api/cron.js`) and the local hourly runner (`src/server/index.js`, first run a minute after start) run named steps
+  through `jobs.run`, one row per step (start, finish, ok or failed, counts or the error); job_runs are kept 90 days. Stripe
+  webhook signature failures are recorded (one row a minute per endpoint at most). `GET health`: Cron, Outbox, Email
+  provider, Stripe platform and Connect webhooks, Stripe inbox and Database, each with its threshold from section 3.6;
+  "No data" is never Healthy; Down opens a P0 `controls` case once a day per component (`health:<component>:<date>`). The
+  System section's first tab is Health and jobs: components, recent runs step by step, failed jobs with Retry (existing
+  rules, engineering and managers). The Failed jobs tab is folded into it.
+- Carry-overs done: global search box in the header (`GET find?q=`, grouped results per role, exact-email rule kept;
+  `web/admin/sections/search.jsx`), cross-landlord tenancies list (`GET tenancies`, list contract, Tenants → All
+  tenancies; `src/server/admin/tenancies.js`), conversations on the Landlords and Tenants Support tabs. Not done:
+  Developers and Investors on the list contract (still today's screens).
+- New capabilities: `support.read`, `support.reply`, `support.log_email`, `tenancies.list`, `system.health`, `search.global`.
+- Schema (also in `db/postgres-schema.sql`): `support_conversations`, `support_messages`, `support_tags`, `job_runs`.
+- Tests: `test/admin-support.test.js`, `admin-dashboard.test.js`, `admin-health.test.js`, `admin-approvals.test.js`,
+  `admin-search.test.js`; the P1-13 audit walk covers the new write routes.
+- Deviations: approvals don't expire (no expiry existed; the screen says so instead of inventing one). The Dashboard
+  shows Business, Service, then Needs attention as in section 2.3; Claim next case stays the one primary action.
+- Left for Phase 2: saved replies, spam blocking, inbound email (D2 later), an SLA calendar with bank holidays, the
+  Analytics page, Finance tabs, account status (D3), exports (D4), Developers and Investors on the list contract.
+- Legal: support conversations are new processing. The privacy notice lines the CLO needs to add are listed in the CTO's
+  Session B report (company records); no legal text was edited.

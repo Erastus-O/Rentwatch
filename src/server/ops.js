@@ -406,7 +406,8 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   }
   // The approver must hold an approving role and must not be the requester. If nobody else is available the item
   // simply stays pending.
-  async function approve(s, id, decision = 'approved') {
+  // `note`: the approver's reason (required for a refusal from the console; kept with the decision and in the audit).
+  async function approve(s, id, decision = 'approved', note = '') {
     requireStaff(s);
     const a = db.get('SELECT * FROM ops_actions WHERE id = ?', id);
     if (!a) throw notFound();
@@ -414,9 +415,10 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (a.requested_by === s.id) { audit(s.id, 'action.self_approval.denied', id); throw new HttpError(403, 'You can not approve your own request. A second authorised person must approve it.'); }
     if (!has(s, ...twoPerson[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${twoPerson[a.kind].join(', ')}.`);
     if (decision !== 'rejected' && prechecks[a.kind]) await prechecks[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id });
-    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id); audit(s.id, 'action.reject', id); return { id, status: 'rejected' }; }
+    const why = String(note || '').trim().slice(0, 500);
+    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ?, result = ? WHERE id = ?`, s.id, clock(), why ? JSON.stringify({ reason: why }) : null, id); audit(s.id, 'action.reject', id, `${a.kind}${why ? ` · ${why}` : ''}`); return { id, status: 'rejected' }; }
     db.run(`UPDATE ops_actions SET status = 'approved', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id);
-    audit(s.id, 'action.approve', id, a.kind);
+    audit(s.id, 'action.approve', id, `${a.kind}${why ? ` · ${why}` : ''}`);
     if (a.kind === 'switch_on') { const p = JSON.parse(a.payload); writeSwitch(p.key, true, s.id, a.reason); }
     let result = null, status = 'done';
     try { if (handlers[a.kind]) result = await handlers[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id }); }
@@ -441,5 +443,5 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   }
 
   return { demo, extend, canSeeTeam, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
-    setProviderPending, isOn, pause, switches, request, requestFor, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
+    setProviderPending, isOn, pause, switches, request, requestFor, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)), approvers: twoPerson };
 }

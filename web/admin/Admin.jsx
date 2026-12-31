@@ -3,18 +3,18 @@
 // staff API (/api/v1/ops/*, /api/v1/cases/*), which the server refuses on the app's host.
 import { useEffect, useState } from 'react';
 import { Logo } from '../brand/logo.jsx';
-import { StaffTable } from './table.jsx';
 import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Icon } from '@nokgridcore/ui/icon';
 import { Drawer } from '@nokgridcore/ui/drawer';
-import { Tab } from '@nokgridcore/ui/tab';
-import { TabGroup } from '@nokgridcore/ui/tab-group';
 
-import { api, when, label, Wait, AdSkTable, Loading, Pending, Text, Bone, ShellSkeleton, seenBefore, rememberSeen, AdSkFields, route, href } from './shared.jsx';
-import { Today, Queues, Partners, Developments, Investors, Finance, Controls, TodaySkeleton } from './workspaces.jsx';
+import { api, label, Pending, ShellSkeleton, seenBefore, rememberSeen, AdSkFields, route, href } from './shared.jsx';
+import { Developments, Investors, Finance, Controls } from './workspaces.jsx';
 import { Landlords, Signups } from './sections/landlords.jsx';
-import { Tenants } from './sections/tenants.jsx';
+import { Tenants, Tenancies } from './sections/tenants.jsx';
+import { Dashboard, DashboardSkeleton } from './sections/dashboard.jsx';
+import { SupportSection } from './sections/support.jsx';
+import { SearchBox, SearchPage } from './sections/search.jsx';
 import { Lettings } from './lettings.jsx';
 
 // Navigation (admin platform plan, section 2.1): one item per job, each shown only to the roles that may use it (the
@@ -31,8 +31,8 @@ function legacy() {
     controls: `#system${p.get('tab') ? '?tab=' + p.get('tab') : ''}`, rent: p.get('t') ? href('tenants', p.get('t'), 'tenancy') : '#tenants' }[path];
   if (to) history.replaceState(null, '', to);
 }
-// Which nav item a page belongs to (Sign-ups in progress sits under Landlords).
-const navOf = page => (page === 'signups' ? 'landlords' : page);
+// Which nav item a page belongs to (Sign-ups in progress sits under Landlords, All tenancies under Tenants).
+const navOf = page => (page === 'signups' ? 'landlords' : page === 'tenancies' ? 'tenants' : page);
 
 /* ---------- sign-in ---------- */
 function SignIn({ onDone, mfaOnly, notice, onForgot }) {
@@ -126,38 +126,6 @@ function Reset({ token, onDone }) {
   );
 }
 
-function Approvals({ me }) {
-  const [list, setList] = useState(null), [err, setErr] = useState('');
-  const load = () => { setErr(''); return api('GET', '/api/v1/ops/actions').then(d => setList(d.actions)).catch(x => setErr(x.message)); };
-  useEffect(() => { load(); }, []);
-  const decide = async (id, decision) => { setErr(''); try { await api('POST', `/api/v1/ops/actions/${id}/decide`, { decision }); load(); } catch (x) { setErr(x.message); } };
-  return (
-    <section>
-      <p className="ad-muted">Actions that need a second authorised person. You can't approve your own request.</p>
-      {err && <p className="ad-err" role="alert">{err}</p>}
-      <Wait q={{ data: list, err, load }} label="approvals"><AdSkTable cols={['Action', 'Reason', 'Requested', '']} rows={2} widths={[['50%', '80%'], '70%', '60%', '']} /></Wait>
-      {list && <StaffTable cols={['Action', 'Reason', 'Requested', '']} rows={<>
-        {list.map(a => <tr key={a.id}><td><b>{label('status', a.kind)}</b><div className="ad-muted">{JSON.stringify(a.payload)}</div></td><td>{a.reason}</td><td>{when(a.created_at)}{a.requested_by === me.id ? ' · you' : ''}</td>
-          <td className="ad-row-actions">{a.requested_by !== me.id && <><Button size="sm" onClick={() => decide(a.id, 'approved')}>Approve</Button><Button size="sm" variant="tertiary" onClick={() => decide(a.id, 'rejected')}>Reject</Button></>}</td></tr>)}
-        {!list.length && <tr><td colSpan={4} className="ad-muted">Nothing waiting.</td></tr>}
-      </>} />}
-    </section>
-  );
-}
-
-/* ---------- Support (Cases, Approvals, Partner applications; the inbox arrives in Session B) ---------- */
-function SupportSection({ me }) {
-  const r = route();
-  const tabs = [['cases', 'Cases'], ['approvals', 'Approvals'], ...(me.roles.some(x => ['support', 'reviewer', 'owner'].includes(x)) ? [['partners', 'Partner applications']] : [])];
-  const tab = tabs.some(([k]) => k === r.id) ? r.id : 'cases';
-  return (<>
-    <div className="ad-tabs"><TabGroup activeIndex={tabs.findIndex(([k]) => k === tab)} onActiveIndexChange={i => { location.hash = i ? href('support', tabs[i][0]) : '#support'; }} role="tablist" aria-label="Support">{tabs.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={tab === k} />)}</TabGroup></div>
-    {tab === 'cases' && <Queues me={me} canOpen={me.roles.some(x => ['support', 'reviewer', 'owner'].includes(x))} />}
-    {tab === 'approvals' && <Approvals me={me} />}
-    {tab === 'partners' && <Partners />}
-  </>);
-}
-
 /* ---------- account ---------- */
 function Account() {
   const [v, setV] = useState({ current: '', password: '', confirm: '' }), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
@@ -209,7 +177,7 @@ export default function Admin() {
     const last = seenBefore('rw_staff_shell'), keys = last.split(',');
     return (
       <ShellSkeleton signedIn={!!last} label="RentWatch Admin" brand={<div className="ad-brand"><Logo height={30} /><b>Admin</b></div>} account="Change password"
-        nav={NAV.filter(([k]) => keys.includes(k)).length ? NAV.filter(([k]) => keys.includes(k)) : NAV.filter(([k]) => OPEN_TO_ALL.includes(k))} page={navOf(page)} title={(NAV.find(p => p[0] === navOf(page)) || [])[1]}>{page === 'dashboard' ? <TodaySkeleton /> : null}</ShellSkeleton>
+        nav={NAV.filter(([k]) => keys.includes(k)).length ? NAV.filter(([k]) => keys.includes(k)) : NAV.filter(([k]) => OPEN_TO_ALL.includes(k))} page={navOf(page)} title={(NAV.find(p => p[0] === navOf(page)) || [])[1]}>{page === 'dashboard' ? <DashboardSkeleton /> : null}</ShellSkeleton>
     );
   }
   const resetToken = location.hash.startsWith('#reset=') ? location.hash.slice(7) : null;
@@ -219,10 +187,11 @@ export default function Admin() {
   if (!me) return <SignIn mfaOnly={mfa} onDone={load} notice={notice} onForgot={() => { setNotice(''); setForgot(true); }} />;
   const signOut = async () => { await api('POST', '/api/v1/ops/signout').catch(() => {}); setDrawer(false); setMe(null); };
   const nav = menuOf(me);
-  const allowed = page === 'account' || nav.some(([k]) => k === navOf(page));
-  const title = page === 'account' ? 'Change password' : page === 'signups' ? 'Landlords' : (NAV.find(p => p[0] === page) || NAV[0])[1];
-  const views = { dashboard: Today, support: SupportSection, landlords: Landlords, signups: Signups, tenants: Tenants, developers: Developments, investors: Investors, lettings: Lettings, finance: Finance, system: Controls };
-  const View = page === 'account' ? Account : allowed ? views[page] || Today : null;
+  const searchable = (me.can || []).includes('search.global');
+  const allowed = page === 'account' || (page === 'search' && searchable) || (page === 'tenancies' && (me.can || []).includes('tenancies.list')) || nav.some(([k]) => k === navOf(page));
+  const title = page === 'account' ? 'Change password' : page === 'search' ? 'Search' : page === 'signups' ? 'Landlords' : page === 'tenancies' ? 'Tenants' : (NAV.find(p => p[0] === page) || NAV[0])[1];
+  const views = { dashboard: Dashboard, support: SupportSection, landlords: Landlords, signups: Signups, tenants: Tenants, tenancies: Tenancies, developers: Developments, investors: Investors, lettings: Lettings, finance: Finance, system: Controls, search: SearchPage };
+  const View = page === 'account' ? Account : allowed ? views[page] || Dashboard : null;
   const held = me.held?.length && ['developers', 'investors', 'lettings'].includes(page) && me.held.includes(page);
   return (
     <div className="ad-shell">
@@ -242,9 +211,9 @@ export default function Admin() {
         </nav>
       </Drawer>
       <main className="ad-main">
-        <h1>{title}</h1>
+        <div className="ad-head"><h1>{title}</h1>{searchable && <SearchBox key={page === 'search' ? location.hash : 'box'} />}</div>
         {held ? <p className="ad-test" role="note"><b>Held back on production.</b> Customers can't use this area yet; staff see records only.</p> : null}
-        {View ? <View me={me} key={page === 'landlords' || page === 'tenants' ? `${page}/${route().id || ''}` : location.hash} /> : <p className="ad-err">Your role doesn't include this section.</p>}
+        {View ? <View me={me} key={page === 'landlords' || page === 'tenants' ? `${page}/${route().id || ''}` : page === 'support' || page === 'system' ? `${page}/${route().id || ''}/${route().tab || ''}` : location.hash} /> : <p className="ad-err">Your role doesn't include this section.</p>}
       </main>
     </div>
   );

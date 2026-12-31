@@ -33,8 +33,19 @@ export const CAN = {
   'notes.read': DETAIL,
   'notes.write': ['support', 'rent', 'finance', 'manager'],
   'notes.delete_any': ['manager'],
-  // Dashboard (Session B fills it); everyone signed in sees it.
+  // Dashboard: everyone signed in sees it; each tile and needs-attention source also needs its own capability.
   'dashboard.read': ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance', 'readonly'],
+  // Support inbox (Session B). Reading is also scoped by team like cases (support → support; rent → rent; finance →
+  // finance; payments → rent and finance; reviewers see every team). Reviewers read, they don't reply.
+  'support.read': ['support', 'rent', 'finance', 'reviewer'],
+  'support.reply': ['support', 'rent', 'finance'], // reply, note, assign, tag, priority, solve, reopen, escalate
+  'support.log_email': ['support'],
+  // Cross-landlord tenancies list (masked; balances need tenants.ledger).
+  'tenancies.list': DETAIL,
+  // System → Health and jobs. Retrying a job stays engineering and manager (console.retryJob).
+  'system.health': ['engineering', 'manager', 'compliance'],
+  // Global search (the same masking rules as Landlords and Tenants).
+  'search.global': DETAIL,
 };
 
 const rolesOf = s => (Array.isArray(s?.roles) ? s.roles : String(s?.roles || '').split(',')).filter(Boolean);
@@ -52,6 +63,8 @@ const WHAT = {
   'tenants.list': 'Tenants', 'tenants.detail': 'tenant records', 'tenants.ledger': 'rent accounts', 'tenants.contact': 'contact details',
   'tenants.resend_invitation': 'resending invitations', 'tenants.end_sessions': 'ending sessions', 'access.open': 'opening personal records',
   'notes.read': 'staff notes', 'notes.write': 'adding notes', 'notes.delete_any': "deleting colleagues' notes", 'dashboard.read': 'the dashboard',
+  'support.read': 'support conversations', 'support.reply': 'replying to customers', 'support.log_email': 'logging emails', 'tenancies.list': 'the tenancies list',
+  'system.health': 'service health', 'search.global': 'search',
 };
 // Throws 401/403 like ops.requireStaff, then 403 when the role lacks the capability.
 export function need(ops, s, cap) {

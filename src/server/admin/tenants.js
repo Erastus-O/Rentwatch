@@ -26,7 +26,7 @@ export const TENANT_LIST = {
   search: (r, q) => r.__name.toLowerCase().includes(q) || r.__emails.includes(q) || r.__ref === q || norm(r.__postcode) === norm(q),
 };
 
-export function makeTenants(db, { ops, data, privacy, con, hooks, outbox }) {
+export function makeTenants(db, { ops, data, privacy, con, hooks, outbox, inbox = null }) {
   const t = () => data.clock();
 
   function rows() {
@@ -116,7 +116,8 @@ export function makeTenants(db, { ops, data, privacy, con, hooks, outbox }) {
     tenancyRow(id);
     const all = db.all('SELECT id, title, status, priority, team, created_at, due_at FROM cases WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 100', id);
     const mine = all.filter(c => ops.canSeeTeam(s, c.team));
-    return { cases: mine.map(c => ({ id: c.id, title: c.title, status: c.status, priority: c.priority, team: c.team, createdAt: Number(c.created_at), dueAt: Number(c.due_at) })), hidden: all.length - mine.length };
+    return { cases: mine.map(c => ({ id: c.id, title: c.title, status: c.status, priority: c.priority, team: c.team, createdAt: Number(c.created_at), dueAt: Number(c.due_at) })), hidden: all.length - mine.length,
+      conversations: inbox?.forRecord(s, { tenancyId: id }) ?? null };
   }
 
   function contact(s, id) {

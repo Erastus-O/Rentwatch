@@ -11,11 +11,49 @@ import { TenancyView } from '../workspaces.jsx';
 const opts = kind => Object.entries(LABELS[kind]);
 const open = id => { location.hash = href('tenants', id, 'overview'); };
 
+// Tenants and All tenancies (every landlord's tenancies on one list; admin plan 3.3) share the section.
+const SubTabs = ({ on, me }) => ((me.can || []).includes('tenancies.list') ? (
+  <nav className="ad-subnav" aria-label="Tenants">
+    <a href="#tenants" aria-current={on === 'tenants' ? 'page' : undefined}>Tenants</a>
+    <a href="#tenancies" aria-current={on === 'tenancies' ? 'page' : undefined}>All tenancies</a>
+  </nav>) : null);
+
+export function Tenancies({ me }) {
+  const ledger = (me.can || []).includes('tenants.ledger');
+  const go = t => { location.hash = t.hasTenant && (me.can || []).includes('tenants.detail') ? href('tenants', t.id, 'overview') : href('landlords', t.orgId, 'tenancies'); };
+  return (<>
+    <SubTabs on="tenancies" me={me} />
+    <ListView path="/api/v1/ops/tenancies" label="tenancies" searchLabel="Address, landlord, tenancy reference or postcode" defaultSort="-started"
+      filters={[
+        { name: 'status', label: 'Status', options: [['active', 'Active'], ['draft', 'Draft'], ['awaiting_payment', 'Awaiting payment'], ['referred', 'Referred'], ['returned', 'Returned'], ['ended', 'Ended']] },
+        { name: 'arrears', label: 'Arrears', options: [['yes', 'In arrears']] },
+        { name: 'seat_failed', label: 'Seat payment', options: [['yes', 'Failed']] },
+        { name: 'test', label: 'Test accounts', options: [['hidden', 'Hidden'], ['shown', 'Shown'], ['only', 'Only test accounts']] },
+      ]}
+      cols={[{ label: 'Tenancy', grow: 2.4, sort: 'address' }, { label: 'Landlord', grow: 1.6, sort: 'landlord' }, { label: 'Tenant', grow: 1.4 }, { label: 'Status', grow: 1.2 }, { label: 'Rent', grow: 0.9, sort: 'rent' },
+        { label: ledger ? 'Balance' : 'Arrears', grow: 0.9, ...(ledger ? { sort: 'balance' } : {}) }, { label: 'Added', grow: 1, sort: 'started' }]}
+      widths={[['70%', '40%'], '70%', '60%', '60%', '50%', '50%', '60%']}
+      empty="No tenancies yet. They appear here as landlords add them."
+      row={t => (
+        <tr key={t.id} onClick={() => go(t)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && go(t)}>
+          <td><b className="ad-wrap">{t.address}</b><div className="ad-muted">{t.postcode}{t.ref ? ` · ref ${t.ref}` : ''}</div>{t.test && <div className="ad-tags"><Tag>Test account</Tag></div>}</td>
+          <td className="ad-wrap">{t.landlord}</td>
+          <td>{t.tenant || <span className="ad-muted">No tenant yet</span>}</td>
+          <td><State kind="tenancy" v={t.status} />{t.seatPaymentFailed && <div className="ad-late">Seat payment failed</div>}</td>
+          <td className="ad-num">{t.rent != null ? gbp(t.rent) : '—'}</td>
+          <td className={t.inArrears ? 'ad-late' : ''}>{'balance' in t ? gbp(t.balance) : t.inArrears ? 'In arrears' : 'No'}</td>
+          <td>{date(t.createdAt)}</td>
+        </tr>
+      )} />
+  </>);
+}
+
 export function Tenants({ me }) {
   const r = route();
   if (r.id) return <Tenant key={r.id} id={r.id} tab={r.tab || 'overview'} me={me} />;
   const ledger = (me.can || []).includes('tenants.ledger');
-  return (
+  return (<>
+    <SubTabs on="tenants" me={me} />
     <ListView path="/api/v1/ops/tenants" label="tenants" searchLabel="Name, exact email, tenancy reference or postcode" defaultSort="name"
       filters={[
         { name: 'account', label: 'Account', options: opts('account') },
@@ -40,7 +78,7 @@ export function Tenants({ me }) {
           <td>{t.joined ? date(t.joined) : <span className="ad-muted">—</span>}</td>
         </tr>
       )} />
-  );
+  </>);
 }
 
 const TABS = [['overview', 'Overview'], ['tenancy', 'Tenancy'], ['invitations', 'Invitations'], ['support', 'Support'], ['notes', 'Notes']];

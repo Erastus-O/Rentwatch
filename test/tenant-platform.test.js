@@ -278,7 +278,8 @@ test('navigation: #dashboard, #rent-account, #marketplace and #settings; old ten
   // The app recognises every tenant page in the address bar, keeps #pay opening the payment form on the Dashboard,
   // and the navigation has exactly the four tenant items (Marketplace, 30 Dec 2026: shown once the tenant has moved in).
   const app = readFileSync(new URL('../web/App.jsx', import.meta.url), 'utf8'), nav = readFileSync(new URL('../web/nav.jsx', import.meta.url), 'utf8');
-  assert.match(app, /const NAV = \[\.\.\.PAGES, \.\.\.TENANT_PAGES, \['applications'\], \['homes'\], \['checks'\], \['account'\]\];/);
+  // Help (Contact RentWatch, 31 Dec 2026) is recognised too; it sits in the Account group for both roles.
+  assert.match(app, /const NAV = \[\.\.\.PAGES, \.\.\.TENANT_PAGES, \['applications'\], \['homes'\], \['checks'\], \['account'\], \['help'\]\];/);
   assert.match(app, /v === 'pay'\) \{[^\n]*sessionStorage\.setItem\('rw_pay', '1'\)[^\n]*view: 'dashboard'/);
   assert.match(nav, /TENANT_PAGES = \[\['dashboard', 'Dashboard', [^\]]+\], \['rent-account', 'Rent account', [^\]]+\], \['marketplace', 'Marketplace', [^\]]+\], \['settings', 'Settings', [^\]]+\]\];/);
   assert.match(nav, /k !== 'marketplace' \|\| showMarket\(S\.tenancy\)/);

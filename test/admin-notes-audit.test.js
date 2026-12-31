@@ -45,6 +45,10 @@ test('P1-13: every new write route writes ops_audit (actor, action, target)', as
   const c = D.ops.openCase({ key: 'audit-walk', type: 'support', team: 'support', priority: 'P3', title: 'Audit walk (FICTIONAL)', reason: 'Test', orgId: org, tenancyId: tid });
   db.run('UPDATE users SET verified = 0 WHERE org_id = ? AND role = ?', org, 'owner');
   const note = (await by.owner.post('/api/v1/ops/notes', { subject: `tenant:${tid}`, text: 'For the walk' })).data;
+  // A support conversation (Session B routes) and a switch-on request to refuse.
+  const cust = await env.client().tenant();
+  const conv = (await cust.post('/api/support/conversations', { subject: 'Audit walk (FICTIONAL)', message: 'Hello' })).data.id;
+  const act = D.ops.request({ ...db.get(`SELECT * FROM staff WHERE email = 'ops@rentwatch.example'`), roles: ['manager'], mfaOk: true }, 'switch_on', { key: 'refunds' }, 'Walk');
   const calls = {
     'POST /api/v1/ops/landlords/:id/resend-verification': [by.support, `/api/v1/ops/landlords/${org}/resend-verification`, {}],
     'POST /api/v1/ops/landlords/:id/end-sessions': [by.manager, `/api/v1/ops/landlords/${org}/end-sessions`, { reason: 'Walk' }],
@@ -55,6 +59,15 @@ test('P1-13: every new write route writes ops_audit (actor, action, target)', as
     'POST /api/v1/ops/access': [by.support, '/api/v1/ops/access', { subjectKind: 'tenant', subjectId: tid, purpose: 'customer_request', ref: c.id }],
     'POST /api/v1/ops/notes': [by.support, '/api/v1/ops/notes', { subject: `landlord:${org}`, text: 'Walk note' }],
     'POST /api/v1/ops/notes/:id/delete': [by.owner, `/api/v1/ops/notes/${note.id}/delete`, {}],
+    'POST /api/v1/ops/conversations': [by.support, '/api/v1/ops/conversations', { email: 'walk@example.com', subject: 'Walk', message: 'Logged email' }],
+    'POST /api/v1/ops/conversations/:id/reply': [by.support, `/api/v1/ops/conversations/${conv}/reply`, { body: 'Walk reply' }],
+    'POST /api/v1/ops/conversations/:id/note': [by.support, `/api/v1/ops/conversations/${conv}/note`, { body: 'Walk note' }],
+    'POST /api/v1/ops/conversations/:id/assign': [by.support, `/api/v1/ops/conversations/${conv}/assign`, { to: 'me' }],
+    'POST /api/v1/ops/conversations/:id/status': [by.support, `/api/v1/ops/conversations/${conv}/status`, { status: 'waiting_us' }],
+    'POST /api/v1/ops/conversations/:id/priority': [by.support, `/api/v1/ops/conversations/${conv}/priority`, { priority: 'P2', reason: 'Walk' }],
+    'POST /api/v1/ops/conversations/:id/tags': [by.support, `/api/v1/ops/conversations/${conv}/tags`, { add: ['walk'] }],
+    'POST /api/v1/ops/conversations/:id/escalate': [by.support, `/api/v1/ops/conversations/${conv}/escalate`, { team: 'support', reason: 'Walk' }],
+    'POST /api/v1/ops/approvals/:id/decide': [by.manager, `/api/v1/ops/approvals/${act.id}/decide`, { decision: 'rejected', reason: 'Walk' }],
   };
   assert.deepEqual(Object.keys(calls).sort(), [...WRITE_ROUTES].sort(), 'the walk covers every new write route');
   for (const [route, [who, path, body]] of Object.entries(calls)) {

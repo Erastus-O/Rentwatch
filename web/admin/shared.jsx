@@ -351,7 +351,7 @@ export function ListView({ path, label: what, filters = [], cols, widths, row, s
       {filters.length > 0 && (!phone || showFilters) && <div className="ad-filters">
         {filters.map(f => {
           const v = query.get('f.' + f.name) ?? L.applied?.filters?.[f.name] ?? '';
-          return <Select key={f.name} label={f.label} value={v} onValueChange={x => set('f.' + f.name, x)}>{[['', f.any || 'Any'], ...f.options].map(([k, l]) => <Option key={k || 'any'} value={k} label={l}>{l}</Option>)}</Select>;
+          return <Select key={f.name} label={f.label} value={v} onValueChange={x => set('f.' + f.name, x)}>{[...(f.noAny ? [] : [['', f.any || 'Any']]), ...f.options].map(([k, l]) => <Option key={k || 'any'} value={k} label={l}>{l}</Option>)}</Select>;
         })}
       </div>}
       {extra}

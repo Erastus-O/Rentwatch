@@ -106,8 +106,8 @@ test('every screen that loads its own data has a loading region', () => {
   for (const [f, label] of [
     ['web/App.jsx', 'RentWatch'], ['web/dashboard.jsx', 'your dashboard'], ['web/bookings.jsx', 'bookings'], ['web/wallet.jsx', 'payments'],
     ['web/settings.jsx', 'the activity log'], ['web/verification.jsx', 'the verification report'], ['web/lettings.jsx', 'your applications'],
-    ['web/site/RentSpace.jsx', 'homes to rent'], ['web/admin/workspaces.jsx', "today's work"], ['web/admin/shared.jsx', 'the case'],
-    ['web/admin/Admin.jsx', 'approvals'], ['web/develop/Develop.jsx', 'your projects'], ['web/develop/project.jsx', 'the project'], ['web/invest/Invest.jsx', 'your sample portfolio'],
+    ['web/site/RentSpace.jsx', 'homes to rent'], ['web/admin/sections/dashboard.jsx', 'the dashboard'], ['web/admin/sections/system.jsx', 'service health'], ['web/admin/sections/support.jsx', 'the conversation'], ['web/admin/shared.jsx', 'the case'],
+    ['web/admin/sections/support.jsx', 'approvals'], ['web/develop/Develop.jsx', 'your projects'], ['web/develop/project.jsx', 'the project'], ['web/invest/Invest.jsx', 'your sample portfolio'],
   ]) assert.match(uses(f), new RegExp(`label="${label.replace(/'/g, "'")}"`), `${f} shows a skeleton for ${label}`);
   // The start-up shell: the navigation's skeleton and the page being opened, for the role that last signed in.
   const app = uses('web/App.jsx');

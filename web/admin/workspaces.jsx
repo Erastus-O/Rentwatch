@@ -10,7 +10,8 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, gbp, num, label, State, STATUS, TEAMS, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More, Tiles, Facts, Wait, AdSkTiles, AdSkTable, AdSkSection, Text, Bone, href } from './shared.jsx';
+import { api, when, date, gbp, num, label, State, STATUS, TEAMS, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More, Tiles, Facts, Wait, AdSkTiles, AdSkTable, AdSkSection, Text, Bone, href, route } from './shared.jsx';
+import { Health } from './sections/system.jsx';
 
 const Section = ({ title, intro, more, children, actions }) => (
   <section className="ad-section">
@@ -20,48 +21,6 @@ const Section = ({ title, intro, more, children, actions }) => (
 );
 const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={cols} rows={rows} empty={empty} />;
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
-
-/* ---------- Dashboard (Today, until Session B adds the company figures) ---------- */
-const TODAY_COLS = [{ label: '', grow: 0.35 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Due'];
-const TODAY_WIDTHS = ['2.4em', ['70%', '90%'], '60%', '60%', '70%'];
-const WHY = { urgent: ['Urgent, unassigned', 'error'], late: ['Past its target', 'warning'], oldest: ['Oldest open', 'neutral'] };
-// The dashboard while it loads (and while the console starts): tiles, Claim next case, and the first case list.
-export const TodaySkeleton = () => (<>
-  <AdSkTiles n={4} />
-  <div className="ad-actions ad-gap" aria-hidden="true"><Bone className="sk-btn" w={168} /></div>
-  <AdSkSection title="Needs attention"><AdSkTable cols={TODAY_COLS} rows={3} widths={TODAY_WIDTHS} /></AdSkSection>
-  <AdSkSection title="My cases"><AdSkTable cols={TODAY_COLS} rows={1} widths={TODAY_WIDTHS} /></AdSkSection>
-</>);
-export function Today({ me }) {
-  const q = useLoad('/api/v1/ops/today'), { data: t, err, load } = q;
-  const [open, setOpen] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
-  const claimNext = async () => { setMsg(''); setE2(''); try { const c = await api('POST', '/api/v1/ops/claim-next'); setMsg(`Claimed: ${c.title}`); setOpen(c.id); load(); } catch (x) { setE2(x.message); } };
-  const list = (rows, empty, why) => <Table cols={why ? [...TODAY_COLS.slice(0, 2), { label: 'Why', grow: 1.1 }, ...TODAY_COLS.slice(2)] : TODAY_COLS} empty={empty}
-    rows={rows.map(c => <tr key={c.id} onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpen(c.id)}><td><Pri p={c.priority} /></td><td><b>{c.title}</b><div className="ad-muted ad-clip">{c.reason}</div></td>
-      {why && <td><Tag tone={WHY[c.why][1]}>{WHY[c.why][0]}</Tag></td>}<td>{label('team', c.team)}</td><td>{STATUS[c.status]}</td><td className={c.breached ? 'ad-late' : ''}>{when(c.dueAt)}</td></tr>)} />;
-  return (<>
-    <Err>{err}</Err>
-    <Wait q={q} label="today's work"><TodaySkeleton /></Wait>
-    {t && <>
-      {t.queue && <Tiles items={[[t.unassignedUrgent.length, 'Urgent, unassigned', t.unassignedUrgent.length > 0], [t.breached.length, 'Past their target', t.breached.length > 0], [t.mine.length, 'My open cases'], [t.pendingApprovals, 'Waiting for a second person']]} />}
-      {t.queue && <div className="ad-actions ad-gap"><Button onClick={claimNext}><Icon name="Inbox" size="sm" aria-hidden="true" /> Claim next case</Button></div>}
-      <Ok>{msg}</Ok><Err>{e2}</Err>
-      {t.counts && <Section title="Customers" intro="Company figures, revenue and service levels arrive here in the next release.">
-        <Tiles items={[[num(t.counts.landlords), 'Landlords'], [num(t.counts.activeTenancies), 'Active tenancies'], [num(t.counts.arrears), 'Tenancies in arrears', t.counts.arrears > 0], [num(t.counts.awaitingPayment), 'Seat payments awaiting the bank', t.counts.awaitingPayment > 0]]} />
-      </Section>}
-      {t.queue && <Section title="Needs attention" intro="Each case once: urgent and unassigned first, then past their target, then the oldest.">{list(t.attention, 'Nothing needs attention. Good.', true)}</Section>}
-      {t.queue && <Section title="My cases">{list(t.mine, 'No cases assigned to you.')}</Section>}
-      {t.holdsToReview.length > 0 && <Section title="Holds open more than 7 days" intro="Release needs a second person.">
-        <Table cols={['Type', 'Reason', 'Opened', '']} rows={t.holdsToReview.map(h => <tr key={h.id}><td><Tag tone="warning">{label('status', h.type)}</Tag></td><td>{h.reason}</td><td>{when(h.openedAt)}</td><td><a href={href('tenants', h.tenancyId, 'tenancy')}>Open tenancy</a></td></tr>)} />
-      </Section>}
-      {t.health && <Section title="Service health" intro="Details under System → Failed jobs. A dash means there's nothing to measure in the period yet.">
-        <Tiles items={[[t.health.failedMessages, 'Failed messages (7 days)', t.health.failedMessages > 0], [t.health.stuckMessages, 'Messages waiting over 15 min', t.health.stuckMessages > 0], [t.health.failedStripeEvents, 'Stripe events failed or quarantined', t.health.failedStripeEvents > 0], [t.health.waitingStripeEvents, 'Stripe events not yet processed']]} />
-      </Section>}
-      {!t.queue && !t.counts && <p className="ad-muted ad-empty">Your role has no case queue. Company figures arrive on this dashboard in the next release.</p>}
-    </>}
-    {open && <CaseView id={open} me={me} onClose={() => setOpen(null)} onChanged={load} />}
-  </>);
-}
 
 /* ---------- Queues ---------- */
 // Support → Cases: every queue the person works, filtered by team, priority and owner. Support staff open a case for a
@@ -247,12 +206,17 @@ export function Partners() {
 }
 
 /* ---------- Controls ---------- */
-const CONTROL_TABS = [['switches', 'Switches'], ['staff', 'Staff and roles'], ['audit', 'Audit log'], ['jobs', 'Failed jobs']];
+// System (admin plan 2.11): Health and jobs (with failed jobs and Retry), Switches, Staff and roles, Audit log. The tab
+// is in the hash (#system/health); older links (#system?tab=jobs) still land on the right tab.
+const CONTROL_TABS = [['health', 'Health and jobs'], ['switches', 'Switches'], ['staff', 'Staff and roles'], ['audit', 'Audit log']];
 export function Controls({ me }) {
-  const [tab, setTab] = useState(param('tab') || 'switches');
+  const r = route(), old = param('tab');
+  const tabs = CONTROL_TABS.filter(([k]) => k !== 'health' || (me.can || []).includes('system.health'));
+  const want = r.id || (old === 'jobs' ? 'health' : old) || tabs[0][0];
+  const tab = tabs.some(([k]) => k === want) ? want : tabs[0][0];
   return (<>
-    <div className="ad-tabs"><TabGroup activeIndex={Math.max(0, CONTROL_TABS.findIndex(([k]) => k === tab))} onActiveIndexChange={i => setTab(CONTROL_TABS[i][0])} role="tablist" aria-label="System">{CONTROL_TABS.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={tab === k} />)}</TabGroup></div>
-    {tab === 'switches' ? <Switches /> : tab === 'staff' ? <Staff me={me} /> : tab === 'audit' ? <Audit /> : <Jobs />}
+    <div className="ad-tabs"><TabGroup activeIndex={Math.max(0, tabs.findIndex(([k]) => k === tab))} onActiveIndexChange={i => { location.hash = href('system', tabs[i][0]); }} role="tablist" aria-label="System">{tabs.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={tab === k} />)}</TabGroup></div>
+    {tab === 'health' ? <Health /> : tab === 'switches' ? <Switches /> : tab === 'staff' ? <Staff me={me} /> : <Audit />}
   </>);
 }
 function Switches() {
@@ -304,28 +268,9 @@ function Audit() {
   const [action, setAction] = useState('');
   const q = useLoad('/api/v1/ops/audit' + (action ? '?action=' + encodeURIComponent(action) : '')), { data, err } = q;
   return (<>
-    <div className="ad-filters"><Select label="Show" placeholder="Everything" value={action} onValueChange={setAction}>{[['', 'Everything'], ['staff.', 'Staff access and sign-ins'], ['case.', 'Cases'], ['action.', 'Approvals'], ['switch', 'Switches'], ['console.', 'Record views and searches'], ['access.', 'Purpose windows'], ['note.', 'Staff notes'], ['landlord.', 'Landlord actions'], ['tenant.', 'Tenant actions'], ['hold.', 'Holds'], ['job.', 'Job retries']].map(([k, l]) => <Option key={k || 'all'} value={k} label={l}>{l}</Option>)}</Select></div>
+    <div className="ad-filters"><Select label="Show" placeholder="Everything" value={action} onValueChange={setAction}>{[['', 'Everything'], ['staff.', 'Staff access and sign-ins'], ['case.', 'Cases'], ['action.', 'Approvals'], ['switch', 'Switches'], ['console.', 'Record views and searches'], ['access.', 'Purpose windows'], ['note.', 'Staff notes'], ['landlord.', 'Landlord actions'], ['tenant.', 'Tenant actions'], ['hold.', 'Holds'], ['job.', 'Job retries'], ['conversation.', 'Support conversations']].map(([k, l]) => <Option key={k || 'all'} value={k} label={l}>{l}</Option>)}</Select></div>
     <Err>{err}</Err>
     <Wait q={q} label="the audit log"><AdSkTable cols={['When', 'Who', 'Action', 'Record', 'Detail']} rows={10} /></Wait>
     {data && <Table cols={['When', 'Who', 'Action', 'Record', 'Detail']} rows={data.map((a, i) => <tr key={i}><td>{when(a.at)}</td><td>{a.actor}</td><td>{a.action}</td><td className="ad-muted">{a.target || ''}</td><td>{a.detail || ''}{a.purpose ? <div className="ad-muted">Purpose: {label('status', a.purpose)}</div> : null}</td></tr>)} />}
-  </>);
-}
-function Jobs() {
-  const q = useLoad('/api/v1/ops/jobs'), { data, err, load } = q;
-  const [msg, setMsg] = useState(''), [e2, setE2] = useState('');
-  const retry = async (kind, id) => { setMsg(''); setE2(''); try { await api('POST', `/api/v1/ops/jobs/${kind}/${id}/retry`); setMsg('Queued again.'); load(); } catch (x) { setE2(x.message); } };
-  return (<>
-    <p className="ad-muted">Retry only safe jobs. Sign-in codes and links are never resent (they would be stale); quarantined provider events need investigation, not a retry.</p>
-    <Err>{err || e2}</Err><Ok>{msg}</Ok>
-    <Wait q={q} label="failed jobs">
-      <AdSkSection title="Messages"><AdSkTable cols={['Message', 'Channel', 'State', 'Error', 'Created', '']} rows={2} /></AdSkSection>
-      <AdSkSection title="Stripe events"><AdSkTable cols={['Event', 'Scope', 'State', 'Error', 'Received', '']} rows={2} /></AdSkSection>
-    </Wait>
-    {data && <>
-      <Section title="Messages"><Table cols={['Message', 'Channel', 'State', 'Error', 'Created', '']} empty="No failed or stuck messages."
-        rows={data.messages.map(m => <tr key={m.id}><td>{label('status', m.kind)}</td><td>{label('status', m.channel)}</td><td>{label('status', m.status)}</td><td className="ad-muted">{m.error}</td><td>{when(m.createdAt)}</td><td>{m.status === 'failed' && <Button size="sm" variant="tertiary" onClick={() => retry('message', m.id)}>Retry</Button>}</td></tr>)} /></Section>
-      <Section title="Stripe events"><Table cols={['Event', 'Scope', 'State', 'Error', 'Received', '']} empty="No failed provider events."
-        rows={data.stripe.map(x => <tr key={x.id}><td>{x.type}</td><td>{label('status', x.scope)}</td><td>{label('status', x.state)}</td><td className="ad-muted">{x.error}</td><td>{when(x.received_at)}</td><td>{x.state === 'failed' && <Button size="sm" variant="tertiary" onClick={() => retry('stripe', x.id)}>Retry</Button>}</td></tr>)} /></Section>
-    </>}
   </>);
 }

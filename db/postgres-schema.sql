@@ -798,6 +798,41 @@ CREATE TABLE IF NOT EXISTS staff_notes (
 );
 CREATE INDEX IF NOT EXISTS staff_notes_subject ON staff_notes(subject_kind, subject_id, created_at);
 
+-- adminSupport
+CREATE TABLE IF NOT EXISTS support_conversations (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE,
+  channel TEXT NOT NULL CHECK (channel IN ('in_app','email','staff_logged')),
+  customer_kind TEXT NOT NULL CHECK (customer_kind IN ('landlord','tenant','developer','investor','visitor')),
+  user_id TEXT, org_id TEXT, tenancy_id TEXT, contact TEXT, contact_name TEXT, topic TEXT,
+  subject TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open','waiting_customer','waiting_us','solved','closed')),
+  priority TEXT NOT NULL DEFAULT 'P3', team TEXT NOT NULL DEFAULT 'support', assignee TEXT,
+  first_reply_due BIGINT, next_reply_due BIGINT, first_replied_at BIGINT, breached_at BIGINT,
+  solved_reason TEXT, case_id TEXT, previous_id TEXT, spam BIGINT NOT NULL DEFAULT 0,
+  rev BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, solved_at BIGINT, redacted_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS support_conv_queue ON support_conversations(status, team, next_reply_due);
+CREATE INDEX IF NOT EXISTS support_conv_user ON support_conversations(user_id, created_at);
+CREATE INDEX IF NOT EXISTS support_conv_org ON support_conversations(org_id, created_at);
+CREATE TABLE IF NOT EXISTS support_messages (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES support_conversations(id),
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('customer','staff','system')), author_id TEXT,
+  vis TEXT NOT NULL CHECK (vis IN ('public','internal')), body TEXT NOT NULL, outbox_id TEXT, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_messages_conv ON support_messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS support_tags (
+  _rid BIGSERIAL,conversation_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (conversation_id, tag));
+
+-- adminJobs
+CREATE TABLE IF NOT EXISTS job_runs (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, job TEXT NOT NULL, step TEXT NOT NULL, started_at BIGINT NOT NULL, finished_at BIGINT,
+  outcome TEXT CHECK (outcome IN ('ok','failed')), detail TEXT
+);
+CREATE INDEX IF NOT EXISTS job_runs_recent ON job_runs(job, started_at);
+CREATE INDEX IF NOT EXISTS job_runs_run ON job_runs(run_id);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
