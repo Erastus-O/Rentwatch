@@ -172,6 +172,10 @@ export function setupStep(t, body, ctx) {
     const active = ctx.db.get(`SELECT COUNT(*) AS n FROM tenancies WHERE org_id = ? AND status = 'active'`, t.orgId).n;
     const lim = tenancyLimit(ctx.plan);
     if (lim && active >= lim) throw bad(`The free trial covers up to ${lim} active tenancies. Choose Basic or Premium in Settings to add more.`);
+    // Charge on activation (Founder, 31 Dec 2026): on a paid plan the tenancy starts only with a paid seat
+    // (billing.requireSeat). Verification and Lettings start tenancies from the tenant's own payment, so they are left
+    // to the quantity sync (docs/billing-seats.md).
+    if (ctx.seatGate && !ctx.verificationActivation && !ctx.lettingsActivation) ctx.seatGate(t);
     t.status = 'active'; t.lastRecon = null; t.rev++;
     if (t.opening) ctx.repo.addEntry(t, { type: 'opening', p: t.opening.amt, d: t.start, ref: 'Opening balance', src: t.opening.prov }, ctx.actor);
     ctx.audit('Tenancy confirmed and activated. Monthly charges scheduled from ' + fD(t.firstDue) + '.');

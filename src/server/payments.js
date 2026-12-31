@@ -263,6 +263,7 @@ export function makePayments(db, repo, { demo, secret, outbox, settings, receipt
       case 'payout.paid':
       case 'payout.failed': out = hooks.payout ? hooks.payout(ev, obj) : out; break;
       case 'invoice.paid': case 'invoice.payment_failed': case 'customer.subscription.deleted':
+      case 'invoice.voided': case 'invoice.marked_uncollectible': case 'customer.subscription.pending_update_expired':
         if (hooks.subscription) out = (await hooks.subscription(ev, obj)) || { ok: true };
         break;
     }

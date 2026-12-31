@@ -99,13 +99,37 @@ export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, 
     success_url: `${publicUrl}/app#settings?billing=return`, cancel_url: `${publicUrl}/app#settings?billing=cancelled`,
   });
   const cancelSubscription = (sub, atPeriodEnd = true) => call('POST', `/subscriptions/${sub}`, { cancel_at_period_end: atPeriodEnd });
-  // Change the plan or the number of tenancies on the subscription's one item; Stripe prorates the difference.
+  // Change the plan or the number of tenancies on the subscription's one item; Stripe prorates the difference as a
+  // credit or charge on the next invoice (create_prorations). Paid seats for new tenancies go through buySeats instead.
   async function updateSubscription(sub, { plan, quantity }) {
     const cur = await call('GET', `/subscriptions/${sub}`);
     const item = cur.items?.data?.[0]?.id;
     if (!item) throw new HttpError(502, 'The subscription has no item to update.');
     return call('POST', `/subscriptions/${sub}`, { items: [{ id: item, price: priceFor(plan), quantity }], proration_behavior: 'create_prorations' });
   }
+  // The subscription with its saved card (for "your card ending 4242") and its one item (id and quantity).
+  const getSubscription = sub => call('GET', `/subscriptions/${sub}`, { expand: ['default_payment_method'] });
+  async function cardOf(subObj) {
+    const pm = subObj?.default_payment_method;
+    if (pm?.card?.last4) return pm.card.last4;
+    if (!subObj?.customer) return null;
+    const c = await call('GET', `/customers/${subObj.customer}`, { expand: ['invoice_settings.default_payment_method'] }).catch(() => null);
+    return c?.invoice_settings?.default_payment_method?.card?.last4 || null;
+  }
+  // Charge on activation (Founder, 31 Dec 2026): raise the quantity and invoice the prorated difference now, charged to
+  // the saved card. pending_if_incomplete: Stripe applies the new quantity only once that invoice is paid, so a declined
+  // or unfinished (SCA) payment never adds a seat. One idempotency key per tenancy activation attempt.
+  const buySeats = (sub, { item, quantity, key, prorationDate }) => call('POST', `/subscriptions/${sub}`, {
+    items: [{ id: item, quantity }], proration_behavior: 'always_invoice', payment_behavior: 'pending_if_incomplete',
+    proration_date: prorationDate || undefined, expand: ['latest_invoice.payment_intent'],
+  }, { idempotencyKey: key });
+  // What that charge would be today: the proration lines of Stripe's upcoming-invoice preview.
+  async function previewSeats(sub, { item, quantity, prorationDate }) {
+    const inv = await call('GET', '/invoices/upcoming', { subscription: sub, subscription_items: [{ id: item, quantity }], subscription_proration_behavior: 'always_invoice', subscription_proration_date: prorationDate });
+    return (inv.lines?.data || []).filter(l => l.proration).reduce((n, l) => n + (l.amount || 0), 0);
+  }
+  const getInvoice = id => call('GET', `/invoices/${id}`);
+  const voidInvoice = id => call('POST', `/invoices/${id}/void`, {});
   // Premium: RentWatch pays a pay-by-bank or Direct Debit rent payment's processing fee back to the landlord's account
   // (never a card fee: FEE_COVER_METHODS in src/shared/domain.js).
   const coverFee = ({ account, amount, paymentId }) => call('POST', '/transfers', { amount, currency: 'gbp', destination: account, description: 'RentWatch Premium: processing fee covered', metadata: { kind: 'fee_cover', payment: paymentId } }, { idempotencyKey: 'fee-cover:' + paymentId });
@@ -131,5 +155,5 @@ export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, 
   }
   const signEvent = (raw, ts = Math.floor(clock() / 1000)) => `t=${ts},v1=${createHmac('sha256', webhookSecret).update(`${ts}.${raw}`).digest('hex')}`;
 
-  return { enabled, call, priceFor, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, updateSubscription, coverFee, feeFor, payout, refund, verifyEvent, signEvent };
+  return { enabled, call, priceFor, createAccount, onboardingLink, dashboardLink, getAccount, applyAccountSettings, applyMethods, rentCheckout, platformCheckout, subscriptionCheckout, cancelSubscription, updateSubscription, getSubscription, cardOf, buySeats, previewSeats, getInvoice, voidInvoice, coverFee, feeFor, payout, refund, verifyEvent, signEvent };
 }

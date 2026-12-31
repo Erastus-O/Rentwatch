@@ -8,7 +8,7 @@ import {
 } from '../src/shared/domain.js';
 import { api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim, StepProgress } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, Banner, Log, DataTable, KeyVals, Details, Fields, Field, useValues, trim, StepProgress, Pending } from './ui.jsx';
 import { DocumentBlock, DocSlot } from './documents.jsx';
 import { held as verifyHeld, STAGES as VERIFY_STAGES, IDENTITY_LANDLORD_SWITCH } from '../src/shared/verification.js';
 
@@ -41,6 +41,20 @@ export function inviteDialog({ openDialog, S }, code, expires) {
       {S?.demo && code && <Note>Demo: no message is really sent. The code is <b>{code}</b>. Sign out and choose “I have a tenant invite” to try it.</Note>}</>,
     submit: async () => undefined,
   });
+}
+// Charge on activation (Founder, 31 Dec 2026): what adding this tenancy costs, from Stripe's preview of today's invoice.
+export function payForTenancyDialog({ openDialog }, t, q, pay) {
+  const each = q.count > 1 ? `${q.count} tenancies` : 'this tenancy';
+  openDialog({
+    title: 'Add this tenancy to your plan?', ok: 'Confirm and pay', cancel: 'Not now', pending: 'Paying…', k: 'seat' + t.id,
+    intro: <p>Adding {each} adds {gbp(q.price * q.count)} a month to your plan. {q.about ? 'About ' : ''}{gbp(q.today)} is charged today for the rest of this billing period, to {q.card ? `your card ending ${q.card}` : 'your saved card'}.</p>,
+    submit: () => pay({ prorationDate: q.prorationDate }),
+  });
+}
+// Awaiting payment (charge on activation): Stripe's page for the payment the bank asked the landlord to confirm.
+export function completeSeatPayment(ctx, t) {
+  if (t.seat?.url) { location.href = t.seat.url; return; }
+  return ctx.run(async () => { await api('POST', tPath(t, '/activation/demo-paid')); }, 'Tenancy active');
 }
 const YESNO = [['1', 'Yes'], ['0', 'No']];
 export function evidenceDialog({ openDialog, run, me }, t, k) {
@@ -157,8 +171,8 @@ function HomesTable({ list, label, multi, monthStatus, open }) {
             draft ? '—' : <span className={b > 0 ? 'owed' : ''}>{b < 0 ? gbp(-b) + ' credit' : gbp(b)}</span>,
             draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH[m][1]}>{MONTH[m][0]}</Tag> : '—',
             // "This month" already shows paid status, so the all-clear tag is left out here.
-            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((verifyHeld(t) ? [reportReady(t) ? ['Report ready', 't-warn'] : VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : [...(t.inventoryDue ? [['Add inventory', 't-warn']] : []), ...tags(t).filter(([x]) => x !== 'Paid up and compliant')]).slice(0, 2)),
-            verifyHeld(t) ? (reportReady(t) ? 'Your tenant\u2019s report is ready: review it and approve.' : 'Tenant verification before the tenancy starts.') : draft ? 'Resume setup to finish the details.' : t.inventoryDue ? 'Add the inventory report so your tenant can see the condition of the home.' : nextAction(t),
+            (st => st.length ? <span className="tagrow">{st.map(([x, c]) => <Tag key={x} c={c}>{x}</Tag>)}</span> : <span className="note-i">Nothing to flag</span>)((verifyHeld(t) ? [reportReady(t) ? ['Report ready', 't-warn'] : VERIFY_STAGES[t.verify.stage]] : t.seat?.state === 'awaiting' ? [['Awaiting payment', 't-warn']] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : [...(t.inventoryDue ? [['Add inventory', 't-warn']] : []), ...tags(t).filter(([x]) => x !== 'Paid up and compliant')]).slice(0, 2)),
+            verifyHeld(t) ? (reportReady(t) ? 'Your tenant\u2019s report is ready: review it and approve.' : 'Tenant verification before the tenancy starts.') : t.seat?.state === 'awaiting' ? 'Complete the payment to start this tenancy.' : draft ? 'Resume setup to finish the details.' : t.inventoryDue ? 'Add the inventory report so your tenant can see the condition of the home.' : nextAction(t),
             <Btn kind={draft ? 'secondary' : 'tertiary'} size="xs" onClick={() => open(t)} aria-label={`${draft ? 'Resume setup for' : 'View'} ${t.address || 'new tenancy'}`}>{draft ? 'Resume' : 'View'}</Btn>,
           ],
         };
@@ -347,9 +361,19 @@ function SetupStep({ t, s }) {
     try { await api('PUT', tPath(t, '/setup'), { step: s, data: stepData(s, trim(v)) }); await refresh(); exitSetup(); toast('Saved. You can carry on where you left off.'); }
     catch (x) { await refresh(); exitSetup(); toast(`This step wasn't saved: ${x.message} Earlier steps are kept.`); }
   };
+  const activated = res => {
+    go('tenancy', { tid: t.id, tab: 'account', step: null });
+    if (res.invite) inviteDialog(ctx, res.invite.code, res.invite.expires);
+    else toast(res.charged ? `Tenancy active. ${gbp(res.charged.amount)} charged; receipt emailed.` : 'Tenancy active');
+  };
   const submit = async e => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
+      // Charge on activation (Founder, 31 Dec 2026): on a paid plan a new tenancy needs a paid seat. Ask first.
+      if (s === 6 && v.confirm) {
+        const q = await api('GET', tPath(t, '/activation'));
+        if (q.charge && !q.awaiting) { setBusy(false); return payForTenancyDialog(ctx, t, q, data => activateWith(data)); }
+      }
       const r = await api('PUT', tPath(t, '/setup'), { step: s, data: stepData(s, trim(v)) });
       const res = r.result || {};
       if (res.referred) { await refresh(); go('portfolio', { step: null }); toast('Referred for specialist handling'); return; }
@@ -358,14 +382,30 @@ function SetupStep({ t, s }) {
         if (res.invite) inviteDialog(ctx, res.invite.code, res.invite.expires); else toast('Waiting for tenant verification');
         return;
       }
-      if (res.activated) {
-        await refresh(); go('tenancy', { tid: t.id, tab: 'account', step: null });
-        if (res.invite) inviteDialog(ctx, res.invite.code, res.invite.expires); else toast('Tenancy active');
-        return;
-      }
+      if (res.activated) { await refresh(); activated(res); return; }
+      if (res.awaiting) { await refresh(); setBusy(false); return; }
       setUI({ step: res.step }); await refresh(); scrollTo(0, 0);
     } catch (x) { setErr(x.message); setBusy(false); }
   };
+  // The landlord confirmed the charge: pay, then the tenancy starts (or waits for the bank). Errors stay in the dialog.
+  const activateWith = async extra => {
+    try {
+      const r = await api('PUT', tPath(t, '/setup'), { step: 6, data: { confirm: true, pay: true, ...extra } });
+      const res = r.result || {};
+      await refresh();
+      if (res.activated) activated(res);
+      else if (res.awaiting) toast('Your bank needs you to confirm the payment');
+      return undefined;
+    } catch (x) { await refresh(); return x.message; }
+  };
+  // Awaiting payment: the bank asked the landlord to confirm (SCA) on Stripe's page. The demo simulates it.
+  const completePayment = async () => {
+    if (t.seat?.url) { location.href = t.seat.url; return; }
+    setBusy(true); setErr('');
+    try { await api('POST', tPath(t, '/activation/demo-paid')); await refresh(); activated({ charged: { amount: t.seat?.amount || 0 } }); }
+    catch (x) { setErr(x.message); setBusy(false); }
+  };
+  const awaiting = s === 6 && t.seat?.state === 'awaiting';
 
   let body;
   if (s === 0) body = <><h2>Is this tenancy in scope?</h2><p>Tick each that applies. Anything else goes to specialist handling.</p><Fields fields={fields} values={v} set={set} /></>;
@@ -404,7 +444,8 @@ function SetupStep({ t, s }) {
       ['Invitation', t.sendInvite ? 'Send by ' + t.tenant.channel : 'Not sending yet'],
       ...(t.verify?.required ? [['Verification', 'The tenant is verified before the tenancy starts; no rent is charged until then']] : []),
     ]} />
-    <Fields fields={fields} values={v} set={set} /></>;
+    {awaiting ? <Gate tone="wait" title="Awaiting payment">Your bank asked you to confirm the {t.seat.amount ? gbp(t.seat.amount) + ' ' : ''}payment for this tenancy. It starts once the payment is complete.</Gate>
+      : <Fields fields={fields} values={v} set={set} />}</>;
 
   return (
     <>
@@ -421,7 +462,8 @@ function SetupStep({ t, s }) {
         {body}
         <p className="err" role="alert">{err}</p>
         <Row>
-          <Btn kind="primary" size="md" type="submit" disabled={busy}>{s === 6 ? 'Confirm tenancy' : 'Save and continue'}</Btn>
+          {awaiting ? <Btn kind="primary" size="md" onClick={completePayment} disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Opening…">Complete payment</Pending></Btn>
+            : <Btn kind="primary" size="md" type="submit" disabled={busy}>{s === 6 ? 'Confirm tenancy' : 'Save and continue'}</Btn>}
           <Btn kind="tertiary" size="md" onClick={saveAndExit} disabled={busy}>{s === 6 ? 'Exit' : 'Save and exit'}</Btn>
         </Row>
       </form>
