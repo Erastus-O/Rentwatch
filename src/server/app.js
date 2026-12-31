@@ -111,7 +111,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo, sealer, outbox, adminUrl: adminHost ? `https://${adminHost}/` : `${publicUrl || ''}/admin` });
-  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
+  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || ''), feeCovered: orgId => feeCovered(billing.get(orgId)) });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox, viewLog });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
@@ -742,10 +742,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/v1/tenancies/:id/mandate-session', ({ user, params, body }) => collections.startMandate(user, params.id, body), { async: true });
   route('POST', '/api/v1/tenancies/:id/mandate/cancel', ({ user, params }) => collections.cancelMandate(user, params.id));
   route('GET', '/api/v1/tenancies/:id/statement', ({ user, params }) => collections.statement(user, params.id));
-  route('POST', '/api/v1/obligations/:id/checkout', async ({ user, params }) => {
+  route('POST', '/api/v1/obligations/:id/checkout', async ({ user, params, body }) => {
     const ob = db.get('SELECT * FROM obligations WHERE id = ?', params.id);
     if (!ob) throw notFound(); tenOnly(user, ob.tenancy_id);
-    return collections.payNow(user, ob.tenancy_id, ob.id);
+    return collections.payNow(user, ob.tenancy_id, ob.id, { method: body?.method });
   }, { idempotent: true, async: true });
   route('POST', '/api/v1/tenancies/:id/payment-reports', ({ user, params, body }) => collections.reportPayment(user, params.id, body), { idempotent: true });
   // Stripe: separate endpoints and signing secrets for platform and connected-account events. Verified, stored, acknowledged.

@@ -2,7 +2,7 @@
 //
 // - Rent: each landlord has their own Stripe account (Connect, Express). Tenants pay through Stripe Checkout as a
 //   direct charge on the landlord's account, so the money and Stripe's fees are the landlord's; RentWatch never holds
-//   rent. The landlord chooses which payment methods tenants can use (a Payment Method Configuration on their
+//   rent. On Premium, RentWatch transfers the fee back for pay by bank and Direct Debit (coverFee), never for cards. The landlord chooses which payment methods tenants can use (a Payment Method Configuration on their
 //   account), how often Stripe pays out to their bank, and the text on the tenant's bank statement.
 // - Inventory bookings and the RentWatch subscription are paid to RentWatch's own Stripe account.
 // - Stripe tells RentWatch what happened through signed webhook events (see verifyEvent); nothing is trusted from
@@ -106,7 +106,8 @@ export function makeStripe({ secretKey, webhookSecret, priceId, premiumPriceId, 
     if (!item) throw new HttpError(502, 'The subscription has no item to update.');
     return call('POST', `/subscriptions/${sub}`, { items: [{ id: item, price: priceFor(plan), quantity }], proration_behavior: 'create_prorations' });
   }
-  // Premium: RentWatch pays a rent payment's processing fee back to the landlord's account.
+  // Premium: RentWatch pays a pay-by-bank or Direct Debit rent payment's processing fee back to the landlord's account
+  // (never a card fee: FEE_COVER_METHODS in src/shared/domain.js).
   const coverFee = ({ account, amount, paymentId }) => call('POST', '/transfers', { amount, currency: 'gbp', destination: account, description: 'RentWatch Premium: processing fee covered', metadata: { kind: 'fee_cover', payment: paymentId } }, { idempotencyKey: 'fee-cover:' + paymentId });
 
   /* ---------- money ---------- */

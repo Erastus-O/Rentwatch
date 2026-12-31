@@ -168,7 +168,7 @@ function Account({ t }) {
   const { run, openDialog, toast, go } = useApp();
   // Payments made in RentWatch, as the wallet sees them, keyed by the account entry they created.
   const paid = t.wallet || [];
-  const feeText = `pay by bank ${gbp(PAY_FEES.bank.fixed)}; card ${PAY_FEES.card.pct}% + ${gbp(PAY_FEES.card.fixed)}`;
+  const feeText = `pay by bank ${gbp(PAY_FEES.bank.fixed)}; card ${PAY_FEES.card.pct}% + ${gbp(PAY_FEES.card.fixed)}; Direct Debit ${PAY_FEES.bacs.pct}% + ${gbp(PAY_FEES.bacs.fixed)}, at most ${gbp(PAY_FEES.bacs.cap)}`;
   const ch = charges(t).reduce((a, e) => a + e.p, 0), rc = received(t), b = bal(t), cs = chargeStatuses(t, paid);
   // One row per rent charge (and opening arrears, and corrections to them). Payments are shown inside each charge.
   // One row per rent charge, plus Universal Credit from the DWP. Payments made in RentWatch are shown inside each charge.

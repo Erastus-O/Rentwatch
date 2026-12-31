@@ -483,7 +483,7 @@ export function Billing({ embedded = false }) {
   });
   const switchTo = plan => openDialog({
     title: `Switch to ${PLANS[plan].name}?`, ok: `Switch to ${PLANS[plan].name}`,
-    intro: <p>From now: {gbp(planCost(plan, active))} a month for {n} active tenanc{n === 1 ? 'y' : 'ies'} ({gbp(PLANS[plan].price)} each). The difference for the rest of this month is worked out by our payment provider. {plan === 'basic' ? 'On Basic the processing fee comes off each rent payment, and listing homes and booking inventories and repairs stop. Existing adverts and bookings stay.' : 'Premium covers the processing fee on rent from now on, and adds listing homes and booking inventories and repairs.'}</p>,
+    intro: <p>From now: {gbp(planCost(plan, active))} a month for {n} active tenanc{n === 1 ? 'y' : 'ies'} ({gbp(PLANS[plan].price)} each). The difference for the rest of this month is worked out by our payment provider. {plan === 'basic' ? 'On Basic the processing fee comes off each rent payment, and listing homes and booking inventories and repairs stop. Existing adverts and bookings stay.' : 'Premium covers the processing fee on Direct Debit and bank payments from now on (card payments carry the card fee), and adds listing homes and booking inventories and repairs.'}</p>,
     submit: () => run(() => api('POST', '/api/billing/plan', { plan }), `You're on ${PLANS[plan].name}`),
   });
   // Arrived from a plan's payment button on the website: open that plan's checkout once.
@@ -523,7 +523,7 @@ export function Billing({ embedded = false }) {
         <div className="plan-cards">{(cur === 'trial' ? ['trial', 'basic', 'premium'] : ['basic', 'premium']).map(card)}</div>
         {/* Price terms one click away, wording unchanged (Founder, 30 Dec 2026). */}
         <Details summary="About prices and your subscription">
-          <Note>Prices are per active tenancy a month. On the free trial and Basic, the payment provider's processing fee comes off each rent payment; on Premium, RentWatch covers it. All legal and court costs are quoted separately by your solicitor. Service costs for inventories and repairs may apply.</Note>
+          <Note>Prices are per active tenancy a month. On the free trial and Basic, the payment provider's processing fee comes off each rent payment; on Premium, RentWatch covers it for Direct Debit and pay by bank, and card payments carry the card fee. All legal and court costs are quoted separately by your solicitor. Service costs for inventories and repairs may apply.</Note>
           <Note>Your RentWatch subscription is separate from rent. Tenants never pay for RentWatch. Ending a subscription never ends a tenancy or erases an order. RentWatch never stores card details.</Note>
         </Details>
         <Row>

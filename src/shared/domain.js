@@ -44,16 +44,17 @@ export const TRIAL_LIMIT = 2;       // active tenancies during the free trial
 /* ---------------- plans ----------------
    Free trial: 14 days, up to two tenancies, no card. Basic: per tenancy, rent paid in RentWatch with the payment
    provider's processing fee taken from each payment. Premium (recommended): per tenancy, RentWatch covers the
-   processing fee, and adds listing homes and booking inventories and repairs (their service costs apply). */
+   processing fee on Direct Debit and pay by bank (not cards: see FEE_COVER_METHODS), and adds listing homes and
+   booking inventories and repairs (their service costs apply). */
 export const PLANS = {
   trial: { name: 'Free trial', price: 0, limit: TRIAL_LIMIT, feeCovered: false, premium: false },
   basic: { name: 'Basic', price: PRICE, limit: null, feeCovered: false, premium: false },
   premium: { name: 'Premium', price: PREMIUM_PRICE, limit: null, feeCovered: true, premium: true },
 };
 export const PLAN_FEATURES = {
-  trial: [`Up to ${TRIAL_LIMIT} tenancies`, 'Invite your tenants', 'Rent paid in RentWatch (processing fee applies)', 'No card to start'],
-  basic: ['Invite your tenants', 'Rent paid in RentWatch (processing fee applies)', 'Rent accounts, plans and evidence', 'No card to start'],
-  premium: ['Everything in Basic', 'No payment processing fee on rent', 'List homes to rent', 'Book inventories and repairs', 'No card to start'],
+  trial: [`Up to ${TRIAL_LIMIT} tenancies`, 'Invite your tenants', 'Rent paid in RentWatch (processing fee taken from each payment)', 'No card to start'],
+  basic: ['Invite your tenants', 'Rent paid in RentWatch (processing fee taken from each payment)', 'Rent accounts, plans and evidence', 'No card to start'],
+  premium: ['Everything in Basic', 'No processing fee on Direct Debit or bank payments (card payments carry the card fee)', 'List homes to rent', 'Book inventories and repairs', 'No card to start'],
 };
 // The plan an account is on now: the trial until a paid plan starts. Paid states keep their plan.
 export const planOf = b => (!b || b.state === 'trial' || !b.plan ? 'trial' : b.plan);
@@ -925,13 +926,28 @@ export function suggestedPayment(t) {
   return due && dayDiff(T0(), due) <= 7 ? Math.max(0, t.rent + b) : 0;
 }
 // The landlord's wallet: rent paid in RentWatch is held by the regulated payment provider for the landlord until
-// they withdraw it. Each payment clears first (pending), then is available. Provider fees are the landlord's.
-// Fictional fees for the demo: pay by bank 20p; card 1.5% plus 20p.
-// Estimated provider fees, used until Stripe reports the actual fee for each payment (and in the demo). Check
-// Stripe's current UK pricing: these rates can change.
-export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 20 }, bacs: { pct: 1, fixed: 20, cap: 200 } };
+// they withdraw it. Each payment clears first (pending), then is available.
+// Estimated Stripe UK fees, used until Stripe reports the actual fee for each payment (and in the demo), and as the
+// fee passed on to the landlord on Direct Debit destination charges (src/server/collections.js). Last reviewed
+// 30 Dec 2026; stripe.com could not be reached from the build environment that day, so the figures come from the
+// CEO's pricing review sources (company/executive/strategy/2026-12-30-pricing-market-fit-review.md):
+//   - Bacs Direct Debit: 1% + 20p, capped at £4 (Stripe raised the cap from £2 on 1 June 2024).
+//   - Card: 1.5% + 20p, Stripe's standard UK consumer card rate. Premium UK, EEA and international cards cost more
+//     (unverified on 30 Dec 2026); Stripe's actual fee replaces this estimate on the direct-charge path.
+//   - Pay by bank: 20p a payment (unverified on 30 Dec 2026).
+export const PAY_FEES = { bank: { pct: 0, fixed: 20 }, card: { pct: 1.5, fixed: 20 }, bacs: { pct: 1, fixed: 20, cap: 400 } };
 export const CLEAR_DAYS = { bank: 1, card: 3, bacs: 4 };
 export const payFee = (method, amount) => { const f = PAY_FEES[method] || PAY_FEES.card; const fee = Math.round(amount * f.pct / 100) + f.fixed; return f.cap ? Math.min(f.cap, fee) : fee; };
+// Who pays a rent payment's processing fee (Founder approval A-0003, 30 Dec 2026). The landlord always does on the
+// free trial and Basic. Premium covers it only for Bacs Direct Debit and pay by bank; on a card payment the landlord
+// pays the card fee, as on Basic. The tenant never pays a fee.
+export const FEE_COVER_METHODS = ['bacs', 'bank'];
+export const coversFee = (planCovers, method) => !!planCovers && FEE_COVER_METHODS.includes(method);
+// The split for one payment: the processing fee, how much of it RentWatch covers, what the landlord pays and receives.
+export function rentFee({ planCovers = false, method, amount, fee = payFee(method, amount) }) {
+  const covered = coversFee(planCovers, method) ? fee : 0;
+  return { fee, covered, landlord: fee - covered, net: amount - (fee - covered) };
+}
 export const MIN_WITHDRAWAL = 100; // £1
 export const DISPUTE_FEE = 1500; // charged by the card scheme when a dispute is lost (fictional, £15)
 // Upper limit for one payment: what is owed plus one month, so a typo can't take thousands.

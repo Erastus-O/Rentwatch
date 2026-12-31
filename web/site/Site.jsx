@@ -267,7 +267,7 @@ function Payments() {
   ];
   return (
     <section className="wrap section" id="payments" aria-labelledby="pay-title">
-      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. On the free trial and Basic only the provider's processing fee is taken, and RentWatch adds nothing; on Premium, RentWatch covers it." />
+      <SectionHead id="pay-title" pill="Rent payments" title="Collect rent inside RentWatch" sub="Tenants pay you directly through our regulated payment provider. On the free trial and Basic only the provider's processing fee is taken, and RentWatch adds nothing. On Premium, RentWatch covers it for Direct Debit and pay by bank; card payments carry the card fee." />
       <div className="pay-ways">
         {ways.map(([ic, t, d]) => (
           <div key={t} className="feat"><span className="feat-ic"><Icon name={ic} size="md" aria-hidden="true" /></span><h3>{t}</h3><p>{d}</p></div>
@@ -284,12 +284,12 @@ function Pricing() {
   const plans = [
     { name: 'Free trial', for: 'Try it with your tenants', price: '£0', per: `for ${TRIAL_DAYS} days`, cta: 'Start free trial', href: (START + '?plan=trial'), items: PLAN_FEATURES.trial },
     { name: 'Basic', for: 'Rent accounts and payments', price: gbp(PRICE), per, cta: 'Choose Basic', icon: 'CreditCard', href: START + '?plan=basic', items: PLAN_FEATURES.basic },
-    { name: 'Premium', for: 'Payments with no processing fee, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: START + '?plan=premium', featured: true, items: PLAN_FEATURES.premium },
+    { name: 'Premium', for: 'No fee on Direct Debit or bank payments, listings and inventories', price: gbp(PREMIUM_PRICE), per, cta: 'Choose Premium', icon: 'CreditCard', href: START + '?plan=premium', featured: true, items: PLAN_FEATURES.premium },
   ];
   const fees = [
     ['Basic', `${gbp(PRICE)} ${per}`],
     ['Premium', `${gbp(PREMIUM_PRICE)} ${per}`],
-    ['Payment processing fee on rent', "The payment provider's fee on the free trial and Basic; covered by RentWatch on Premium"],
+    ['Payment processing fee on rent', "The payment provider's fee on the free trial and Basic. On Premium, covered by RentWatch for Direct Debit and pay by bank; card payments carry the card fee"],
     ['Inventories and repairs (Premium)', 'Service costs may apply, shown before you book'],
     ['Percentage of arrears, late fees, eviction or referral fees', 'None'],
     ['Tenant accounts', 'Free'],
