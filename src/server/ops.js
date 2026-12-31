@@ -55,11 +55,17 @@ CREATE TABLE IF NOT EXISTS ops_actions (
   result TEXT, created_at INTEGER NOT NULL, decided_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS ops_audit (
-  id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT,
+  purpose TEXT, subject_kind TEXT
 );
+CREATE INDEX IF NOT EXISTS ops_audit_target ON ops_audit(target, at);
+CREATE INDEX IF NOT EXISTS ops_audit_actor ON ops_audit(actor, at);
 `;
 
-export const STAFF_ROLES = ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance'];
+// The eight working roles, plus (Founder decision D1, 31 Dec 2026, docs/admin/PLAN.md) `owner`, who holds every capability
+// but still can't approve their own two-person request, and `readonly`, who sees counts and masked lists only and can
+// never act. Capabilities per role: src/server/admin/policy.js.
+export const STAFF_ROLES = ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance', 'owner', 'readonly'];
 export const CASE_STATUSES = ['new', 'assigned', 'in_review', 'waiting', 'resolved', 'closed'];
 export const TEAMS = ['support', 'rent', 'payments', 'finance', 'developers', 'investors', 'controls'];
 // Which staff roles work which team's queue. Managers see workload summaries, not case contents, by default.
@@ -114,12 +120,15 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   // Authenticator columns, for staff tables made before they existed (SQLite files, the first Supabase schema).
   for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) { try { db.exec(`ALTER TABLE staff ADD COLUMN ${c}`); } catch { /* already there */ } }
   try { db.exec('ALTER TABLE staff_sessions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0'); } catch { /* already there */ }
-  const audit = (actor, action, target, detail, correlation) => db.run('INSERT INTO ops_audit (id, at, actor, action, target, detail, correlation) VALUES (?,?,?,?,?,?,?)', uid(), clock(), actor, action, target || null, detail ? String(detail).slice(0, 500) : null, correlation || null);
+  // The purpose of a sensitive read and the kind of record it touched (admin plan, section 3.7).
+  for (const c of ['purpose TEXT', 'subject_kind TEXT']) { try { db.exec(`ALTER TABLE ops_audit ADD COLUMN ${c}`); } catch { /* already there */ } }
+  const audit = (actor, action, target, detail, correlation, { purpose = null, subjectKind = null } = {}) => db.run('INSERT INTO ops_audit (id, at, actor, action, target, detail, correlation, purpose, subject_kind) VALUES (?,?,?,?,?,?,?,?,?)', uid(), clock(), actor, action, target || null, detail ? String(detail).slice(0, 500) : null, correlation || null, purpose, subjectKind);
   const event = (caseId, actor, kind, text, vis = 'internal') => db.run('INSERT INTO case_events (id, case_id, at, actor, kind, text, vis) VALUES (?,?,?,?,?,?,?)', uid(), caseId, clock(), actor, kind, String(text).slice(0, 2000), vis);
 
   /* ---------- staff ---------- */
   const rolesOf = s => String(s.roles).split(',').filter(Boolean);
-  const has = (s, ...roles) => rolesOf(s).some(r => roles.includes(r));
+  // `owner` holds every working role; `readonly` holds none of them.
+  const has = (s, ...roles) => rolesOf(s).includes('owner') || rolesOf(s).some(r => roles.includes(r));
   async function addStaff({ name, email, password, roles }, by = 'system') {
     const rs = [...new Set(roles)].filter(r => STAFF_ROLES.includes(r));
     if (!rs.length) throw bad(`Give at least one role: ${STAFF_ROLES.join(', ')}.`);

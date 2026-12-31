@@ -1,0 +1,69 @@
+// Staff notes (add, list, soft delete; role-gated; never shown to the customer) and the audit walk (P1-13): every new
+// admin write route writes an ops_audit row with actor, action and target.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { start } from './helpers.js';
+import { staffByRole } from './admin-helpers.js';
+import { DEMO } from '../src/server/seed.js';
+import { WRITE_ROUTES } from '../src/server/admin/index.js';
+
+let env, D, db, by, org, tid, other;
+before(async () => {
+  env = await start({ adminHost: null });
+  D = env.app.deps; db = D.db;
+  by = await staffByRole(env, ['support', 'rent', 'reviewer', 'manager', 'finance', 'owner']);
+  const j = db.get('SELECT * FROM users WHERE email = ?', DEMO.tenant.email);
+  org = j.org_id; tid = j.tenancy_id;
+  other = db.all(`SELECT t.id, t.doc FROM tenancies t WHERE t.status = 'active' AND t.org_id = ? AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenancy_id = t.id)`, org).find(r => JSON.parse(r.doc).tenant?.email).id;
+});
+after(() => env.close());
+
+test('notes: added by allowed roles, listed pinned first, read by detail roles, deleted softly by the author or a manager', async () => {
+  const subject = `landlord:${org}`;
+  assert.equal((await by.support.post('/api/v1/ops/notes', { subject, text: '' })).status, 400);
+  assert.equal((await by.support.post('/api/v1/ops/notes', { subject, text: 'x'.repeat(2001) })).status, 400);
+  assert.equal((await by.support.post('/api/v1/ops/notes', { subject: 'landlord:org_missing', text: 'Hi' })).status, 404);
+  assert.equal((await by.support.post('/api/v1/ops/notes', { subject: 'planet:1', text: 'Hi' })).status, 400);
+  const a = (await by.support.post('/api/v1/ops/notes', { subject, text: 'Prefers email. Called about seats on 31 Dec.' })).data;
+  const b = (await by.rent.post('/api/v1/ops/notes', { subject, text: 'Pinned: verify identity with the postcode first.', pinned: true })).data;
+  assert.equal((await by.reviewer.post('/api/v1/ops/notes', { subject, text: 'Reviewers read, not write' })).status, 403);
+  const list = (await by.reviewer.get(`/api/v1/ops/notes?subject=${subject}`)).data;
+  assert.deepEqual(list.notes.map(n => n.id), [b.id, a.id], 'pinned first');
+  assert.equal(list.canWrite, false); assert.equal(list.notes[0].by, 'Rent Person');
+  assert.equal((await by.rent.post(`/api/v1/ops/notes/${a.id}/delete`)).status, 403, "not the author's");
+  assert.equal((await by.manager.post(`/api/v1/ops/notes/${a.id}/delete`)).status, 400, "a colleague's note needs a reason");
+  assert.equal((await by.manager.post(`/api/v1/ops/notes/${a.id}/delete`, { reason: 'Duplicate of the case notes' })).status, 200);
+  assert.equal((await by.rent.post(`/api/v1/ops/notes/${b.id}/delete`)).status, 200, 'the author deletes their own');
+  assert.equal((await by.reviewer.get(`/api/v1/ops/notes?subject=${subject}`)).data.notes.length, 0);
+  assert.ok(db.get('SELECT deleted_at FROM staff_notes WHERE id = ?', a.id).deleted_at, 'kept, marked deleted');
+  // Never on the customer's side.
+  const o = await env.client().owner();
+  assert.ok(!JSON.stringify((await o.get('/api/state')).data).includes('Prefers email'));
+});
+
+test('P1-13: every new write route writes ops_audit (actor, action, target)', async () => {
+  const c = D.ops.openCase({ key: 'audit-walk', type: 'support', team: 'support', priority: 'P3', title: 'Audit walk (FICTIONAL)', reason: 'Test', orgId: org, tenancyId: tid });
+  db.run('UPDATE users SET verified = 0 WHERE org_id = ? AND role = ?', org, 'owner');
+  const note = (await by.owner.post('/api/v1/ops/notes', { subject: `tenant:${tid}`, text: 'For the walk' })).data;
+  const calls = {
+    'POST /api/v1/ops/landlords/:id/resend-verification': [by.support, `/api/v1/ops/landlords/${org}/resend-verification`, {}],
+    'POST /api/v1/ops/landlords/:id/end-sessions': [by.manager, `/api/v1/ops/landlords/${org}/end-sessions`, { reason: 'Walk' }],
+    'POST /api/v1/ops/landlords/:id/resync-seats': [by.finance, `/api/v1/ops/landlords/${org}/resync-seats`, {}],
+    'POST /api/v1/ops/landlords/:id/mark-test': [by.manager, `/api/v1/ops/landlords/${org}/mark-test`, { test: true, reason: 'Walk' }],
+    'POST /api/v1/ops/tenants/:id/resend-invitation': [by.support, `/api/v1/ops/tenants/${other}/resend-invitation`, {}],
+    'POST /api/v1/ops/tenants/:id/end-sessions': [by.support, `/api/v1/ops/tenants/${tid}/end-sessions`, { reason: 'Walk', caseId: c.id }],
+    'POST /api/v1/ops/access': [by.support, '/api/v1/ops/access', { subjectKind: 'tenant', subjectId: tid, purpose: 'customer_request', ref: c.id }],
+    'POST /api/v1/ops/notes': [by.support, '/api/v1/ops/notes', { subject: `landlord:${org}`, text: 'Walk note' }],
+    'POST /api/v1/ops/notes/:id/delete': [by.owner, `/api/v1/ops/notes/${note.id}/delete`, {}],
+  };
+  assert.deepEqual(Object.keys(calls).sort(), [...WRITE_ROUTES].sort(), 'the walk covers every new write route');
+  for (const [route, [who, path, body]] of Object.entries(calls)) {
+    // The landlord's own rule: invitations need a verified owner (the resend-verification step left them unverified).
+    if (route.includes('resend-invitation')) db.run('UPDATE users SET verified = 1 WHERE org_id = ? AND role = ?', org, 'owner');
+    const before = db.get('SELECT COUNT(*) AS n FROM ops_audit').n;
+    const r = await who.post(path, body);
+    assert.equal(r.status, 200, `${route}: ${JSON.stringify(r.data)}`);
+    const rows = db.all('SELECT actor, action, target FROM ops_audit ORDER BY at DESC, rowid DESC LIMIT ?', db.get('SELECT COUNT(*) AS n FROM ops_audit').n - before);
+    assert.ok(rows.some(x => x.actor.startsWith('stf_') && x.action && x.target), `${route} wrote no audit row with actor, action and target`);
+  }
+});

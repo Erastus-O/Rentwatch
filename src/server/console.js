@@ -28,9 +28,10 @@ export const mask = email => {
 
 export function makeConsole(db, { ops, repo, collections, investments, outbox, viewLog = null, clock = now }) {
   const roles = s => (Array.isArray(s.roles) ? s.roles : String(s.roles).split(','));
-  const can = (s, ws) => WORKSPACES[ws].some(r => roles(s).includes(r));
+  // `owner` works in every workspace (D1); `readonly` is listed only where it belongs (Today).
+  const can = (s, ws) => roles(s).includes('owner') || WORKSPACES[ws].some(r => roles(s).includes(r));
   const need = (s, ws) => { ops.requireStaff(s); if (!can(s, ws)) throw new HttpError(403, `Your role does not include ${ws}.`); };
-  const canRent = s => roles(s).some(r => ['rent', 'reviewer'].includes(r));
+  const canRent = s => ops.has(s, 'rent', 'reviewer');
   const names = () => Object.fromEntries(db.all('SELECT id, name FROM staff').map(x => [x.id, x.name]));
   const day = ms => (ms ? new Date(ms).toISOString().slice(0, 10) : null);
 
@@ -47,26 +48,43 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
   const colleagues = s => { ops.requireStaff(s); return db.all('SELECT id, name, roles FROM staff WHERE active = 1 ORDER BY name').map(x => ({ id: x.id, name: x.name, roles: String(x.roles).split(','), you: x.id === s.id })); };
 
   /* ---------- Today ---------- */
-  function today(s) {
+  // Today (moving to the Dashboard): figures, one de-duplicated "Needs attention" list and service health. A figure
+  // with no source rows in its window is null ("No data"), never 0 (admin plan, critique items 8 and 9).
+  function today(s, { counts = null } = {}) {
     ops.requireStaff(s);
-    const q = (() => { try { return ops.queue(s, {}); } catch { return { cases: [] }; } })();
-    const open = q.cases || [];
+    let q = null;
+    try { q = ops.queue(s, {}); } catch { q = null; }
+    const open = q?.cases || [];
     const t = clock();
-    const health = can(s, 'controls') || roles(s).includes('manager') || roles(s).includes('engineering') ? {
-      failedMessages: db.get(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'failed' AND updated_at > ?`, t - 7 * DAY).n,
-      stuckMessages: db.get(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'queued' AND available_at < ?`, t - 15 * 60e3).n,
-      failedStripeEvents: db.get(`SELECT COUNT(*) AS n FROM stripe_inbox WHERE state IN ('failed','quarantined')`).n,
-      waitingStripeEvents: db.get(`SELECT COUNT(*) AS n FROM stripe_inbox WHERE state = 'received'`).n,
-    } : null;
+    const n = (sql, ...a) => Number(db.get(sql, ...a).n);
+    const health = ops.has(s, 'manager', 'engineering', 'compliance') ? (() => {
+      const anyMail = n(`SELECT COUNT(*) AS n FROM outbox WHERE created_at > ?`, t - 7 * DAY) > 0, anyStripe = n('SELECT COUNT(*) AS n FROM stripe_inbox') > 0;
+      return {
+        failedMessages: anyMail ? n(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'failed' AND updated_at > ?`, t - 7 * DAY) : null,
+        stuckMessages: anyMail ? n(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'queued' AND available_at < ?`, t - 15 * 60e3) : null,
+        failedStripeEvents: anyStripe ? n(`SELECT COUNT(*) AS n FROM stripe_inbox WHERE state IN ('failed','quarantined')`) : null,
+        waitingStripeEvents: anyStripe ? n(`SELECT COUNT(*) AS n FROM stripe_inbox WHERE state = 'received'`) : null,
+      };
+    })() : null;
+    const mine = open.filter(c => c.owner === s.id);
+    // One list: urgent and unassigned, past target, then the oldest open; each case once, with why it is listed.
+    const seen = new Set(mine.map(c => c.id)), attention = [];
+    const push = (c, why) => { if (seen.has(c.id)) return; seen.add(c.id); attention.push({ ...c, why }); };
+    open.filter(c => !c.owner && ['P0', 'P1'].includes(c.priority)).forEach(c => push(c, 'urgent'));
+    open.filter(c => c.breached).forEach(c => push(c, 'late'));
+    open.slice().sort((a, b) => a.createdAt - b.createdAt).slice(0, 5).forEach(c => push(c, 'oldest'));
     return {
-      mine: open.filter(c => c.owner === s.id),
+      queue: !!q?.cases, // false: this role has no case queue (readonly, or a manager without a team)
+      mine,
       unassignedUrgent: open.filter(c => !c.owner && ['P0', 'P1'].includes(c.priority)),
       breached: open.filter(c => c.breached),
       ageing: open.slice().sort((a, b) => a.createdAt - b.createdAt).slice(0, 5),
+      attention: attention.slice(0, 10),
       holdsToReview: canRent(s) ? db.all('SELECT id, tenancy_id, type, reason, opened_at FROM holds WHERE cleared IS NULL AND opened_at < ? ORDER BY opened_at LIMIT 20', t - 7 * DAY).map(h => ({ id: h.id, tenancyId: h.tenancy_id, type: h.type, reason: h.reason, openedAt: h.opened_at })) : [],
-      summary: q.summary || null,
+      summary: q?.summary || null,
       health,
-      pendingApprovals: db.get(`SELECT COUNT(*) AS n FROM ops_actions WHERE status = 'pending'`).n,
+      counts,
+      pendingApprovals: s.roles.includes('readonly') && s.roles.length === 1 ? null : n(`SELECT COUNT(*) AS n FROM ops_actions WHERE status = 'pending'`),
     };
   }
   // Claim the most urgent unassigned case the staff member may work.
@@ -127,13 +145,15 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
   }
 
   /* ---------- Properties and rent ---------- */
-  function tenancy(s, id) {
-    need(s, 'rent');
+  // The rent account. Callers check access first and pass the purpose window (src/server/admin/privacy.js): the tenant
+  // sees "RentWatch staff: Opened your details (<purpose>)" in their view log, never who; the staff member and the
+  // purpose are in the staff audit.
+  function tenancy(s, id, { purpose, label, checked = false } = {}) {
+    if (!checked) need(s, 'rent');
     const t = repo.load(id);
     if (!t) throw notFound();
-    ops.audit(s.id, 'console.read.tenancy', id);
-    // The tenant sees "RentWatch staff" opened their tenancy (src/server/views.js); the staff member is in the staff audit.
-    viewLog?.staff(s, id, 'Opened your tenancy details');
+    ops.audit(s.id, 'console.read.tenancy', id, label || null, null, { purpose: purpose || null, subjectKind: 'tenant' });
+    viewLog?.staff(s, id, label ? `Opened your details (${label})` : 'Opened your tenancy details');
     const n = names();
     const rows = ledgerRows(t);
     return {
@@ -267,12 +287,15 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
     const last = Object.fromEntries(db.all(`SELECT actor, MAX(at) AS at FROM ops_audit WHERE action = 'staff.signin' GROUP BY actor`).map(r => [r.actor, r.at]));
     return db.all('SELECT id, name, email, roles, active, totp_secret, created_at FROM staff ORDER BY active DESC, name').map(x => ({ id: x.id, name: x.name, email: x.email, roles: String(x.roles).split(','), active: !!x.active, mfa: !!x.totp_secret, lastSignIn: last[x.id] || null, createdAt: x.created_at, you: x.id === s.id }));
   }
-  const manager = s => { ops.requireStaff(s); if (!roles(s).includes('manager')) throw new HttpError(403, 'Only a manager can change staff access.'); };
+  const manager = s => { ops.requireStaff(s); if (!ops.has(s, 'manager')) throw new HttpError(403, 'Only a manager can change staff access.'); };
+  const isOwner = s => roles(s).includes('owner');
   async function addStaff(s, { name, email, roles: rs }) {
     manager(s);
     if (!String(name || '').trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email || ''))) throw bad('Give a name and a valid email.');
     if (db.get('SELECT id FROM staff WHERE lower(email) = ?', String(email).toLowerCase())) throw bad('A staff account with that email already exists.');
     const password = randomBytes(12).toString('base64url');
+    // Only an owner gives the owner role (a manager can't make anyone, themselves included, an owner).
+    if ((rs || []).includes('owner') && !isOwner(s)) throw new HttpError(403, 'Only an owner can give the owner role.');
     const r = await ops.addStaff({ name: String(name).trim(), email: String(email).trim(), password, roles: rs || [] }, s.id);
     return { ...r, oneTimePassword: password, note: 'Shown once. Give it to them securely; they set up their authenticator at first sign-in and should change the password.' };
   }
@@ -283,7 +306,11 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
     if (rs) {
       const clean = [...new Set(rs)].filter(r => STAFF_ROLES.includes(r));
       if (!clean.length) throw bad('Keep at least one role.');
-      if (id === s.id && !clean.includes('manager')) throw bad('You can not remove your own manager role.');
+      if (id === s.id && !clean.includes('manager') && !clean.includes('owner')) throw bad('You can not remove your own manager role.');
+      const had = String(st.roles).split(',').includes('owner');
+      if (had !== clean.includes('owner') && !isOwner(s)) throw new HttpError(403, 'Only an owner can give or take away the owner role.');
+      if (id === s.id && had && !clean.includes('owner')) throw bad('Ask another owner to remove your owner role.');
+      if (clean.includes('readonly') && clean.length > 1) throw bad('Read-only is a role on its own: remove the other roles or read-only.');
       db.run('UPDATE staff SET roles = ? WHERE id = ?', clean.join(','), id);
       ops.audit(s.id, 'staff.roles', id, clean.join(','));
     }
@@ -306,16 +333,16 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
   }
   function auditLog(s, { actor, action } = {}) {
     ops.requireStaff(s);
-    if (!roles(s).some(r => ['manager', 'compliance'].includes(r))) throw new HttpError(403, 'The audit log is for managers and compliance.');
+    if (!ops.has(s, 'manager', 'compliance')) throw new HttpError(403, 'The audit log is for managers and compliance.');
     const n = names();
     let rows = db.all('SELECT * FROM ops_audit ORDER BY at DESC LIMIT 300');
     if (actor) rows = rows.filter(r => r.actor === actor);
     if (action) rows = rows.filter(r => r.action.startsWith(action));
-    return rows.map(r => ({ at: r.at, actor: n[r.actor] || r.actor, action: r.action, target: r.target, detail: r.detail }));
+    return rows.map(r => ({ at: r.at, actor: n[r.actor] || r.actor, action: r.action, target: r.target, detail: r.detail, purpose: r.purpose || null }));
   }
   function failedJobs(s) {
     ops.requireStaff(s);
-    if (!roles(s).some(r => ['engineering', 'manager'].includes(r))) throw new HttpError(403, 'Failed jobs are for engineering and managers.');
+    if (!ops.has(s, 'engineering', 'manager')) throw new HttpError(403, 'Failed jobs are for engineering and managers.');
     return {
       messages: db.all(`SELECT id, kind, channel, status, last_error, attempts, created_at FROM outbox WHERE status = 'failed' OR (status = 'queued' AND available_at < ?) ORDER BY created_at DESC LIMIT 50`, clock() - 15 * 60e3)
         .map(m => ({ id: m.id, kind: m.kind, channel: m.channel, status: m.status, error: m.last_error, attempts: m.attempts, createdAt: m.created_at })),
@@ -325,7 +352,7 @@ export function makeConsole(db, { ops, repo, collections, investments, outbox, v
   // Retry only safe jobs: a failed message goes back in the queue once; a failed Stripe event is processed again.
   function retryJob(s, kind, id) {
     ops.requireStaff(s);
-    if (!roles(s).some(r => ['engineering', 'manager'].includes(r))) throw new HttpError(403, 'Retrying jobs is for engineering and managers.');
+    if (!ops.has(s, 'engineering', 'manager')) throw new HttpError(403, 'Retrying jobs is for engineering and managers.');
     if (kind === 'message') {
       const r = db.run(`UPDATE outbox SET status = 'queued', available_at = ?, attempts = 0, last_error = NULL, updated_at = ? WHERE id = ? AND status = 'failed' AND kind NOT IN ('mfa','verify','reset')`, clock(), clock(), id);
       if (!Number(r.changes)) throw bad('Only a failed message can be retried, and sign-in codes and links never are (they would be stale).');

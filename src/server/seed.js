@@ -18,7 +18,7 @@ export async function seed({ db, repo, billing }) {
   const [ownerHash, tenantHash] = await Promise.all([hashPassword(DEMO.owner.password), hashPassword(DEMO.tenant.password)]);
   db.tx(() => {
     const t0 = T0(), ts = now(), orgId = uid(), ownerId = uid(), tenantId = uid();
-    db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', orgId, 'Patel Homes, Leeds', ownerId, ts);
+    db.run('INSERT INTO orgs (id, name, owner_id, created_at, is_test) VALUES (?,?,?,?,1)', orgId, 'Patel Homes, Leeds', ownerId, ts);
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'owner', 'Sam Patel', ?,?,1,'0.1',?,?)`, ownerId, orgId, DEMO.owner.email, ownerHash, ts, ts);
     billing.ensure(orgId);
     // The demo landlord is on Premium (recommended): five tenancies, listings, inventories and repairs, and no
@@ -206,7 +206,7 @@ export async function seed({ db, repo, billing }) {
 
     // Marketplace: three adverts from Patel Homes and three from a second fictional landlord.
     const otherOrg = uid();
-    db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', otherOrg, 'Aire Valley Homes (fictional)', null, ts);
+    db.run('INSERT INTO orgs (id, name, owner_id, created_at, is_test) VALUES (?,?,?,?,1)', otherOrg, 'Aire Valley Homes (fictional)', null, ts);
     const L = (org, status, doc, ago) => {
       const id = uid(), at = ts - ago * 864e5;
       const full = { bathrooms: 1, holding: 0, councilTax: 'B', bills: false, furnished: 'unfurnished', features: [], tenancyId: null, ...doc };
@@ -236,7 +236,7 @@ export async function seed({ db, repo, billing }) {
       available: addDays(t0, 35), epc: 'C', councilTax: 'E', features: ['Near Roundhay Park'], amenities: { parking: 'driveway', wifi: 'available', outdoor: 'garden', laundry: 'washer', heating: 'gas', extras: ['dishwasher'] }, description: desc('A semi-detached family home with a long rear garden, a driveway for two cars and two bathrooms, ten minutes from Roundhay Park.') }, 12);
     // A third fictional landlord with homes in other towns, so the website's location and radius search has range.
     const fen = uid();
-    db.run('INSERT INTO orgs (id, name, owner_id, created_at) VALUES (?,?,?,?)', fen, 'Fenland & Ouse Lettings (fictional)', null, ts);
+    db.run('INSERT INTO orgs (id, name, owner_id, created_at, is_test) VALUES (?,?,?,?,1)', fen, 'Fenland & Ouse Lettings (fictional)', null, ts);
     const more = [
       [{ ...avail([3, '10:00', '12:00', 30], [10, '17:00', '19:00', 30]), title: 'Two-bedroom flat near the cathedral', type: 'flat', area: 'City Centre, Peterborough', district: 'PE1', bedrooms: 2, rent: 82500, deposit: 95100, available: addDays(t0, 10), epc: 'C', councilTax: 'B',
         amenities: { parking: 'offstreet', wifi: 'available', outdoor: 'none', laundry: 'washer', heating: 'gas', extras: ['lift'] }, description: desc('A second-floor flat with a lift and an allocated parking space, a short walk from the station and Cathedral Square.') }, 2],

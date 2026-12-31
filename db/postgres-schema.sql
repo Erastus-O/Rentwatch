@@ -6,7 +6,7 @@ SET search_path TO rentwatch, extensions, public;
 -- core
 CREATE TABLE IF NOT EXISTS orgs (
   _rid BIGSERIAL,
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at BIGINT NOT NULL
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at BIGINT NOT NULL, is_test BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS users (
   _rid BIGSERIAL,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   terms_version TEXT, privacy_ack_at BIGINT,
   revoked_at BIGINT,
   created_at BIGINT NOT NULL,
-  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT, last_seen_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   _rid BIGSERIAL,
@@ -322,8 +322,11 @@ CREATE TABLE IF NOT EXISTS ops_actions (
 );
 CREATE TABLE IF NOT EXISTS ops_audit (
   _rid BIGSERIAL,
-  id TEXT PRIMARY KEY, at BIGINT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT
+  id TEXT PRIMARY KEY, at BIGINT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT,
+  purpose TEXT, subject_kind TEXT
 );
+CREATE INDEX IF NOT EXISTS ops_audit_target ON ops_audit(target, at);
+CREATE INDEX IF NOT EXISTS ops_audit_actor ON ops_audit(actor, at);
 
 -- collections
 CREATE TABLE IF NOT EXISTS receiving_accounts (
@@ -778,6 +781,23 @@ CREATE TABLE IF NOT EXISTS tv_deliveries (
 );
 CREATE INDEX IF NOT EXISTS tv_deliveries_tenancy ON tv_deliveries(tenancy_id, at);
 
+-- adminAccess
+CREATE TABLE IF NOT EXISTS sensitive_access (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('customer_request','payment_investigation','safeguarding','legal_request','fraud_check','quality_check')),
+  ref TEXT, note TEXT, at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sensitive_access_live ON sensitive_access(staff_id, subject_kind, subject_id, expires_at);
+
+-- adminNotes
+CREATE TABLE IF NOT EXISTS staff_notes (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, text TEXT NOT NULL,
+  pinned BIGINT NOT NULL DEFAULT 0, author TEXT NOT NULL, created_at BIGINT NOT NULL, deleted_at BIGINT, deleted_by TEXT
+);
+CREATE INDEX IF NOT EXISTS staff_notes_subject ON staff_notes(subject_kind, subject_id, created_at);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
@@ -792,3 +812,9 @@ ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS method TEXT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee BIGINT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS app_fee BIGINT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee_covered BIGINT;
+
+-- adminColumns (admin platform, Session A, 31 Dec 2026; the app also adds them on start)
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS is_test BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
+ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS purpose TEXT;
+ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS subject_kind TEXT;

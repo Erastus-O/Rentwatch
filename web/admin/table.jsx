@@ -13,15 +13,21 @@ const rowsOf = rows => Children.toArray(rows).flatMap(r => (isValidElement(r) &&
 const cellsOf = tr => Children.toArray(tr.props.children).filter(isValidElement);
 
 // cols: column labels, or { label, grow } to make a column wider (grow 3) or narrower (grow 0.4) than the rest.
+// A column with `sort: 'field'` gets a sortable header when the table has `onSort`; `sort` is the list's current order
+// ('field' or '-field'). Clicking a header sorts by it (the list contract in src/server/admin/lists.js).
 const colOf = c => (typeof c === 'string' || c == null ? { label: c || '', grow: 1 } : { grow: 1, ...c });
-export function StaffTable({ cols: spec, rows, empty = 'Nothing to show.', label }) {
+const sortState = (c, sort) => (!sort || !c.sort || sort.replace(/^-/, '') !== c.sort ? 'none' : sort.startsWith('-') ? 'descending' : 'ascending');
+export function StaffTable({ cols: spec, rows, empty = 'Nothing to show.', label, sort, onSort }) {
   const cols = spec.map(colOf);
   const list = rowsOf(rows);
   return (
     <div className="tbl" role="table" aria-label={label}>
       <Table density="compact" header={
         <div className="tbl-hrow" role="row">
-          {cols.map((c, i) => <TableHeaderCell key={i} role="columnheader" label={c.label} style={grow(c.grow)} />)}
+          {cols.map((c, i) => c.sort && onSort
+            ? <TableHeaderCell key={i} role="columnheader" label={c.label} style={grow(c.grow)} sortable sortState={sortState(c, sort)} aria-sort={sortState(c, sort)}
+                onSortStateChange={() => onSort(sortState(c, sort) === 'descending' ? c.sort : '-' + c.sort)} />
+            : <TableHeaderCell key={i} role="columnheader" label={c.label} style={grow(c.grow)} />)}
         </div>
       }>
         {list.length ? list.map((tr, i) => {

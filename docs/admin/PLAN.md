@@ -901,3 +901,29 @@ estimate, medium confidence.
   - analyst metrics note `company/product/analytics/2026-12-26-a01-and-metrics.md`;
   - [Stripe support: updates to the customer detail page](https://support.stripe.com/questions/updates-to-the-customer-detail-page) (read 31 Dec 2026);
   - [Zendesk: defining SLA policies](https://support.zendesk.com/hc/en-us/articles/4408829459866-Defining-SLA-policies) (read 31 Dec 2026).
+
+---
+
+## 8. Build status
+
+**Phase 1, Session A: built on the staging branch, 31 December 2026 (CTO).** The Founder approved the plan and D1–D6
+("Approve and build", 31 Dec 2026; D3 and D5 subject to the CLO's review). Not deployed.
+
+- Server: `src/server/admin/` (`lists.js` list contract, `policy.js` capability matrix, `privacy.js` purpose windows
+  and masking, `data.js` batched reads, `landlords.js`, `tenants.js`, `notes.js`, `index.js` routes). New routes:
+  `GET landlords`, `GET landlords/:id[/tenancies|billing|activity|support|contact]`, `POST landlords/:id/{resend-verification,end-sessions,resync-seats,mark-test}`,
+  `GET onboarding-drafts`, `GET tenants`, `GET tenants/:id[/tenancy|invitations|support|contact]`,
+  `POST tenants/:id/{resend-invitation,end-sessions}`, `POST access`, `GET|POST notes`, `POST notes/:id/delete`.
+  `GET me` adds `sections`, `can`, `held` and `purposes`. The older `GET tenancies/:id` now needs a purpose window too.
+- Schema: `staff_notes`, `sensitive_access`, `orgs.is_test`, `users.last_seen_at`, `ops_audit.purpose`,
+  `ops_audit.subject_kind` (plus indexes).
+- Console: new navigation and phone drawer (`web/admin/Admin.jsx`), `web/admin/sections/landlords.jsx` and
+  `tenants.jsx`, shared `ListView`, `PurposePrompt`, `Notes`, `RecordTabs`, the label map and one date format
+  (`web/admin/shared.jsx`). Today became the Dashboard (one de-duplicated "Needs attention" list, "No data" tiles);
+  Queues, Approvals and Partner applications sit under Support; Controls is System.
+- Tests: `test/admin-*.test.js`.
+- Deviations: "Mark as test account" is manager and owner only (engineering has no customer read access). Lists run
+  the contract in memory over batched queries (ADR in `company/engineering/architecture/2026-12-31-adr-admin-list-contract.md`).
+- Left for Session B: the Dashboard's company figures and full needs-attention list (P1-05 dashboard half, P1-11), the
+  Support inbox (P1-07 to P1-10), readable Approvals, `job_runs` and System health (P1-12), the global search box, the
+  cross-landlord `GET tenancies` list, and moving Developers and Investors to the list contract.
