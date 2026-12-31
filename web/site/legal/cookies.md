@@ -1,14 +1,14 @@
 # Cookies and browser storage
 
-Version 0.4 · Last updated 30 December 2026
+Version 0.5 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items on this page are still being finalised.
 
 ## The short version
 
-RentWatch uses a small number of cookies and browser storage items, and only the ones needed to make the service work: to keep you signed in and to remember what you asked it to remember. We do not use advertising or analytics cookies, and we do not track you across other websites.
+RentWatch uses a small number of cookies and browser storage items, and only for the service itself: to keep you signed in, to remember what you asked it to remember, and to show the right screen while a page loads. We do not use advertising or analytics cookies, and we do not track you across other websites.
 
-Because everything we use is strictly necessary for the service you asked for, the law does not require us to ask for your consent first, so we do not show a cookie banner. If we ever want to use cookies that are not strictly necessary, we will ask you first.
+We use them only to provide the service you asked for, never for advertising, analytics or tracking, so we do not ask for consent or show a cookie banner. If we ever want to use cookies or storage for anything else, we will ask you first.
 
 ## Cookies
 
@@ -37,6 +37,10 @@ Your browser can also store small amounts of information on your device. We use 
 | rw_onboarding_v2 | Session storage | rentwatch.org.uk/start (landlord set-up) | Keeps your place in the set-up and what you have entered so far (your details, properties and tenancies, including your tenants' names and email addresses) and a private reference that lets this tab carry on with your set-up, so a page reload does not lose it. It never holds your password | Until you close the browser tab, or choose Sign in at the end |
 | rw_google_bind | Session storage | rentwatch.org.uk/start (Sign up with Google only) | A random value that makes sure a Google sign-up started in this tab can only finish in this tab | Removed once used, or when you close the tab |
 | rw_onboard_google_terms | Session storage | rentwatch.org.uk/start (Sign up with Google only) | Remembers, while you are on Google's pages, that you chose Sign up with Google and so confirmed you are 18 or over and accepted our terms | Removed once used, or when you close the tab |
+| rw_shell | Local storage | app.rentwatch.org.uk | Remembers whether a landlord or a tenant last signed in on this device ("owner" or "tenant"), so the app shows the right layout while it loads. It holds nothing else about you | Removed when you sign out, or the next time you open the app after your sign-in has ended |
+| rw_staff_shell | Local storage | admin.rentwatch.org.uk (staff only) | Remembers which staff workspaces were shown last time, so the admin platform shows the right layout while it loads | Removed when the staff member signs out, or the next time they open it after their sign-in has ended |
+| rw_dev_shell | Local storage | rentwatch.org.uk/develop | Remembers that a developer member was signed in on this device, so the workspace shows the right layout while it loads | Removed when you sign out, or the next time you open it after your sign-in has ended |
+| rw_invest_shell | Local storage | rentwatch.org.uk/invest | Remembers that an investor was signed in on this device, so the investor area shows the right layout while it loads | Removed when you sign out, or the next time you open it after your sign-in has ended |
 | rw_saved_homes | Local storage | rentwatch.org.uk (Rent a space) | Keeps the homes you saved, so you can find them again without an account | Until you remove them or clear your browser's site data |
 | rw_saved_searches | Local storage | rentwatch.org.uk (Rent a space) | Keeps the searches you saved | Until you remove them or clear your browser's site data |
 
@@ -50,7 +54,7 @@ When you pay, you go to Stripe's secure pages. Stripe may use its own cookies th
 
 ## Controlling cookies and storage
 
-You can delete cookies and stored site data in your browser settings at any time. If you block or delete our sign-in cookies, you will not be able to stay signed in. If you clear stored site data, your saved homes and searches on this device will be lost.
+You can delete cookies and stored site data in your browser settings at any time. If you block or delete our sign-in cookies, you will not be able to stay signed in. If you clear stored site data, your saved homes and searches on this device will be lost, and the next page may show a plain loading screen first.
 
 ## Questions
 

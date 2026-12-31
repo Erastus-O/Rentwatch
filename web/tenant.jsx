@@ -9,7 +9,7 @@ import { useEffect } from 'react';
 import { TabGroup } from '@nokgridcore/ui/tab-group';
 import { Tab } from '@nokgridcore/ui/tab';
 import { ADVICE, T0, gbp, fDL, fT, bal, ledgerRows, finalStatement, invLabel, repairLabel, windowLabel, REPAIR_CATS, REPAIR_EMERGENCY, PAY_METHODS, PAY_STATUS, payLabel, suggestedPayment, maxPayment, planDue, nextDue, UC_TYPE_LABEL, UC_DECISION_LABEL, END_RULES, addMonths } from '../src/shared/domain.js';
-import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE, tenancyStatus, documentChecks, dashFigures, howToPay, checkPaymentReport, showHomes, moveInStep, MOVE_IN_STEPS, checksSent } from '../src/shared/tenant-platform.js';
+import { tenantFigures, tenantTasks, tenantPage, waitingLine, CHECKS_STAGE, tenancyStatus, documentChecks, dashFigures, howToPay, checkPaymentReport, showHomes, showMarket, moveInStep, MOVE_IN_STEPS, checksSent } from '../src/shared/tenant-platform.js';
 import { downloadStatement, api, tPath, newKey } from './core.js';
 import { useApp } from './App.jsx';
 import { Btn, Row, Note, Panel, Figs, Banner, Log, DataTable, Draft, Gate, Tag, KeyVals, Details, StepProgress } from './ui.jsx';
@@ -19,6 +19,7 @@ import { TenantDeposit } from './deposit.jsx';
 import { TenantDirectDebit } from './tenant-pay.jsx';
 import { PhotoPick, RepairPhotos, uploadRepairPhotos, repairPhotos, MAX_PHOTOS } from './repairs.jsx';
 import { TenantHomes } from './homes.jsx';
+import { TenantMarket } from './tenant-market.jsx';
 import { TenantLettings } from './lettings.jsx';
 import { TenantVerification, SummaryBody, PrivacyLink, openOwnDocument, StepDocuments } from './verification.jsx';
 import { SettingsForm, Security } from './settings.jsx';
@@ -49,6 +50,8 @@ export function TenantApp() {
 function TenantPages() {
   const { S, ui } = useApp();
   const t = S.tenancy, view = tenantPage(ui.view);
+  // The Marketplace: the tenant's own landlord's homes. Old #homes links open it once the tenant has moved in.
+  if ((view === 'marketplace' || view === 'homes') && showMarket(t)) return <TenantMarket />;
   if (view === 'homes') return <TenantHomes />;
   if (S.lettings && (view === 'applications' || !t)) return <TenantLettings />;
   if (!t) return <p>Your tenancy is not available.</p>;
@@ -247,13 +250,13 @@ function TenantDashboard() {
         <Row><Btn kind="tertiary" icon="HelpCircle" iconPosition="left" onClick={A.help}>Ask for help</Btn></Row>
       </Panel>}
       {/* Ending the tenancy is apart from help (F3); homes to rent only once it is ending (F13). */}
-      {!locked && !ended && <Panel title="Moving out" collapsible closed>
+      {!locked && !ended && <div id="moving-out"><Panel title="Moving out" collapsible closed>
         {!scheduled ? <>
           <p>You can end your tenancy by giving your landlord at least {END_RULES.tenantMonths} months' notice.</p>
           <Row><Btn kind="destructive" onClick={A.giveNotice}>Give notice</Btn></Row>
         </> : <p>Your tenancy ends on {fDL(t.ending.end)}.</p>}
-        {showHomes(t) && <Row><Btn kind="tertiary" icon="Search" iconPosition="left" onClick={() => go('homes')}>See homes to rent</Btn></Row>}
-      </Panel>}
+        {showHomes(t) && <Row><Btn kind="tertiary" icon="Store" iconPosition="left" onClick={() => go('marketplace', { home: null })}>See your landlord’s homes in the Marketplace</Btn></Row>}
+      </Panel></div>}
     </>
   );
 }

@@ -12,7 +12,8 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { addDays, parse, iso, fD, slotText, slotEnd, monthLabel, VIEW_STATUS } from '../src/shared/domain.js';
 import { api } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Tag, Note, Panel, Figs, DataTable, Field, RowMenu, Banner } from './ui.jsx';
+import { Btn, Row, Tag, Note, Panel, Figs, DataTable, Field, RowMenu, Banner, Loading, Failed } from './ui.jsx';
+import { BookingsBody } from './skeletons.jsx';
 import { LandlordLettings, TestMode } from './lettings.jsx';
 import { APPLICATIONS_NOTICE } from '../src/shared/lettings.js';
 
@@ -313,7 +314,9 @@ export function Bookings() {
       )}
       <div role={lettings ? 'tabpanel' : undefined} aria-label={lettings ? (tab === 'applications' ? 'Applications' : 'Viewings') : undefined}>
         {tab === 'applications' ? <LandlordLettings embedded />
-          : err ? <Banner>{err}</Banner> : !data ? <p className="loading">Loading bookings…</p> : <Viewings data={data} reload={load} />}
+          : err && !data ? <Failed onRetry={load}><Banner>{err}</Banner></Failed>
+          : !data ? <Loading label="bookings"><BookingsBody calendar={ui.bkv === 'calendar'} /></Loading>
+          : <>{err && <Banner>{err}</Banner>}<Viewings data={data} reload={load} /></>}
       </div>
     </>
   );

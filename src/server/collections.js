@@ -6,7 +6,11 @@
 //     or stores bank details.
 //   - Each rent period becomes an obligation. At the submission window RentWatch reserves the amount, records a durable
 //     collection attempt, and creates a PaymentIntent on the platform account as a destination charge to the
-//     landlord's connected account (transfer_data.destination; no application fee; no on_behalf_of).
+//     landlord's connected account (transfer_data.destination; no on_behalf_of). Stripe's processing fee falls on the
+//     platform, so the application fee passes it on (A-0003, 30 Dec 2026): on the free trial and Basic the landlord
+//     pays it (application_fee_amount = the estimated fee, PAY_FEES); on Premium RentWatch covers it for Direct Debit
+//     and pay by bank (no application fee) but not for cards. The method, fee and split are fixed at reservation and
+//     stored on the attempt, so idempotent retries send the same request and reconciliation can check it.
 //   - Stripe's signed events go into an inbox first and are processed by a worker. Only a verified, re-fetched and
 //     validated success posts a receipt, exactly once (the ledger's unique source event). Processing suppresses recovery.
 //   - A payout failure, refund or dispute never creates tenant debt. Refunds need a requester and a different approver.
@@ -16,7 +20,8 @@
 // Excluded: investor funds, deposits, insurance and distributions have no route here.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { uid, bad, conflict, notFound, HttpError } from './repo.js';
-import { now, T0, bal, gbp } from '../shared/domain.js';
+import { now, T0, bal, gbp, rentFee } from '../shared/domain.js';
+import { STRIPE_METHODS } from './stripe.js';
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS receiving_accounts (
@@ -41,7 +46,8 @@ CREATE TABLE IF NOT EXISTS obligations (
 CREATE TABLE IF NOT EXISTS collection_attempts (
   id TEXT PRIMARY KEY, obligation_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, source TEXT NOT NULL, binding_id TEXT,
   destination TEXT NOT NULL, customer TEXT, amount INTEGER NOT NULL, seq INTEGER NOT NULL, idem_key TEXT NOT NULL UNIQUE,
-  session TEXT, intent TEXT, charge TEXT, state TEXT NOT NULL, reason TEXT, reservation_expires INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  session TEXT, intent TEXT, charge TEXT, state TEXT NOT NULL, reason TEXT, reservation_expires INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  method TEXT, fee INTEGER, app_fee INTEGER, fee_covered INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS attempts_one_active ON collection_attempts(obligation_id) WHERE state IN ('reserved','submitted','processing','requires_action','unknown');
 CREATE TABLE IF NOT EXISTS stripe_inbox (
@@ -64,6 +70,12 @@ CREATE TABLE IF NOT EXISTS refund_requests (
   requested_by TEXT NOT NULL, approved_by TEXT, refund TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 `;
+// Columns added to collection_attempts after the table first shipped (the processing-fee split, A-0003).
+const ATTEMPT_FEE_COLUMNS = ['method TEXT', 'fee INTEGER', 'app_fee INTEGER', 'fee_covered INTEGER'];
+// Pay now: the methods a tenant can choose in Checkout (Direct Debit is the scheduler's).
+const PAY_NOW_METHODS = ['card', 'bank'];
+// The same columns for a Postgres database made before they existed (scripts/pg-schema.mjs).
+export const PG_ATTEMPTS_EXTRA = ATTEMPT_FEE_COLUMNS.map(c => `ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS ${c.replace('INTEGER', 'BIGINT')};`).join('\n');
 const ACTIVE = ['reserved', 'submitted', 'processing', 'requires_action', 'unknown'];
 export const TERMS_VERSION = 'dd-terms-2026-12';
 const DAY = 86400e3;
@@ -92,8 +104,8 @@ export function realAdapter(stripe, { publicUrl, secrets = {} }) {
     createCustomer: ({ email, ref }) => c('POST', '/customers', { email, metadata: { binding: ref } }, { idempotencyKey: 'cust:' + ref }),
     setupSession: ({ customer, binding, version }) => c('POST', '/checkout/sessions', { mode: 'setup', currency: 'gbp', customer, payment_method_types: ['bacs_debit'], setup_intent_data: { metadata: { binding_id: binding } }, success_url: `${publicUrl}/app#home?dd=done`, cancel_url: `${publicUrl}/app#home?dd=cancelled` }, { idempotencyKey: `setup:${binding}:${version}` }),
     getSetupIntent: id => c('GET', `/setup_intents/${id}`, { expand: ['mandate'] }),
-    createIntent: (p, key) => c('POST', '/payment_intents', { amount: p.amount, currency: 'gbp', customer: p.customer, payment_method: p.paymentMethod, payment_method_types: ['bacs_debit'], off_session: true, confirm: true, transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' } }, { idempotencyKey: key }),
-    payNowSession: (p, key) => c('POST', '/checkout/sessions', { mode: 'payment', customer: p.customer, line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: p.amount, product_data: { name: p.description } } }], payment_intent_data: { transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' } }, success_url: `${publicUrl}/app#home?paid=${p.attempt}`, cancel_url: `${publicUrl}/app#home?cancelled=${p.attempt}` }, { idempotencyKey: key }),
+    createIntent: (p, key) => c('POST', '/payment_intents', { amount: p.amount, currency: 'gbp', customer: p.customer, payment_method: p.paymentMethod, payment_method_types: ['bacs_debit'], off_session: true, confirm: true, application_fee_amount: p.applicationFee || undefined, transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' } }, { idempotencyKey: key }),
+    payNowSession: (p, key) => c('POST', '/checkout/sessions', { mode: 'payment', customer: p.customer, payment_method_types: [STRIPE_METHODS[p.method] || 'card'], line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: p.amount, product_data: { name: p.description } } }], payment_intent_data: { application_fee_amount: p.applicationFee || undefined, transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' } }, success_url: `${publicUrl}/app#home?paid=${p.attempt}`, cancel_url: `${publicUrl}/app#home?cancelled=${p.attempt}` }, { idempotencyKey: key }),
     getIntent: id => c('GET', `/payment_intents/${id}`, { expand: ['latest_charge'] }),
     findIntent: attempt => c('GET', '/payment_intents/search', { query: `metadata['attempt_id']:'${attempt}'` }).then(r => r.data?.[0] || null),
     refund: (p, key) => c('POST', '/refunds', { payment_intent: p.intent, amount: p.amount, reverse_transfer: p.reverseTransfer ? 'true' : undefined, metadata: { refund_request: p.ref } }, { idempotencyKey: key }),
@@ -119,7 +131,7 @@ export function fakeAdapter() {
     createIntent: (p, key) => {
       const existing = Object.values(s.intents).find(i => i.key === key);
       if (existing) return structuredClone(existing); // Stripe's idempotency: the same key returns the same object
-      const pi = { id: id('pi'), key, amount: p.amount, amount_received: 0, currency: 'gbp', customer: p.customer, status: 'processing', transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' }, latest_charge: null };
+      const pi = { id: id('pi'), key, amount: p.amount, amount_received: 0, currency: 'gbp', customer: p.customer, status: 'processing', application_fee_amount: p.applicationFee || null, payment_method_types: [p.method ? STRIPE_METHODS[p.method] : 'bacs_debit'], transfer_data: { destination: p.destination }, metadata: { attempt_id: p.attempt, flow: 'rent' }, latest_charge: null };
       s.intents[pi.id] = pi;
       if (s.timeoutNext) { s.timeoutNext = false; throw new HttpError(502, "Stripe couldn't be reached. Try again in a moment."); }
       return structuredClone(pi);
@@ -135,8 +147,10 @@ export function fakeAdapter() {
   return a;
 }
 
-export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', clock = now, liveKey = false } = {}) {
+// feeCovered(orgId): whether the organisation's plan covers processing fees (Premium; see FEE_COVER_METHODS).
+export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', clock = now, liveKey = false, feeCovered = () => false } = {}) {
   db.exec(SCHEMA);
+  for (const c of ATTEMPT_FEE_COLUMNS) try { db.exec(`ALTER TABLE collection_attempts ADD COLUMN ${c}`); } catch { /* already there */ }
   outbox.setHandler('collect', job => dispatch(job.body));
   outbox.setBlocker(tid => recoveryBlocks(tid));
   // Fail closed: never a live key outside production, and never live payments in this pilot.
@@ -278,7 +292,7 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
   }
   // Step 1–2: lock the obligation, recalculate, validate, reserve and write the attempt in one transaction. Only one
   // active attempt per obligation (the unique index), whatever the source (scheduler or Pay now).
-  function reserve(tid, obligationId, source) {
+  function reserve(tid, obligationId, source, payMethod) {
     return db.tx(() => {
       const t = repo.load(tid);
       const ob = db.get('SELECT * FROM obligations WHERE id = ? AND tenancy_id = ?', obligationId, tid);
@@ -292,8 +306,11 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
       if (blocks.length) throw conflict(blocks.join(' '));
       const seq = db.get('SELECT COUNT(*) AS n FROM collection_attempts WHERE obligation_id = ?', ob.id).n + 1;
       const id = 'ca_' + uid();
-      db.run(`INSERT INTO collection_attempts (id, obligation_id, tenancy_id, source, binding_id, destination, customer, amount, seq, idem_key, state, reservation_expires, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?, 'reserved', ?, ?, ?)`, id, ob.id, tid, source, binding?.id || null, ra.stripe_account, binding?.customer || null, amount, seq, 'rent:' + id, clock() + 3 * DAY, clock(), clock());
+      // Who pays the processing fee, fixed now so every retry sends the same application fee.
+      const method = source === 'scheduler' ? 'bacs' : PAY_NOW_METHODS.includes(payMethod) ? payMethod : 'card';
+      const split = rentFee({ planCovers: feeCovered(t.orgId), method, amount });
+      db.run(`INSERT INTO collection_attempts (id, obligation_id, tenancy_id, source, binding_id, destination, customer, amount, seq, idem_key, state, reservation_expires, created_at, updated_at, method, fee, app_fee, fee_covered)
+        VALUES (?,?,?,?,?,?,?,?,?,?, 'reserved', ?, ?, ?, ?, ?, ?, ?)`, id, ob.id, tid, source, binding?.id || null, ra.stripe_account, binding?.customer || null, amount, seq, 'rent:' + id, clock() + 3 * DAY, clock(), clock(), method, split.fee, split.landlord, split.covered ? 1 : 0);
       outbox.enqueue({ orgId: t.orgId, tid, kind: 'collect', dedupe: 'collect:' + id, body: id });
       return db.get('SELECT * FROM collection_attempts WHERE id = ?', id);
     });
@@ -311,7 +328,7 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
     const m = binding && db.get(`SELECT * FROM mandates WHERE binding_id = ? AND state = 'active'`, binding.id);
     db.run(`UPDATE collection_attempts SET state = 'submitted', updated_at = ? WHERE id = ?`, clock(), a.id);
     try {
-      const pi = await adapter.createIntent({ amount: a.amount, customer: a.customer, paymentMethod: m?.payment_method, destination: a.destination, attempt: a.id }, a.idem_key);
+      const pi = await adapter.createIntent({ amount: a.amount, customer: a.customer, paymentMethod: m?.payment_method, destination: a.destination, attempt: a.id, applicationFee: a.app_fee || 0 }, a.idem_key);
       db.run('UPDATE collection_attempts SET intent = ?, state = ?, updated_at = ? WHERE id = ?', pi.id, pi.status === 'processing' ? 'processing' : 'submitted', clock(), a.id);
       return { intent: pi.id, state: pi.status };
     } catch (e) {
@@ -322,13 +339,14 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
   }
 
   /* ---------- RW-04 Pay now and reported payments ---------- */
-  async function payNow(user, tid, obligationId) {
+  async function payNow(user, tid, obligationId, { method } = {}) {
     if (user.role !== 'tenant' || user.tenancy_id !== tid) throw notFound();
+    if (method !== undefined && !PAY_NOW_METHODS.includes(method)) throw bad('Choose card or pay by bank.');
     ensureObligations(tid);
-    const a = reserve(tid, obligationId, 'paynow');
+    const a = reserve(tid, obligationId, 'paynow', method);
     const t = repo.load(tid);
     db.run(`UPDATE collection_attempts SET state = 'submitted', updated_at = ? WHERE id = ?`, clock(), a.id);
-    const cs = await adapter.payNowSession({ amount: a.amount, customer: null, destination: a.destination, attempt: a.id, description: `Rent for ${t.address}` }, a.idem_key);
+    const cs = await adapter.payNowSession({ amount: a.amount, customer: null, destination: a.destination, attempt: a.id, description: `Rent for ${t.address}`, method: a.method, applicationFee: a.app_fee || 0 }, a.idem_key);
     db.run('UPDATE collection_attempts SET session = ?, intent = ?, updated_at = ? WHERE id = ?', cs.id, cs.payment_intent || null, clock(), a.id);
     return { url: cs.url, amount: a.amount };
   }
@@ -450,6 +468,8 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
     if (pi.transfer_data?.destination !== a.destination) mismatch.push('destination');
     if (a.customer && pi.customer !== a.customer) mismatch.push('customer');
     if (a.intent && a.intent !== pi.id) mismatch.push('intent');
+    // The application fee passes Stripe's fee on to the landlord; attempts made before it was recorded have none to check.
+    if (a.app_fee !== null && a.app_fee !== undefined && (pi.application_fee_amount || 0) !== a.app_fee) mismatch.push('application fee');
     if (mismatch.length) return { quarantine: 'Payment does not match its attempt: ' + mismatch.join(', ') };
     if (pi.status === 'processing') {
       if (['reserved', 'submitted', 'unknown'].includes(a.state)) db.run(`UPDATE collection_attempts SET state = 'processing', intent = ?, updated_at = ? WHERE id = ?`, pi.id, clock(), a.id);
@@ -463,6 +483,8 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
         if (!e) return { state: 'succeeded', duplicate: true };
         t.rev++;
         audit(t.id, t.orgId, `Rent of ${gbp(pi.amount_received)} collected by Direct Debit. Balance now ${gbp(Math.max(0, bal(t)))}.`, 'shared');
+        // The landlord's side only: the processing fee and what reaches their Stripe account.
+        if (Number.isInteger(a.fee)) audit(t.id, t.orgId, a.fee_covered ? `Processing fee of about ${gbp(a.fee)} covered by RentWatch (Premium). You receive ${gbp(pi.amount_received)}.` : `Processing fee of ${gbp(a.app_fee || 0)} taken from this payment. You receive ${gbp(pi.amount_received - (a.app_fee || 0))}.`);
         outbox.enqueue({ orgId: t.orgId, tid: t.id, kind: 'receipt', channel: 'email', recipient: t.tenant?.email || null, dedupe: 'receipt:' + pi.id, subject: 'Rent received', body: `${gbp(pi.amount_received)} received for ${t.address}. Thank you. Your statement in RentWatch shows the updated balance.` });
         const ucase = db.get(`SELECT id FROM cases WHERE key = ? AND status NOT IN ('resolved','closed')`, 'collect-unknown:' + a.id);
         if (ucase) ops.setProviderPending(ucase.id, false);
@@ -555,6 +577,9 @@ export function makeCollections(db, repo, { adapter, ops, outbox, env = 'test', 
       owed: o.owed, pending: o.pending, availableToCollect: o.available, underReview: review, credit: Math.max(0, -bal(t)),
       directDebit: { state: dd, amount: b?.amount ?? t.rent, since: b?.state === 'active' ? b.consent_at : null, collecting: on('rent_collection'), terms: TERMS_VERSION },
       reports: db.all(`SELECT amount, paid_on, state FROM payment_reports WHERE tenancy_id = ? ORDER BY created_at DESC LIMIT 5`, tid).map(r => ({ amount: r.amount, paidOn: r.paid_on, state: r.state })),
+      // The landlord only: each collected payment with its processing fee, who paid it and what reached their account.
+      ...(user.role === 'tenant' ? {} : { collected: db.all(`SELECT amount, method, fee, app_fee, fee_covered, updated_at FROM collection_attempts WHERE tenancy_id = ? AND state = 'succeeded' ORDER BY updated_at DESC LIMIT 12`, tid)
+        .map(r => ({ amount: r.amount, method: r.method || 'bacs', fee: r.fee ?? null, covered: r.fee_covered ? r.fee ?? 0 : 0, landlordFee: r.app_fee ?? 0, net: r.amount - (r.app_fee ?? 0), t: r.updated_at })) }),
     };
   }
   // Whether this tenancy pays through RentWatch collection (an active Direct Debit), so a reported payment must be

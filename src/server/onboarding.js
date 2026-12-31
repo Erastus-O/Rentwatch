@@ -348,7 +348,7 @@ export function makeOnboarding(db, { repo, auth, stripe, billing, outbox, sealer
         db.run(`INSERT INTO org_settings (org_id, doc, updated_at) VALUES (?,?,?) ON CONFLICT(org_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`, orgId, JSON.stringify({ ...sd, business: { ...(sd.business || {}), noticeAddress: d.serviceAddress } }), ts);
       }
       billing.ensure(orgId);
-      if (r.plan !== 'trial') billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end }); // the trial started with the account
+      if (r.plan !== 'trial') billing.adopt(orgId, { plan: r.plan, customer: r.customer, subscription: r.subscription, periodEnd: r.period_end, seats: Number(r.tenancies) || 1 }); // Checkout paid for these tenancies: confirming them charges nothing more // the trial started with the account
       db.run(`UPDATE onboarding_drafts SET status = 'claimed', doc = ?, updated_at = ? WHERE id = ?`, sealer.seal('{}'), ts, r.id);
       out = { ...r, created, actor };
     });

@@ -2,7 +2,7 @@
 // out here, from the tenant's own /api/state, so the browser and the tests agree: the figures (the next payment and what
 // is owed now; paid to date is on the Rent account), the short list of things the tenant has to do, each with one
 // action, and what the Dashboard says around them (how to pay, the move-in steps, homes to rent).
-import { bal, received, nextDue, gbp, fDL as fD, depositSummary, planDue, T0 } from './domain.js';
+import { bal, received, nextDue, gbp, fDL as fD, depositSummary, planDue, T0, addMonths, END_RULES, slotEnd } from './domain.js';
 import { TENANT_EDIT } from './verification.js';
 
 // Paid to date: every payment on the account, less any payment that was reversed. Owed now: the balance, never below
@@ -130,8 +130,61 @@ export function checkPaymentReport(v, t, today = T0()) {
   return { warn: b > 0 && pence > b ? `That’s more than the ${gbp(b)} our statement shows owed. Check the amount; if it’s right, send it and the extra will show as credit.` : null };
 }
 
-// Homes to rent appear on a current tenant's Dashboard only once their tenancy is ending (critique F13).
+// Homes to rent appear on a current tenant's Dashboard only once their tenancy is ending (critique F13); the link opens
+// the Marketplace (30 Dec 2026).
 export const showHomes = t => !!(t && !t.locked && t.ending && t.ending.status === 'scheduled');
+
+/* ---------- the tenant's Marketplace (Founder, 30 Dec 2026) ----------
+   Homes advertised by the tenant's own landlord (GET /api/tenant/market). In the navigation once the tenant has moved in
+   (not while the checks or the landlord's set-up are in progress). */
+export const showMarket = t => !!(t && !t.locked && !t.setupWaiting);
+// Controls only where they help: a landlord with one to three homes needs none. Sorting from four homes; a bedrooms
+// filter from six, when the homes differ in bedrooms.
+export function marketControls(list = []) {
+  const beds = new Set(list.map(l => bedBand(l)));
+  return { sort: list.length >= 4, beds: list.length >= 6 && beds.size >= 2 };
+}
+export const bedBand = l => (l.bedrooms == null ? null : Math.min(3, l.bedrooms));
+export const BED_FILTERS = [['', 'Any'], ['0', 'Studio'], ['1', '1 bed'], ['2', '2 beds'], ['3', '3+ beds']];
+export const MARKET_SORTS = [['newest', 'Newest first'], ['rent-asc', 'Lowest rent'], ['rent-desc', 'Highest rent'], ['soonest', 'Available soonest']];
+// Newest first by default (when the landlord published it). Homes without an available date go last when sorting by it.
+export function sortListings(list = [], by = 'newest') {
+  const out = list.slice();
+  const cmp = {
+    newest: (a, b) => (b.published || 0) - (a.published || 0),
+    'rent-asc': (a, b) => a.rent - b.rent,
+    'rent-desc': (a, b) => b.rent - a.rent,
+    soonest: (a, b) => (a.available || '9999') < (b.available || '9999') ? -1 : (a.available || '9999') > (b.available || '9999') ? 1 : 0,
+  }[by] || (() => 0);
+  return out.sort((a, b) => cmp(a, b) || (b.published || 0) - (a.published || 0));
+}
+export const filterBeds = (list = [], beds = '') => (beds === '' ? list : list.filter(l => String(bedBand(l)) === String(beds)));
+// Free viewing times grouped by day, in order: [{ date, slots }].
+export function slotDays(slots = []) {
+  const days = new Map();
+  for (const s of slots.slice().sort((a, b) => (a.start < b.start ? -1 : 1))) {
+    const d = s.start.slice(0, 10);
+    if (!days.has(d)) days.set(d, []);
+    days.get(d).push(s);
+  }
+  return [...days].map(([date, list]) => ({ date, slots: list }));
+}
+// Viewing days and times in the tenant's words: "Tuesday 5 January", "Tuesday 5 January 2027, 17:30 to 18:00".
+export const longDay = (date, year = false) => {
+  const d = new Date(date + 'T12:00:00Z'), f = o => d.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+  return `${f({ weekday: 'long' })} ${f({ day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) })}`;
+};
+export const slotLine = (start, mins) => `${longDay(start.slice(0, 10), true)}, ${start.slice(11)} to ${slotEnd(start, mins)}`;
+// One calm line about moving, for a current tenant only: the notice their tenancy needs (or the end already arranged)
+// and, for a given home, whether it is free before they could leave. Null for an ended tenancy.
+export function movingNote(t, l = null, today = T0()) {
+  if (!showMarket(t) || t.status === 'returned' || t.status === 'archived') return null;
+  const scheduled = t.ending && t.ending.status === 'scheduled';
+  const end = scheduled ? t.ending.end : addMonths(today, END_RULES.tenantMonths);
+  const early = !!(l && l.available && l.available < end);
+  if (scheduled) return { scheduled: true, end, early, text: `Your current tenancy ends on ${fD(end)}.${early ? ` This home is available from ${fD(l.available)}, before then.` : ''}` };
+  return { scheduled: false, end, early, text: `Moving means giving at least ${END_RULES.tenantMonths} months' notice on your current home. Given today, it could end on ${fD(end)}${early ? `; this home is available from ${fD(l.available)}` : ''}.` };
+}
 
 // The move-in steps while verification is in progress (critique F7), on the existing step progress. Null when the
 // journey has stopped (declined, lapsed) or there is nothing to show.
@@ -154,7 +207,7 @@ export const checksSent = S => ['submitted', 'conditional', 'approved', 'signed'
 // The tenant's pages, from the address bar or a saved view. Older links still land: #account (the old rent account)
 // opens the Rent account; anything else that isn't a tenant page (a landlord page from the same browser) opens the
 // Dashboard.
-export const TENANT_VIEWS = ['dashboard', 'rent-account', 'settings', 'checks', 'homes', 'applications'];
+export const TENANT_VIEWS = ['dashboard', 'rent-account', 'marketplace', 'settings', 'checks', 'homes', 'applications'];
 export const tenantPage = v => (v === 'account' ? 'rent-account' : TENANT_VIEWS.includes(v) ? v : 'dashboard');
 // Return addresses from the payment and identity providers open the page that finishes them.
 export const returnPage = hash => (/^(verify-return|(deposit|pay)-(return|cancelled))$/.test(hash) ? 'checks' : /^home\?dd=/.test(hash) ? 'rent-account' : null);

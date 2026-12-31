@@ -31,8 +31,9 @@ function Placeholder({ l }) {
 export function ListingPhoto({ l, className = '' }) {
   const ids = photoIds(l), src = usePhoto(l, ids[0]);
   return (
-    <div className={'lphoto ' + className + (src ? '' : ' lphoto-empty t-' + (l.type || 'flat'))} aria-hidden={src ? undefined : 'true'}>
-      {src ? <img src={src} alt={`Photo of ${l.title || 'the home'}`} /> : <Placeholder l={l} />}
+    <div className={'lphoto ' + className + (src || ids.length ? '' : ' lphoto-empty t-' + (l.type || 'flat'))} aria-hidden={src ? undefined : 'true'}>
+      {/* A photo on its way: a grey block in its place (web/loading.jsx), not the no-photo picture. */}
+      {src ? <img src={src} alt={`Photo of ${l.title || 'the home'}`} /> : ids.length ? <span className="sk sk-fill" /> : <Placeholder l={l} />}
       {ids.length > 1 && <span className="lphoto-count"><Icon name="Image" size="xs" aria-hidden="true" />{ids.length}</span>}
     </div>
   );
@@ -42,7 +43,7 @@ function Slide({ l, pid, i, n, near }) {
   const src = usePhoto(l, pid, near);
   return (
     <div className="gal-slide" role="group" aria-roledescription="slide" aria-label={`Photo ${i + 1} of ${n}`}>
-      {src ? <img src={src} alt={`Photo ${i + 1} of ${l.title || 'the home'}`} draggable="false" /> : <div className="gal-wait" />}
+      {src ? <img src={src} alt={`Photo ${i + 1} of ${l.title || 'the home'}`} draggable="false" /> : <div className="gal-wait sk sk-fill" />}
     </div>
   );
 }
@@ -110,7 +111,7 @@ function PhotoTile({ l, pid, k, n, editable, move, remove }) {
   const src = usePhoto(l, pid);
   return (
     <li className="pmgr-tile">
-      <div className="pmgr-img">{src && <img src={src} alt={`Photo ${k + 1}`} />}{k === 0 && <span className="pmgr-cover">Cover</span>}</div>
+      <div className="pmgr-img">{src ? <img src={src} alt={`Photo ${k + 1}`} /> : <span className="sk sk-fill" aria-hidden="true" />}{k === 0 && <span className="pmgr-cover">Cover</span>}</div>
       {editable && <div className="pmgr-acts">
         <button type="button" onClick={() => move(pid, 'left')} disabled={k === 0} aria-label={`Move photo ${k + 1} earlier`}><Icon name="ChevronLeft" size="xs" /></button>
         <button type="button" onClick={() => move(pid, 'right')} disabled={k === n - 1} aria-label={`Move photo ${k + 1} later`}><Icon name="ChevronRight" size="xs" /></button>

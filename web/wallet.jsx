@@ -8,7 +8,8 @@ import { SearchInput } from '@nokgridcore/ui/search-input';
 import { gbp, fD, payLabel } from '../src/shared/domain.js';
 import { api, newKey } from './core.js';
 import { useApp } from './App.jsx';
-import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable } from './ui.jsx';
+import { Btn, Row, Note, Panel, Figs, Tag, Gate, DataTable, Loading, Failed, SkTop } from './ui.jsx';
+import { PaymentsBody } from './skeletons.jsx';
 
 const short = a => (a || '').split(',').slice(0, 2).join(',').replace(/, Leeds$/, '');
 const STATE = { available: ['Available', 't-ok'], pending: ['Clearing', 't-info'], failed: ['Failed', 't-red'], disputed: ['Disputed', 't-red'], reversed: ['Dispute lost', 't-mute'] };
@@ -22,10 +23,15 @@ export function Payments() {
   const ctx = useApp();
   const { ui, setUI, go, openDialog, toast, S } = ctx;
   const [w, setW] = useState(null), [err, setErr] = useState('');
-  const load = useCallback(() => api('GET', '/api/wallet').then(setW).catch(e => setErr(e.message)), []);
+  const load = useCallback(() => api('GET', '/api/wallet').then(r => { setW(r); setErr(''); }).catch(e => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
-  if (err) return <Gate title="Payments could not load">{err}</Gate>;
-  if (!w) return <p className="loading">Loading payments…</p>;
+  // The title and the Withdraw button's place are known before the figures (Founder, 30 Dec 2026: loading states).
+  if (!w) return (
+    <>
+      <SkTop title="Payments" note="Rent paid in RentWatch and your withdrawals." actions={err ? [] : [138]} />
+      {err ? <Failed onRetry={load}><Gate title="Payments could not load">{err}</Gate></Failed> : <Loading label="payments"><PaymentsBody /></Loading>}
+    </>
+  );
 
   const tab = ui.wtab === 'withdrawals' ? 1 : ui.wtab === 'uc' ? 2 : 0;
   // Universal Credit: the DWP pays into the bank account connected to RentWatch, and each payment is added automatically.

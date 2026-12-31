@@ -45,7 +45,9 @@ authorised person (manager or engineering). Investment features have their own s
    - `payment_intent.processing`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`;
    - `charge.updated`, `charge.refunded`, `refund.updated`, `refund.failed`;
    - `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`;
-   - `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`.
+   - `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`;
+   - `invoice.voided`, `customer.subscription.pending_update_expired` (charge on activation: a seat payment the
+     landlord didn't complete; `docs/billing-seats.md`).
 4. Local forwarding: `stripe listen --forward-to localhost:3000/api/v1/webhooks/stripe/platform`. For connected
    accounts, run a second listener with `--forward-connect-to localhost:3000/api/v1/webhooks/stripe/connect`.
 5. Run the sandbox checks:

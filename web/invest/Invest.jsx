@@ -10,7 +10,7 @@ import { Button } from '@nokgridcore/ui/button';
 import { Input } from '@nokgridcore/ui/input';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, useLoad, Err, Ok, Tag, LegalNote, More } from '../admin/shared.jsx';
+import { api, when, useLoad, Err, Ok, Tag, LegalNote, More, ShellSkeleton, seenBefore, rememberSeen, Loading, Failed, Text, Bone, Pending, Wait, AdSkTiles, AdSkTable, AdSkSection, AdSkFields } from '../admin/shared.jsx';
 import { pct } from '../../src/shared/invest-demo.js';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
@@ -62,7 +62,7 @@ function Access({ onDone }) {
       {mode === 'signin' && <form className="dv-form" onSubmit={run(async () => after(await api('POST', '/api/v1/invest/signin', { email: v.email, password: v.password })))}>
         <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
         <Input label="Password" type="password" autoComplete="current-password" value={v.password || ''} onChange={set('password')} />
-        <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy}>Sign in</Button>
+        <Err>{err}</Err><Ok>{msg}</Ok><Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Signing in…">Sign in</Pending></Button>
         <Button type="button" variant="tertiary" size="sm" onClick={go('forgot')}>Forgotten password?</Button>
         <p className="ad-muted">New to RentWatch for Investors? <a href="#" onClick={e => { e.preventDefault(); setMode('signup'); setErr(''); }}>Create an account</a></p>
       </form>}
@@ -76,7 +76,7 @@ function Access({ onDone }) {
         <Input label="Password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
         <Checkbox label="I understand this is an illustration: no investment is available, and registering interest commits me to nothing." checked={!!v.ack} onChange={e => setV(x => ({ ...x, ack: e.target.checked }))} />
         <LegalNote />
-        <Err>{err}</Err><Button type="submit" disabled={busy}>Create account</Button>
+        <Err>{err}</Err><Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Creating…">Create account</Pending></Button>
         <p className="ad-muted">Already have an account? <a href="#" onClick={e => { e.preventDefault(); setMode('signin'); setErr(''); }}>Sign in</a></p>
         <p className="ad-muted">We keep your name, email and the opportunities you mark, only for this account. <a href="/#for-investors">Back to For investors</a></p>
       </form>}
@@ -84,7 +84,7 @@ function Access({ onDone }) {
         <p className="ad-muted">We'll email you a link to choose a new password. You'll also need your authenticator app.</p>
         <Input label="Email" type="email" autoComplete="username" value={v.email || ''} onChange={set('email')} />
         <Err>{err}</Err><Ok>{msg}</Ok>
-        <Button type="submit" disabled={busy || !!msg}>Send reset link</Button>
+        <Button type="submit" disabled={busy || !!msg} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Send reset link</Pending></Button>
         <Button type="button" variant="tertiary" size="sm" onClick={go('signin')}>Back to sign in</Button>
       </form>}
       {mode === 'reset' && <form className="dv-form" onSubmit={run(async () => {
@@ -93,12 +93,12 @@ function Access({ onDone }) {
         history.replaceState(null, '', location.pathname + '#signin'); setV({}); setMode('signin'); setMsg('Password changed. Sign in with your new password.');
       })}>
         <h2 className="iv-h">Choose a new password</h2>
-        {!reset && !err && <p className="ad-muted">Checking your link…</p>}
+        {!reset && !err && <AdSkFields n={2} label="your reset link" />}
         {reset && <>
           <Input label="New password (at least 12 characters)" type="password" autoComplete="new-password" value={v.password || ''} onChange={set('password')} />
           <Input label="New password again" type="password" autoComplete="new-password" value={v.confirm || ''} onChange={set('confirm')} />
           {reset.needsCode && <Input label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />}
-          <Button type="submit" disabled={busy}>Change password</Button>
+          <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Changing…">Change password</Pending></Button>
         </>}
         <Err>{err}</Err>
         {err && <Button type="button" variant="tertiary" size="sm" onClick={() => { history.replaceState(null, '', location.pathname + '#signin'); go('forgot')(); }}>Ask for a new link</Button>}
@@ -108,7 +108,7 @@ function Access({ onDone }) {
         <Enrol enrol={enrol} />
         {!enrol && <p className="ad-muted">Enter the current code from your authenticator app.</p>}
         <Input label="6-digit code" inputMode="numeric" autoComplete="one-time-code" value={v.code || ''} onChange={set('code')} />
-        <Err>{err}</Err><Button type="submit" disabled={busy}>Verify</Button>
+        <Err>{err}</Err><Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Checking…">Verify</Pending></Button>
       </form>}
     </div></main>
   );
@@ -137,9 +137,17 @@ function Line({ points, height = 180, label }) {
 const Change = ({ value, bp }) => <span className={value >= 0 ? 'iv-up' : 'iv-down'}><Icon name={value >= 0 ? 'TrendingUp' : 'TrendingDown'} size="sm" aria-hidden="true" /> {signed(value)}{bp !== undefined && ` (${bp >= 0 ? '+' : ''}${pct(bp)})`}</span>;
 
 /* ---------- pages ---------- */
+const HOLDING_COLS = ['Holding', 'Units', 'Invested', 'Value', 'Change', 'Distributions', 'Total return'];
+// The sample portfolio while it loads: tiles, the value chart and the holdings table at their size.
+const PortfolioSkeleton = () => (<>
+  <p className="ad-muted" aria-hidden="true"><Text w="min(380px, 80%)" /></p>
+  <AdSkTiles n={5} />
+  <AdSkSection title="Portfolio value" intro><Bone className="sk-chart" w="100%" h={220} /></AdSkSection>
+  <AdSkSection title="Holdings"><AdSkTable cols={HOLDING_COLS} rows={3} widths={[['70%', '90%'], '30%', '50%', '50%', '40%', '50%', '40%']} /></AdSkSection>
+</>);
 function Portfolio() {
-  const { data: p, err } = useLoad('/api/v1/invest/portfolio');
-  if (!p) return <Err>{err}</Err>;
+  const pq = useLoad('/api/v1/invest/portfolio'), { data: p, err } = pq;
+  if (!p) return <><Err>{err}</Err><Wait q={pq} label="your sample portfolio"><PortfolioSkeleton /></Wait></>;
   return (<>
     <p className="ad-muted">Sample portfolio · valued {when(p.asOf).split(',')[0]} · {p.label}</p>
     <div className="ad-kpis">
@@ -154,7 +162,7 @@ function Portfolio() {
     </section>
     <section className="ad-section"><div className="ad-section-head"><div><h2>Holdings</h2></div></div>
       <div className="iv-alloc" aria-label="Allocation by holding">{p.holdings.map((h, i) => <span key={h.opportunityId} className={'c' + i} style={{ flex: h.value }} title={`${h.name}: ${pct(Math.round((h.value / p.value) * 10000))}`} />)}</div>
-      <StaffTable cols={['Holding', 'Units', 'Invested', 'Value', 'Change', 'Distributions', 'Total return']} rows={<>
+      <StaffTable cols={HOLDING_COLS} rows={<>
         {p.holdings.map((h, i) => <tr key={h.opportunityId} className="iv-row" onClick={() => { location.hash = 'holding?id=' + h.opportunityId; }}>
           <td><span className={'iv-dot c' + i} aria-hidden="true" /> <a href={'#holding?id=' + h.opportunityId}><b>{h.name}</b></a><div className="ad-muted">{h.place} · {h.stage} · since {month(h.since)}</div></td>
           <td>{h.units}</td><td>{money(h.invested)}</td><td>{money(h.value)}</td><td><Change value={h.gain} /></td><td>{money(h.paid)}</td>
@@ -164,8 +172,8 @@ function Portfolio() {
   </>);
 }
 function Holding() {
-  const { data: p, err } = useLoad('/api/v1/invest/portfolio');
-  if (!p) return <Err>{err}</Err>;
+  const pq = useLoad('/api/v1/invest/portfolio'), { data: p, err } = pq;
+  if (!p) return <><Err>{err}</Err><Wait q={pq} label="the holding"><a className="ad-muted" aria-hidden="true">← Portfolio</a><h1 aria-hidden="true"><Text w="min(320px, 70%)" /></h1><p className="ad-muted" aria-hidden="true"><Text w="min(380px, 80%)" /></p><AdSkTiles n={4} /></Wait></>;
   const h = p.holdings.find(x => x.opportunityId === q().get('id'));
   if (!h) return <p>That holding isn't in your portfolio. <a href="#portfolio">Back to portfolio</a></p>;
   return (<>
@@ -211,7 +219,7 @@ export function OpportunityCard({ o, action }) {
 }
 function Opportunities() {
   const [data, setData] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [show, setShow] = useState('all');
-  const load = () => api('GET', '/api/v1/invest/opportunities').then(setData).catch(e => setErr(e.message));
+  const load = () => { setErr(''); return api('GET', '/api/v1/invest/opportunities').then(setData).catch(e => setErr(e.message)); };
   useEffect(() => { load(); }, []);
   const act = async (o, on) => { setErr(''); setMsg(''); try { const r = await api('POST', on ? '/api/v1/invest/interests' : '/api/v1/invest/interests/withdraw', { opportunityId: o.id }); setMsg(on ? r.message : `Interest in ${o.name} withdrawn.`); load(); } catch (x) { setErr(x.message); } };
   const list = (data?.opportunities || []).filter(o => show === 'all' || o.access === show);
@@ -219,6 +227,11 @@ function Opportunities() {
     <div className="iv-filter">{(() => { const F = [['all', 'All'], ['public', 'Public'], ['private', 'Private']]; return <TabGroup appearance="elevated" width="intrinsic" activeIndex={Math.max(0, F.findIndex(([k]) => k === show))} onActiveIndexChange={i => setShow(F[i][0])} role="tablist" aria-label="Show">{F.map(([k, l]) => <Tab key={k} label={l} role="tab" aria-selected={show === k} />)}</TabGroup>; })()}</div>
     <More label="Public and private">Public opportunities would be open to anyone who passes the partner's checks; private ones only to eligible investors (for example certified sophisticated or high-net-worth). In this illustration both are fictional.</More>
     <Err>{err}</Err><Ok>{msg}</Ok>
+    {!data && (err ? <Failed onRetry={load} /> : (
+      <Loading label="opportunities" className="iv-ops">
+        {[0, 1, 2].map(i => <article key={i} className="iv-op sk-inert" aria-hidden="true"><div className="iv-op-top"><Bone className="sk-chip" w={70} h={22} /><Bone className="sk-chip" w={90} h={22} /></div><h3><Text w="70%" /></h3><p className="ad-muted"><Text w="90%" /><br /><Text w="60%" /></p><dl className="ad-facts">{[0, 1, 2, 3].map(j => <div key={j}><dt><Text w="60%" /></dt><dd><Text w="40%" /></dd></div>)}</dl><Bone className="sk-btn sm" w={140} /></article>)}
+      </Loading>
+    ))}
     <div className="iv-ops">{list.map(o => <OpportunityCard key={o.id} o={o} action={o.status === 'funded' ? <p className="ad-muted">Fully funded.</p> : o.interested
       ? <div className="iv-op-act"><Tag tone="success"><Icon name="Check" size="sm" aria-hidden="true" /> Interest registered</Tag><Button size="sm" variant="tertiary" onClick={() => act(o, false)}>Withdraw</Button></div>
       : <Button size="sm" onClick={() => act(o, true)}>Register interest</Button>} />)}</div>
@@ -241,12 +254,14 @@ export default function Invest() {
   const [me, setMe] = useState(undefined), [, bump] = useState(0);
   const load = () => api('GET', '/api/v1/invest/me').then(setMe).catch(() => setMe(null));
   useEffect(() => { load(); const on = () => bump(x => x + 1); addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
-  if (me === undefined) return <p className="ad-muted" style={{ padding: 24 }}>Loading…</p>;
+  useEffect(() => { if (me !== undefined) rememberSeen('rw_invest_shell', !!me); }, [me]);
+  if (me === undefined) return <ShellSkeleton signedIn={!!seenBefore('rw_invest_shell') && !location.hash.startsWith('#reset=')} label="the investor area" brand={<Brand />}
+    nav={NAV} page={page()} title={page() === 'holding' ? null : (NAV.find(n => n[0] === page()) || NAV[0])[1]} />;
   // Arriving from the website with an interest while already signed in: record it straight away.
   if (me && q().get('interest') && ['signup', 'signin'].includes(page())) {
     const id = q().get('interest');
     api('POST', '/api/v1/invest/interests', { opportunityId: id }).catch(() => {}).finally(() => { location.hash = 'interests?added=' + id; load(); });
-    return <p className="ad-muted" style={{ padding: 24 }}>Recording your interest…</p>;
+    return <ShellSkeleton signedIn label="your interest" brand={<Brand />} nav={NAV} page="interests" title="My interests" />;
   }
   if (!me || location.hash.startsWith('#reset=')) return <Access onDone={load} />;
   const pg = page(), View = { portfolio: Portfolio, holding: Holding, opportunities: Opportunities, interests: Interests }[pg] || Portfolio;

@@ -42,7 +42,6 @@ time { color: var(--nok-color-text-secondary); font-variant-numeric: tabular-num
 .who { color: var(--nok-color-text-secondary); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-space-6) var(--nok-space-12); outline: none; }
 .foot { max-width: 1120px; width: 100%; margin: 0 auto; padding: var(--nok-space-6) var(--nok-space-4) var(--nok-space-10); color: var(--nok-color-text-secondary); font-size: 13px; border-top: 1px solid var(--nok-color-border-default); }
-.loading { color: var(--nok-color-text-secondary); }
 .toasts { position: fixed; top: 16px; right: 16px; z-index: 60; max-width: min(420px, calc(100vw - 32px)); } /* top right (Founder, 29 Dec 2026) */
 
 /* page furniture */
@@ -256,8 +255,8 @@ main { max-width: 1120px; margin: 0 auto; padding: var(--nok-space-8) var(--nok-
 .lform:disabled { opacity: .7; }
 .file-btn { display: inline-flex; position: relative; margin-right: 8px; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.file-btn span { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 10px; background: var(--rw-pink-tint); color: var(--rw-pink-ink); font-weight: 500; font-size: 14px; }
-.file-btn:focus-within span { outline: 2px solid var(--rw-pink); outline-offset: 2px; }
+.file-btn > span { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border-radius: 10px; background: var(--rw-pink-tint); color: var(--rw-pink-ink); font-weight: 500; font-size: 14px; }
+.file-btn:focus-within > span { outline: 2px solid var(--rw-pink); outline-offset: 2px; }
 .quote { background: var(--nok-color-background-sunken); border-radius: 12px; padding: 10px 14px; font-size: 14px; color: var(--nok-color-text-secondary); }
 .hfilter { background: var(--nok-color-background-sunken); border-radius: 20px; padding: 16px 18px 4px; margin-top: var(--nok-space-5); }
 .hprice { text-align: right; }

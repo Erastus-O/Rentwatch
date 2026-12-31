@@ -353,7 +353,8 @@ CREATE TABLE IF NOT EXISTS collection_attempts (
   _rid BIGSERIAL,
   id TEXT PRIMARY KEY, obligation_id TEXT NOT NULL, tenancy_id TEXT NOT NULL, source TEXT NOT NULL, binding_id TEXT,
   destination TEXT NOT NULL, customer TEXT, amount BIGINT NOT NULL, seq BIGINT NOT NULL, idem_key TEXT NOT NULL UNIQUE,
-  session TEXT, intent TEXT, charge TEXT, state TEXT NOT NULL, reason TEXT, reservation_expires BIGINT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+  session TEXT, intent TEXT, charge TEXT, state TEXT NOT NULL, reason TEXT, reservation_expires BIGINT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  method TEXT, fee BIGINT, app_fee BIGINT, fee_covered BIGINT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS attempts_one_active ON collection_attempts(obligation_id) WHERE state IN ('reserved','submitted','processing','requires_action','unknown');
 CREATE TABLE IF NOT EXISTS stripe_inbox (
@@ -785,3 +786,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE go
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS business_name TEXT;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS prs_registration TEXT;
+
+-- attemptFees (processing-fee split on rent collection, A-0003)
+ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS method TEXT;
+ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee BIGINT;
+ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS app_fee BIGINT;
+ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee_covered BIGINT;

@@ -7,7 +7,7 @@ let env, o, tn;
 before(async () => { env = await start(); o = await env.client().owner(); tn = await env.client().tenant(); });
 after(() => env.close());
 
-test('plans: trial up to two tenancies; Basic and Premium per tenancy; Premium covers the processing fee', () => {
+test('plans: trial up to two tenancies; Basic and Premium per tenancy; Premium covers the processing fee on Direct Debit and pay by bank', () => {
   assert.equal(planOf({ state: 'trial' }), 'trial');
   assert.equal(tenancyLimit({ state: 'trial' }), TRIAL_LIMIT);
   assert.equal(tenancyLimit({ state: 'active', plan: 'basic' }), null, 'paid plans are per tenancy, no cap');
@@ -33,20 +33,24 @@ test('Premium: listings, inventories and repairs; Basic and the trial get a clea
   assert.equal((await o.post('/api/listings', { title: 'Test flat' })).status, 200);
 });
 
-test('rent paid on Premium reaches the landlord in full; on Basic the processing fee comes off', async () => {
-  const pay = async () => {
-    const r = await tn.post(`/api/tenancies/${(await tn.get('/api/state')).data.tenancy.id}/payments`, { amount: '100.00', method: 'card' }, { 'Idempotency-Key': 'p-' + Math.random() });
+test('rent paid on Premium by bank reaches the landlord in full; a card fee, and every fee on Basic, comes off (A-0003)', async () => {
+  const pay = async method => {
+    const r = await tn.post(`/api/tenancies/${(await tn.get('/api/state')).data.tenancy.id}/payments`, { amount: '100.00', method }, { 'Idempotency-Key': 'p-' + Math.random() });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     const id = r.data.result?.id || r.data.id || r.data.payment?.id;
     await tn.post(`/api/payments/${id}/demo-complete`, { outcome: 'succeeded' });
     return (await o.get('/api/wallet')).data.payments.find(p => p.id === id);
   };
   onPlan(env, 'premium');
-  const prem = await pay();
-  assert.equal(prem.fee, 0); assert.equal(prem.covered, payFee('card', 10000)); assert.equal(prem.net, 10000);
+  const premBank = await pay('bank');
+  assert.equal(premBank.fee, 0); assert.equal(premBank.covered, payFee('bank', 10000)); assert.equal(premBank.net, 10000);
+  const premCard = await pay('card');
+  assert.equal(premCard.fee, payFee('card', 10000), 'Premium does not cover card fees'); assert.equal(premCard.covered, 0); assert.equal(premCard.net, 10000 - payFee('card', 10000));
   onPlan(env, 'basic');
-  const basic = await pay();
-  assert.equal(basic.fee, payFee('card', 10000)); assert.equal(basic.covered, 0); assert.equal(basic.net, 10000 - payFee('card', 10000));
+  for (const method of ['card', 'bank']) {
+    const basic = await pay(method);
+    assert.equal(basic.fee, payFee(method, 10000)); assert.equal(basic.covered, 0); assert.equal(basic.net, 10000 - payFee(method, 10000));
+  }
 });
 
 test('subscribing picks a plan; switching plans takes effect; the trial covers two tenancies', async () => {

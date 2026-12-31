@@ -40,7 +40,7 @@ import { seed, DEMO } from './seed.js';
 import { makeGoogle, googleConfig, GOOGLE_ERRORS } from './google.js';
 import { checkPartner } from '../shared/partners.js';
 import { cleanLandlord } from '../shared/signup.js';
-import { now, T0, normPC, tenancyLimit, isPremium, feeCovered, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit } from '../shared/domain.js';
+import { now, T0, normPC, tenancyLimit, isPremium, feeCovered, ucAccess, TERMS_VERSION, gbp, fD, ledgerRows, NOTICE, repairVisit, PLANS } from '../shared/domain.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STATIC = {
@@ -111,7 +111,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const alerts = makeAlerts(db, { outbox, market, publicUrl, secret: webhookSecret + ':alerts' });
   // Operations console and the Stripe rent collection from the 24 December 2026 brief (switches off by default).
   const ops = makeOps(db, { demo, sealer, outbox, adminUrl: adminHost ? `https://${adminHost}/` : `${publicUrl || ''}/admin` });
-  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || '') });
+  const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || ''), feeCovered: orgId => feeCovered(billing.get(orgId)) });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox, viewLog });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
@@ -172,6 +172,21 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   if (verification?.identityOn) collections.setIdentityHandler(ev => verification.identityEvent(ev));
   ops.onApproved('support_access', (payload, who) => dev.supportGrant(payload, who));
   con.setHooks({ devApproved: (request, staffId) => dev.approveRequest(request, staffId), devCorrections: (request, note, staffId) => dev.requestCorrections(request, note, staffId) });
+  // Charge on activation: the receipt for a seat (also when Stripe doesn't send its own), and the tenancy started
+  // once Stripe confirms a payment the landlord completed on Stripe's page.
+  function seatReceipt(orgId, tid, { amount, invoice, card }) {
+    const owner = db.get('SELECT u.email FROM orgs o JOIN users u ON u.id = o.owner_id WHERE o.id = ?', orgId), t = repo.load(tid), b = billing.get(orgId);
+    if (!owner?.email || !t || !b.plan) return;
+    outbox.enqueue({ orgId, tid, kind: 'owner-billing', channel: 'email', recipient: owner.email, subject: 'Receipt: tenancy added to your plan',
+      body: `${gbp(amount || 0)} was charged${card ? ` to your card ending ${card}` : ''} for ${t.address}, for the rest of this billing period.\n\nYour ${PLANS[b.plan].name} plan is now ${gbp(b.monthly)} a month for ${b.active} active tenanc${b.active === 1 ? 'y' : 'ies'}.${invoice ? `\n\nInvoice reference: ${invoice}` : ''}`,
+      dedupe: 'seat-receipt:' + (invoice || tid) });
+  }
+  billing.onSeatPaid((orgId, tid, paid) => {
+    const user = (paid.by && db.get('SELECT * FROM users WHERE id = ? AND org_id = ?', paid.by, orgId)) || db.get('SELECT u.* FROM orgs o JOIN users u ON u.id = o.owner_id WHERE o.id = ?', orgId);
+    if (!user) return;
+    const res = repo.mutate(tid, t => C.setupStep(t, { step: 6, data: { confirm: true } }, ctxFor(user, t)));
+    if (res?.activated) { billing.seatUsed(orgId, tid); seatReceipt(orgId, tid, paid); }
+  });
   const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification, viewLog, onboarding };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
@@ -217,7 +232,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const ucForOwner = t => ucAccess(t) === 'shared' ? { ...t.uc, access: 'shared' } : { access: ucAccess(t) };
   // Full journey: from "Approve and sign", before or at move-in (the start date), until a check-in report is there.
   const inventoryDue = (t, docs) => !!(t.inventoryPrompt && !docs.some(d => d.kind === 'checkin' && d.status === 'current') && !(t.inventories || []).some(i => i.type === 'checkin' && i.status === 'completed'));
-  const ownerView = t => { const docs = documents.list(t.id); return { ...t, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs), deletable: tenancyDelete.preview(t) }; };
+  const ownerView = t => { const docs = documents.list(t.id); return { ...t, seat: t.status === 'draft' ? billing.seatView(t.orgId, t.id) : null, uc: ucForOwner(t), audit: repo.auditFor(t.id), inviteStatus: inviteStatus(t), payments: payments.forTenancy(t.id), wallet: wallet.forTenancy(t.id), receipts: receipts.forTenancy(t.id), documents: docs, inventoryDue: inventoryDue(t, docs), deletable: tenancyDelete.preview(t) }; };
   // The tenant's Audit log: who opened their details, documents and statement, merged with the verification access log.
   const viewsFor = t => viewLog.forTenant(t.id, verification?.viewsOf(t.id) || []);
   // Tenants never receive internal notes, contact restrictions, why contact is paused, legal drafts or the internal audit.
@@ -270,6 +285,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       db, repo, outbox, receipts, user, plan: t?.orgId ? billing.get(t.orgId) : null, actor: user.role === 'tenant' ? (t?.tenant?.name || user.name) : user.name, side: user.role,
       audit: (text, vis = 'internal') => repo.audit({ orgId: t.orgId, tid: t.id, actor: user.role === 'tenant' ? t.tenant.name : user.name, text, vis, rev: t.rev }),
       appUrl, verificationOn: !!verification, identityOn: !!verification?.identityOn,
+      seatGate: x => billing.requireSeat(x.orgId, x.id),
       ...extra,
     };
   }
@@ -321,6 +337,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('GET', '/api/public/homes/:id/slots', ({ params }) => ({ slots: market.freeSlots(params.id) }), { auth: false });
   route('POST', '/api/public/homes/:id/bookings', ({ user, params, body }) => ({ ok: true, booking: market.bookViewing(params.id, body, user) }), { auth: false, bodyLimit: 8 * 1024 });
   route('POST', '/api/public/homes/:id/enquiries', ({ params, body }) => market.enquireGuest(params.id, body), { auth: false, bodyLimit: 8 * 1024 });
+  // The tenant's Marketplace (Founder, 30 Dec 2026): their own landlord's live adverts, their viewings on them, and
+  // booking a viewing with their account's details. Anyone else, and any other landlord's or non-live advert: 404.
+  route('GET', '/api/tenant/market', ({ user }) => market.tenantMarket(user));
+  route('GET', '/api/tenant/market/:id/slots', ({ user, params }) => ({ slots: market.tenantSlots(user, params.id) }));
+  route('POST', '/api/tenant/market/:id/viewings', ({ user, params, body }) => ({ ok: true, booking: market.tenantBook(user, params.id, body) }), { bodyLimit: 4096 });
+  route('POST', '/api/tenant/viewings/:id/cancel', ({ user, params, body }) => ({ ok: true, ...market.tenantCancel(user, params.id, body) }), { bodyLimit: 2048 });
   // Email alerts for new homes: create (sends a confirmation email), confirm, and stop.
   route('POST', '/api/public/alerts', ({ body }) => alerts.create(body), { auth: false, bodyLimit: 4 * 1024 });
   route('POST', '/api/public/alerts/confirm', ({ body }) => alerts.confirm(body.token), { auth: false, bodyLimit: 1024 });
@@ -603,6 +625,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     access(user, params.id);
     const out = db.tx(() => tenancyDelete.remove(user, params.id, body || {}));
     if (out.pendingRedaction.length && verification) await verification.redactDeleted(out.pendingRedaction).catch(e => log('error', e));
+    await billing.releaseSeat(user.org_id, params.id).catch(e => log('error', e));
+    await billing.syncQuantity(user.org_id).catch(e => log('error', e));
     await sendNow();
     return { ok: true, ...out.result };
   }, { idempotent: true, async: true, bodyLimit: 4096 });
@@ -619,7 +643,38 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     viewLog.landlord(user, t.id, 'Downloaded your rent statement');
     return { raw: lines.join('\n') + '\n', type: 'text/csv; charset=utf-8' };
   });
-  route('PUT', '/api/tenancies/:id/setup', tcmd(C.setupStep));
+  // Set-up; its last step starts the tenancy. Charge on activation (Founder, 31 Dec 2026): on Basic or Premium the
+  // tenancy needs a paid seat first. The landlord confirms the prorated charge (data.pay, after GET .../activation);
+  // the seat is bought outside the tenancy's transaction, then the tenancy starts. If the bank asks the landlord to
+  // confirm (SCA), the tenancy waits as "Awaiting payment" and starts from Stripe's invoice.paid.
+  const willActivate = t => !!t && t.status === 'draft' && (t.setupStep || 0) >= 6 && !t.lettings && !(verification && t.verify?.required) && !!(t.rent && t.firstDue && t.address);
+  route('PUT', '/api/tenancies/:id/setup', async ({ user, params, body, idem }) => {
+    access(user, params.id);
+    const d = body?.data || {};
+    let charged = null;
+    if (Number(body?.step) === 6 && d.confirm && willActivate(repo.load(params.id))) {
+      const seat = await billing.buySeat(user.org_id, params.id, { pay: d.pay === true, by: user.id, prorationDate: d.prorationDate, sim: demo && !billing.live ? d.simulate : undefined });
+      if (seat.awaiting) return { ok: true, result: { awaiting: true, url: seat.url, amount: seat.amount } };
+      charged = seat.charged || null;
+    }
+    const result = repo.mutate(params.id, t => C.setupStep(t, body, ctxFor(user, t, { idempotencyKey: idem })));
+    if (result?.activated) { billing.seatUsed(user.org_id, params.id); if (charged) { seatReceipt(user.org_id, params.id, charged); await sendNow(); } }
+    return { ok: true, result: result ? { ...result, ...(charged ? { charged } : {}) } : null };
+  });
+  // What confirming this tenancy costs today (Stripe's upcoming-invoice preview), or that it costs nothing more.
+  route('GET', '/api/tenancies/:id/activation', async ({ user, params }) => {
+    access(user, params.id);
+    if (!willActivate(repo.load(params.id))) return { charge: false };
+    return billing.seatQuote(user.org_id, params.id);
+  });
+  // Demo only: the bank confirmation the landlord would complete on Stripe's payment page.
+  route('POST', '/api/tenancies/:id/activation/demo-paid', async ({ user, params }) => {
+    if (!demo || billing.live) throw notFound();
+    access(user, params.id);
+    billing.simulateSeatPaid(user.org_id, params.id);
+    await sendNow();
+    return { ok: true, status: repo.load(params.id).status };
+  });
   route('POST', '/api/tenancies/:id/invites', ({ user, params }) => {
     access(user, params.id);
     if (billing.blocked(user.org_id)) throw new HttpError(402, 'Your subscription is inactive. New invitations are paused.');
@@ -641,7 +696,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('PUT', '/api/tenancies/:id/tenant/uc', tcmd(C.tenantSetUC, ['tenant']));
   route('POST', '/api/tenancies/:id/ending', tcmd(C.endTenancy));
   route('POST', '/api/tenancies/:id/ending/cancel', tcmd(C.cancelEnding));
-  route('POST', '/api/tenancies/:id/ending/complete', tcmd(C.completeEnding));
+  // The tenancy has ended: its seat comes off the subscription (a credit on the next invoice).
+  route('POST', '/api/tenancies/:id/ending/complete', async args => { const r = tcmd(C.completeEnding)(args); await billing.syncQuantity(args.user.org_id).catch(e => log('error', e)); return r; });
   // Transfer tenancy agreement: the tenant moves to another of the landlord's homes.
   route('POST', '/api/tenancies/:id/transfer', ({ user, params, body }) => {
     access(user, params.id);
@@ -737,10 +793,10 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   route('POST', '/api/v1/tenancies/:id/mandate-session', ({ user, params, body }) => collections.startMandate(user, params.id, body), { async: true });
   route('POST', '/api/v1/tenancies/:id/mandate/cancel', ({ user, params }) => collections.cancelMandate(user, params.id));
   route('GET', '/api/v1/tenancies/:id/statement', ({ user, params }) => collections.statement(user, params.id));
-  route('POST', '/api/v1/obligations/:id/checkout', async ({ user, params }) => {
+  route('POST', '/api/v1/obligations/:id/checkout', async ({ user, params, body }) => {
     const ob = db.get('SELECT * FROM obligations WHERE id = ?', params.id);
     if (!ob) throw notFound(); tenOnly(user, ob.tenancy_id);
-    return collections.payNow(user, ob.tenancy_id, ob.id);
+    return collections.payNow(user, ob.tenancy_id, ob.id, { method: body?.method });
   }, { idempotent: true, async: true });
   route('POST', '/api/v1/tenancies/:id/payment-reports', ({ user, params, body }) => collections.reportPayment(user, params.id, body), { idempotent: true });
   // Stripe: separate endpoints and signing secrets for platform and connected-account events. Verified, stored, acknowledged.

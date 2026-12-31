@@ -105,7 +105,7 @@ test('held back, or without a document key: no routes, no tables, no tickbox, in
       const pid = (await o.post('/api/properties', { address: '3 Held Row, Leeds', postcode: 'LS2 2AA', kind: 'house', licensing: 'none' })).data.id;
       const id = (await o.post('/api/tenancies', { propertyId: pid })).data.id;
       const steps = [{ eng: true, type: true, single: true, monthly: true, auth: true }, { propertyId: pid }, { name: 'Held Tenant', start: addDays(T0(), 30), email: 'held.tenant@example.com' },
-        { rent: '900', firstDue: addDays(T0(), 30), ref: 'HELD1', deposit: '0' }, {}, { channel: 'email', format: 'standard', sendInvite: true, verifyTenant: true }, { confirm: true }];
+        { rent: '900', firstDue: addDays(T0(), 30), ref: 'HELD1', deposit: '0' }, {}, { channel: 'email', format: 'standard', sendInvite: true, verifyTenant: true }, { confirm: true, pay: true }];
       let res;
       for (let i = 0; i < steps.length; i++) { res = await o.put(`/api/tenancies/${id}/setup`, { step: i, data: steps[i] }); assert.equal(res.status, 200, JSON.stringify(res.data)); }
       assert.ok(res.data.result.activated && !res.data.result.held);

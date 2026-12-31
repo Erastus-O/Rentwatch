@@ -5,7 +5,8 @@ import { TopBar } from '@nokgridcore/ui/top-bar';
 import { Toast } from '@nokgridcore/ui/toast';
 import { setNow, T0, dayDiff, fD } from '../src/shared/domain.js';
 import { api, loadUI, saveUI, setUnauthorisedHandler } from './core.js';
-import { Btn, Banner, Dialog } from './ui.jsx';
+import { Btn, Banner, Dialog, Loading, Failed } from './ui.jsx';
+import { ViewSkeleton, SideSkeleton, TopBarSkeleton, AuthSkeleton } from './skeletons.jsx';
 import { Access, AccessSwitch, takeEmailLink } from './access.jsx';
 import { Payments } from './wallet.jsx';
 import { Portfolio, Setup, Evidence, Guide } from './owner.jsx';
@@ -33,6 +34,11 @@ const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
 // An invitation code from a link, waiting to be used (only then is the landlord told the link is for a tenant).
 const pendingInvite = () => { try { return !!sessionStorage.getItem('rw_invite_code'); } catch { return false; } };
 const DEFAULT_UI = { view: 'dashboard', tid: null, tab: 'account', preview: false, access: 'signin', evf: 'all', step: null };
+// Who last signed in on this device ('owner' or 'tenant'; nothing personal), so the start-up skeleton shows the right
+// shell: the navigation and the page being opened, or the sign-in card (Founder, 30 Dec 2026).
+const SHELL_KEY = 'rw_shell';
+const lastShell = () => { try { return localStorage.getItem(SHELL_KEY) || ''; } catch { return ''; } };
+const rememberShell = role => { try { if (role) localStorage.setItem(SHELL_KEY, role); else localStorage.removeItem(SHELL_KEY); } catch { /* storage unavailable */ } };
 
 export function App() {
   const [S, setS] = useState(undefined);          // undefined: loading; null: signed out
@@ -54,11 +60,13 @@ export function App() {
   }, []);
 
   const refresh = useCallback(async () => {
-    const r = await fetch('/api/state', { credentials: 'same-origin' });
+    let r, s;
+    // Offline or a dropped connection counts as a failed load (shown with Try again), not an endless wait.
+    try { r = await fetch('/api/state', { credentials: 'same-origin' }); } catch { setLoadError(true); return null; }
     if (r.status === 401) { setS(null); return null; }
     if (!r.ok) { setLoadError(true); return null; }
     const t0 = Date.now();
-    const s = await r.json();
+    try { s = await r.json(); } catch { setLoadError(true); return null; }
     setNow(() => Date.now() + (s.serverNow - t0));
     setLoadError(false);
     setS(s);
@@ -130,6 +138,8 @@ export function App() {
     return () => removeEventListener('hashchange', onHash);
   }, []);
 
+  useEffect(() => { if (S !== undefined) rememberShell(S?.user?.role || ''); }, [S?.user?.role, S === null]);
+
   // Keep queued-message status and new charges current without interrupting typing or dialogs.
   useEffect(() => {
     const id = setInterval(() => {
@@ -154,7 +164,11 @@ export function App() {
   // signed in as a landlord: no landlord pages, no in-between screen. Creating the tenant account replaces the session.
   const joining = !!S && pendingInvite() && String(ui.access || '').startsWith('invite');
   let body;
-  if (S === undefined) body = loadError ? <Banner>RentWatch could not load. Try again in a moment.</Banner> : <p className="loading">Loading RentWatch…</p>;
+  // Starting up: the skeleton of the page being opened, inside the navigation's skeleton (or the sign-in card's).
+  const shell = S === undefined && !loadError ? lastShell() : '';
+  if (S === undefined) body = loadError
+    ? <Failed onRetry={async () => { setLoadError(false); await refresh(); }}><Banner>RentWatch could not load. Check your connection.</Banner></Failed>
+    : <Loading label="RentWatch">{shell ? <ViewSkeleton role={shell} ui={ui} /> : <AuthSkeleton />}</Loading>;
   else if (!S || joining) body = <Access />;
   // A tenant waiting for verification sees their Dashboard (tasks and the tenancy in brief) and the checks journey; the
   // server refuses everything else. Invited when the landlord's set-up finished, before the landlord confirmed the tenancy: nothing to show yet.
@@ -169,14 +183,16 @@ export function App() {
   return (
     <Ctx.Provider value={ctx}>
       <a className="skip" href="#main">Skip to content</a>
-      <div className={'layout' + (signedIn ? ' with-nav' : '')}>
+      <div className={'layout' + (signedIn || shell ? ' with-nav' : '')}>
         {signedIn && <SideNav />}
+        {shell && <aside className={'side' + (ui.navCollapsed ? ' collapsed' : '')}><SideSkeleton role={shell} collapsed={!!ui.navCollapsed} /></aside>}
         <div className="content">
           {/* Signed out: a plain brand bar. Signed in: shown only on narrow screens, with the menu button. */}
           {/* Signed out, the sign-in card carries the logo, so there is no top bar. */}
           {signedIn && <TopBar className="topbar mobile-only" showSidebarToggle={signedIn} onSidebarToggle={() => setDrawer(true)} sidebarExpanded={drawer}
             showSearch={false} showLogo={false} showProductName={false} showLeading leading={<a href="/app" aria-label="RentWatch home"><Logo height={30} /></a>} showActions={!signedIn && S !== undefined} actions={!signedIn ? <AccessSwitch /> : null} />}
-          <main id="main" ref={mainRef} tabIndex={-1} className={signedIn ? '' : 'signed-out'}>{body}</main>
+          {shell && <TopBarSkeleton />}
+          <main id="main" ref={mainRef} tabIndex={-1} className={signedIn || shell ? '' : 'signed-out'}>{body}</main>
         </div>
       </div>
       {signedIn && <NavDrawer open={drawer} onOpenChange={setDrawer} />}

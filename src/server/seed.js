@@ -22,7 +22,7 @@ export async function seed({ db, repo, billing }) {
     db.run(`INSERT INTO users (id, org_id, role, name, email, pw_hash, verified, terms_version, privacy_ack_at, created_at) VALUES (?,?, 'owner', 'Sam Patel', ?,?,1,'0.1',?,?)`, ownerId, orgId, DEMO.owner.email, ownerHash, ts, ts);
     billing.ensure(orgId);
     // The demo landlord is on Premium (recommended): five tenancies, listings, inventories and repairs, and no
-    // processing fee on rent. Two monthly invoices so far, per active tenancy.
+    // processing fee on pay-by-bank or Direct Debit rent. Two monthly invoices so far, per active tenancy.
     db.run(`UPDATE subscriptions SET state = 'active', plan = 'premium', trial_ends = ?, period_end = ? WHERE org_id = ?`, addDays(t0, -47), addDays(t0, 14), orgId);
     db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-1001', orgId, addDays(t0, -47), PREMIUM_PRICE * 4, 'paid', 'seed-1');
     db.run('INSERT INTO invoices (id, org_id, date, amount, status, provider_event) VALUES (?,?,?,?,?,?)', 'INV-1002', orgId, addDays(t0, -16), PREMIUM_PRICE * 4, 'paid', 'seed-2');
@@ -266,8 +266,9 @@ export async function seed({ db, repo, billing }) {
     view(-3, '17:30', 30, 'Daniel Ojo', 'd.ojo@example.com', '', '', 'website', 'no_show');
     view(2, '17:30', 30, 'Priya Shah', 'priya.shah@example.com', '07700 900654', 'Is there space for a bike inside?', 'website', 'booked');
     view(5, '10:00', 30, 'Marcus Lee', 'marcus.lee@example.com', '07700 900987', 'Looking for a February move.', 'app', 'booked');
-    // On Premium, RentWatch covers the processing fee on the demo landlord's rent payments.
-    db.run('UPDATE payments SET fee_covered = 1 WHERE org_id = ?', orgId);
+    // On Premium, RentWatch covers the processing fee on the demo landlord's pay-by-bank and Direct Debit payments;
+    // card payments carry the card fee (A-0003).
+    db.run(`UPDATE payments SET fee_covered = 1 WHERE org_id = ? AND method IN ('bacs','bank')`, orgId);
     enq(hp, 'enquiry', 'Tom Bennett', 'tom.b@example.com', 'Is there space for a bike inside, and is the second bedroom a double?', '', 'replied', 'Hi Tom, yes to both: the hallway takes a bike and both bedrooms are doubles.', 3);
   });
 }

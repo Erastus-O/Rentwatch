@@ -20,6 +20,10 @@ import { ModalHeader } from '@nokgridcore/ui/modal-header';
 import { ModalBody } from '@nokgridcore/ui/modal-body';
 import { ModalFooter } from '@nokgridcore/ui/modal-footer';
 import { MenuItem } from '@nokgridcore/ui/menu-item';
+import { TabGroup } from '@nokgridcore/ui/tab-group';
+import { Tab } from '@nokgridcore/ui/tab';
+import { Loading, Failed, Pending, Text, Bone, Lines, boneCells } from './loading.jsx';
+export { Loading, Failed, Pending, Text, Bone, Lines };
 
 /* ---------- buttons ---------- */
 // kind: primary (main action), secondary (normal), tertiary (quiet), link (inline, small)
@@ -229,7 +233,7 @@ export function Dialog({ spec, onClose: close }) {
           </div>
         </ModalBody>
         <ModalFooter
-          primaryAction={<Btn kind={spec.danger ? 'destructive' : 'primary'} type="submit" disabled={busy || !!spec.okDisabled?.(values)}>{spec.ok || 'Save'}</Btn>}
+          primaryAction={<Btn kind={spec.danger ? 'destructive' : 'primary'} type="submit" disabled={busy || !!spec.okDisabled?.(values)} aria-busy={busy || undefined}><Pending busy={busy} pending={spec.pending}>{spec.ok || 'Save'}</Pending></Btn>}
           showSecondaryAction={spec.cancel !== false}
           secondaryAction={<Btn kind="tertiary" onClick={onClose}>{spec.cancel || 'Cancel'}</Btn>}
           showTertiaryAction={false}
@@ -242,7 +246,7 @@ export function Dialog({ spec, onClose: close }) {
 // Shown on Premium features when the account is on the free trial or Basic.
 export function PremiumGate({ what, go }) {
   return (
-    <Gate tone="info"><b>{what} is part of Premium.</b> Premium also covers the processing fee on rent. Switch in Settings, Subscription; existing adverts and bookings stay visible.{' '}
+    <Gate tone="info"><b>{what} is part of Premium.</b> Premium also covers the processing fee on Direct Debit and bank payments. Switch in Settings, Subscription; existing adverts and bookings stay visible.{' '}
       <Btn kind="link" onClick={() => go('settings', { stab: 'subscription' })}>See plans</Btn>
     </Gate>
   );
@@ -304,6 +308,119 @@ export function StepProgress({ steps, at, label = 'Progress' }) {
           <span className="sp-dot">{i < at ? <Icon name="Check" size="xs" aria-hidden="true" /> : i + 1}</span><b>{s}</b>
         </li>))}
       </ol>
+    </div>
+  );
+}
+
+/* ---------- loading skeletons (Founder, 30 Dec 2026) ---------- */
+// Each is the real component with grey bones where the data goes (web/loading.jsx), so the page keeps its layout when
+// the data arrives. Wrap a screen's skeleton in <Loading label="…">.
+
+// The page heading. title, note: the real title and line under it when they are known; otherwise bones. actions: the widths of the buttons
+// on the right (md buttons, 36px tall).
+export function SkTop({ title, note, sub = true, actions = [], back }) {
+  return (
+    <div className="top">
+      <div style={{ flex: '1 1 320px' }}>
+        {back && <p className="note" aria-hidden="true"><Text w={back} /></p>}
+        {title ? <h1>{title}</h1> : <h1 aria-hidden="true"><Text w="min(420px, 70%)" /></h1>}
+        {note ? <p className="note">{note}</p> : sub && <p className="note" aria-hidden="true"><Text w={typeof sub === 'string' ? sub : 'min(300px, 80%)'} /></p>}
+      </div>
+      {actions.length > 0 && <Row>{actions.map((w, i) => <Bone key={i} className="sk-btn" w={w} />)}</Row>}
+    </div>
+  );
+}
+// Figure tiles: the real tiles. sub: how many lines of words under the figure (0, 1 or 2).
+export function SkFigs({ n = 4, sub = 1 }) {
+  return (
+    <div className="figs sk-inert" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        // The tile's text boxes shrink to their content, so the bones have fixed widths (a percentage would be nothing).
+        <Kpi key={i} label={<Text w={['7em', '5em', '6em', '8em', '6.5em'][i % 5]} />} value={<Text w="3.6em" />} showIcon={false} showSubtitle={sub > 0} subtitlePosition="below"
+          subtitle={sub > 1 ? <Lines n={sub} w="13em" last="8em" /> : <Text w="10em" />} style={{ width: 'auto', height: 'auto', minHeight: 0 }} />
+      ))}
+    </div>
+  );
+}
+// A table: the real table with its real column headers. widths: per column, a bar width or [line 1, line 2].
+export function SkTable({ cols, rows = 5, widths, label = 'Loading' }) {
+  const w = widths || cols.map((c, j) => (j === cols.length - 1 && !c.label ? '' : c.num ? '50%' : '70%'));
+  return <div className="sk-inert" aria-hidden="true"><DataTable label={label} cols={cols} rows={Array.from({ length: rows }, (_, i) => ({ key: i, cells: boneCells(w) }))} /></div>;
+}
+// A panel with a title (real, or a bone) and its body.
+export function SkPanel({ title, children, intro }) {
+  return (
+    <section className="panel">
+      {title ? <h2>{title}</h2> : <h2 aria-hidden="true"><Text w="min(240px, 50%)" /></h2>}
+      {intro && <p className="intro" aria-hidden="true"><Text w={intro === true ? '70%' : intro} /></p>}
+      {children}
+    </section>
+  );
+}
+// Rows of a two-line list (title over a detail line), with an optional button on the right.
+export function SkList({ n = 4, button = true }) {
+  return (
+    <ul className="dash-list" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <li key={i}><div style={{ flex: 1 }}><b><Text w={['70%', '55%', '62%', '48%'][i % 4]} /></b><span><Text w={['85%', '70%', '78%', '60%'][i % 4]} /></span></div>{button && <Bone className="sk-btn sm" w={64} />}</li>
+      ))}
+    </ul>
+  );
+}
+// Form fields: a label over an input.
+export function SkFields({ n = 3, cols = 1 }) {
+  return (
+    <div className={'sk-fields' + (cols === 2 ? ' two' : '')} aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => <span key={i} className="sk-field"><span className="sk-label"><Text w={['30%', '42%', '25%', '36%'][i % 4]} /></span><Bone className="sk-input" w="100%" /></span>)}
+    </div>
+  );
+}
+// Tabs: the real tab row (its labels are known before the data), not yet usable.
+export function SkTabs({ labels, at = 0 }) {
+  return (
+    <div className="tabs sk-inert" aria-hidden="true" inert="">
+      <TabGroup activeIndex={at} onActiveIndexChange={() => {}} role="tablist" tabIndex={-1}>
+        {labels.map(l => <Tab key={l} label={l} role="tab" tabIndex={-1} />)}
+      </TabGroup>
+    </div>
+  );
+}
+// The row above a table: a search box, a Filter button and any page actions (widths); `right` puts a switch at the end.
+export function SkSearch({ filter = true, actions = [], right, chips }) {
+  return (
+    <div className="tf-bar" aria-hidden="true">
+      <div className="tf-search"><Bone className="sk-input" w="100%" /></div>
+      {chips && <div className="chips">{chips.map((w, i) => <Bone key={i} className="sk-chip" w={w} />)}</div>}
+      {filter && <Bone className="sk-btn md" w={104} />}
+      {actions.map((w, i) => <Bone key={i} className="sk-btn md" w={w} />)}
+      {right && <Bone className="sk-btn" w={right} style={{ marginLeft: 'auto' }} />}
+    </div>
+  );
+}
+// A row of filter chips.
+export function SkChips({ widths = [64, 96, 88, 104] }) {
+  return <div className="chips" aria-hidden="true">{widths.map((w, i) => <Bone key={i} className="sk-chip" w={w} />)}</div>;
+}
+// A key/value summary (KeyVals) with bones for the values.
+export function SkKeyVals({ n = 3 }) {
+  return <dl className="kv" aria-hidden="true">{Array.from({ length: n }, (_, i) => <div key={i}><dt><Text w={['55%', '40%', '62%', '48%'][i % 4]} /></dt><dd><Text w={['45%', '70%', '35%', '60%'][i % 4]} /></dd></div>)}</dl>;
+}
+// Home cards (Marketplace, homes to rent): photo, rent, title, place and facts.
+export function SkCards({ n = 3 }) {
+  return (
+    <div className="lgrid sk-inert" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="lcard">
+          <div className="lphoto sk-well"><Bone w="100%" h="100%" r={0} /></div>
+          <div className="lcard-body">
+            <span className="lcard-rent"><Text w="38%" /></span>
+            <h3><Text w="80%" /></h3>
+            <span className="lcard-where"><Text w="55%" /></span>
+            <span className="lcard-facts"><Text w="45%" /></span>
+            <span className="lcard-avail"><Text w="60%" /></span>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

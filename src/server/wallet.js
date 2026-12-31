@@ -18,7 +18,7 @@ export function makeWallet(db, repo, { demo, settings, outbox, stripe }) {
   function describe(p, today = T0()) {
     // Stripe's actual fee once it's known; until then (and in the demo) the published rate.
     const providerFee = p.status === 'succeeded' ? (Number.isInteger(p.fee) ? p.fee : payFee(p.method, p.amount)) : 0;
-    // Premium: RentWatch covers the processing fee, so the landlord pays none of it.
+    // Premium, pay by bank or Direct Debit: RentWatch covers the processing fee (marked when the payment succeeded).
     const covered = p.fee_covered ? providerFee : 0, fee = providerFee - covered;
     const paidOn = dateOf(p.updated_at), availableOn = addDays(paidOn, CLEAR_DAYS[p.method] || 3);
     // A dispute takes the money back while it's open; a lost one stays taken back. A won one counts as normal.

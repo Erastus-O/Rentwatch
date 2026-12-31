@@ -19,6 +19,7 @@ import {
 } from '../../src/shared/homesearch.js';
 import { gbp, fDate, PrivacyLink } from './bits.jsx';
 import { slotText } from '../../src/shared/domain.js';
+import { Pending, Loading, Bone, Text } from '../loading.jsx';
 
 const ANY = '';
 const typeLabel = t => (HOME_TYPES.find(x => x[0] === t) || [, t])[1];
@@ -172,7 +173,7 @@ export default function RentSpace({ hash }) {
             {/* The page heading and result count stay for screen readers only. */}
             <div className="sr-only">
               <h1>{heading}</h1>
-              <p aria-live="polite">{homes ? `${list.length} home${list.length === 1 ? '' : 's'}${onlySaved ? ' you saved' : ''}` : 'Loading homes…'}</p>
+              <p aria-live="polite">{homes ? `${list.length} home${list.length === 1 ? '' : 's'}${onlySaved ? ' you saved' : ''}` : ''}</p>
             </div>
             {(encodeSearch({ ...s, sort: 'recent' }) || onlySaved) && (
               <div className="rs-chips">
@@ -198,6 +199,11 @@ export default function RentSpace({ hash }) {
               </div>
             </div>
           )}
+          {/* While the homes load: cards at their size (Founder, 30 Dec 2026: loading states). */}
+          {!homes && <Loading label="homes to rent"><ol className="rs-list" aria-hidden="true">{[0, 1, 2].map(i => (
+            <li key={i}><div className="rs-home sk-inert"><div className="rs-photo sk-well"><Bone className="sk-fill" /></div>
+              <div className="rs-body"><div className="rs-top"><span className="rs-price"><b><Text w="5em" /></b></span><Bone w={36} h={36} r={999} /></div>
+                <h2><Text w="70%" /></h2><p><Text w="45%" /></p><p><Text w="60%" /></p><p><Text w="35%" /></p></div></div></li>))}</ol></Loading>}
           <ol className="rs-list">
             {list.map(h => <li key={h.id}><HomeCard h={h} saved={saved.includes(h.id)} onSave={() => toggleSaved(h.id)} onAsk={k => setAsking([h, k])} near={res.where?.name} /></li>)}
           </ol>
@@ -336,7 +342,7 @@ function AlertDialog({ s, onClose }) {
           {err && <p className="rs-err" role="alert">{err}</p>}
           <div className="rs-dlg-foot">
             <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" size="md" disabled={busy}>{busy ? 'Sending…' : 'Create alert'}</Button>
+            <Button type="submit" variant="primary" size="md" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Create alert</Pending></Button>
           </div>
         </form>
       )}
@@ -359,7 +365,7 @@ export function AlertLanding({ hash }) {
   return (
     <section className="wrap section rs-landing" aria-live="polite">
       <div className="rs-card">
-        {state.busy ? <p>One moment…</p> : state.error ? (
+        {state.busy ? <Loading label="your alert"><h1 aria-hidden="true"><Text w="60%" /></h1><p className="rs-muted" aria-hidden="true"><Text w="90%" /><br /><Text w="55%" /></p></Loading> : state.error ? (
           <><h1>That link didn't work</h1><p className="rs-muted">{state.error}</p><a className="rs-link" href="#rent">Search homes to rent</a></>
         ) : action === 'stop' ? (
           <><Icon name="BellOff" size="lg" aria-hidden="true" /><h1>Alert stopped</h1><p className="rs-muted">We won't email you about “{ok.label}” again.</p><a className="rs-link" href={'#rent' + (ok.query ? '?' + ok.query : '')}>See that search</a></>
@@ -444,7 +450,7 @@ function AskDialog({ h, kind, onClose }) {
               <Input label="Email" size="md" type="email" required value={v.email} onChange={set('email')} autoComplete="email" />
               <Input label="Phone (optional)" size="md" type="tel" value={v.phone} onChange={set('phone')} autoComplete="tel" />
             </div>
-            {kind === 'viewing' && slots === null && <p className="rs-muted">Finding viewing times…</p>}
+            {kind === 'viewing' && slots === null && <Loading label="viewing times"><span className="sk-label" aria-hidden="true"><Text w="40%" /></span><span className="sk-slots" aria-hidden="true">{[0, 1, 2, 3, 4].map(i => <Bone key={i} className="sk-btn" w={64} />)}</span></Loading>}
             {booking && <SlotPicker slots={slots} value={v.start} onChange={x => setV(o => ({ ...o, start: x }))} />}
             {kind === 'viewing' && slots && !booking && <Input label="When could you view it?" size="md" required value={v.preferred} onChange={set('preferred')} placeholder="For example, weekday evenings or Saturday morning" />}
             <Textarea leadingLabel={booking ? 'Note to the landlord (optional)' : 'Message'} required={!booking} value={v.message} onChange={set('message')} rows={4} placeholder={kind === 'viewing' ? 'Say a little about yourself and who would live there.' : 'What would you like to know?'} helperText="The landlord can read this. Please don't include health, criminal record or other sensitive details unless you want the landlord to know and it is relevant." />
@@ -453,7 +459,7 @@ function AskDialog({ h, kind, onClose }) {
             {err && <p className="rs-err" role="alert">{err}</p>}
             <div className="rs-dlg-foot">
               <Button type="button" variant="tertiary" size="md" onClick={onClose}>Cancel</Button>
-              <Button type="submit" variant="primary" size="md" disabled={busy}>{busy ? 'Sending…' : booking ? 'Book this viewing' : 'Send to the landlord'}</Button>
+              <Button type="submit" variant="primary" size="md" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">{booking ? 'Book this viewing' : 'Send to the landlord'}</Pending></Button>
             </div>
           </form>
         )}

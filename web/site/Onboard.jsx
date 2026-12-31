@@ -39,7 +39,7 @@ const stepsFor = rentOn => (rentOn ? ALL_STEPS : ALL_STEPS.slice(0, 7));
 const FIRST_PHASE2 = 2, PAY = 6, RENT = 7, DONE = 8; // DONE: the final screen, after the steps
 const HOME = () => (PREVIEW ? 'index.html' : '/');
 const PREVIEW_CODE = '123456';
-const PLANS = { trial: { name: 'Free trial', price: 0, note: `${TRIAL_DAYS} days free, up to ${TRIAL_LIMIT} tenancies, no card` }, basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No processing fee, listings and inventories' } };
+const PLANS = { trial: { name: 'Free trial', price: 0, note: `${TRIAL_DAYS} days free, up to ${TRIAL_LIMIT} tenancies, no card` }, basic: { name: 'Basic', price: PRICE, note: 'Rent accounts and payments' }, premium: { name: 'Premium', price: PREMIUM_PRICE, note: 'No fee on Direct Debit or bank payments, listings and inventories' } };
 const TRIAL_FULL = `The free trial covers up to ${TRIAL_LIMIT} tenancies. Choose Basic or Premium to add more.`;
 const KEY = 'rw_onboarding_v2', BIND_KEY = 'rw_google_bind';
 const fresh = plan => ({ v: 3, step: 0, plan: PLANS[plan] ? plan : 'basic', me: {}, google: null, server: null, properties: [blankProperty()], tenancies: [] });
@@ -613,7 +613,7 @@ export default function Onboard({ hash }) {
             <label className="ob-check"><input type="checkbox" checked={!!methods.bank} onChange={e => setMethod('bank', e.target.checked)} /> <span>Pay by bank (fastest, lowest fee)</span></label>
             <label className="ob-check"><input type="checkbox" checked={!!methods.card} onChange={e => setMethod('card', e.target.checked)} /> <span>Card, Apple Pay and Google Pay</span></label>
             <label className="ob-check"><input type="checkbox" checked={!!methods.bacs} onChange={e => setMethod('bacs', e.target.checked)} /> <span>Direct Debit (about 3 working days to set up)</span></label>
-            <p className="ob-hint">Stripe&rsquo;s fees are yours, never the tenant&rsquo;s.</p>
+            <p className="ob-hint">Stripe&rsquo;s fees are yours, never the tenant&rsquo;s. On Premium, RentWatch covers them for pay by bank and Direct Debit.</p>
             <details className="ob-fold"><summary>How this works</summary><p className="ob-hint">Stripe is our regulated payment provider. You enter your identity and bank details on Stripe&rsquo;s secure pages, never in RentWatch. Pay by bank: tenants approve the payment in their banking app. Direct Debit: tenants set up a mandate once. Change these, and your payout schedule, any time in Settings, Rent payments.</p></details>
           </fieldset>}
           {bank && <form className="pt-form ob-bank" onSubmit={demoConnect} noValidate>

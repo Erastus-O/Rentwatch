@@ -10,7 +10,7 @@ import { Input } from '@nokgridcore/ui/input';
 import { Select } from '@nokgridcore/ui/select';
 import { Option } from '@nokgridcore/ui/option';
 import { Icon } from '@nokgridcore/ui/icon';
-import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More, Tiles, Facts } from './shared.jsx';
+import { api, when, date, gbp, STATUS, TEAMS, go, useLoad, Err, Ok, Pri, Tag, ReasonForm, CaseList, CaseView, More, Tiles, Facts, Wait, AdSkTiles, AdSkTable, AdSkSection, Text, Bone, Pending } from './shared.jsx';
 
 const Section = ({ title, intro, more, children, actions }) => (
   <section className="ad-section">
@@ -22,14 +22,25 @@ const Table = ({ cols, rows, empty = 'Nothing to show.' }) => <StaffTable cols={
 const param = k => new URLSearchParams(location.hash.split('?')[1] || '').get(k);
 
 /* ---------- Today ---------- */
+const TODAY_COLS = [{ label: '', grow: 0.35 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Due'];
+const TODAY_WIDTHS = ['2.4em', ['70%', '90%'], '60%', '60%', '70%'];
+// Today while it loads (and while the console starts): tiles, Claim next case, service health and the first case lists.
+export const TodaySkeleton = () => (<>
+  <AdSkTiles n={4} />
+  <div className="ad-actions ad-gap" aria-hidden="true"><Bone className="sk-btn" w={168} /></div>
+  <AdSkSection title="Service health" intro><AdSkTiles n={4} /></AdSkSection>
+  <AdSkSection title="My cases"><AdSkTable cols={TODAY_COLS} rows={1} widths={TODAY_WIDTHS} /></AdSkSection>
+  <AdSkSection title="Urgent and unassigned"><AdSkTable cols={TODAY_COLS} rows={2} widths={TODAY_WIDTHS} /></AdSkSection>
+</>);
 export function Today({ me }) {
-  const { data: t, err, load } = useLoad('/api/v1/ops/today');
+  const q = useLoad('/api/v1/ops/today'), { data: t, err, load } = q;
   const [open, setOpen] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
   const claimNext = async () => { setMsg(''); setE2(''); try { const c = await api('POST', '/api/v1/ops/claim-next'); setMsg(`Claimed: ${c.title}`); setOpen(c.id); load(); } catch (x) { setE2(x.message); } };
-  const list = (rows, empty) => <Table cols={[{ label: '', grow: 0.35 }, { label: 'Case', grow: 3 }, 'Team', 'Status', 'Due']} empty={empty}
+  const list = (rows, empty) => <Table cols={TODAY_COLS} empty={empty}
     rows={rows.map(c => <tr key={c.id} onClick={() => setOpen(c.id)} tabIndex={0} onKeyDown={e => e.key === 'Enter' && setOpen(c.id)}><td><Pri p={c.priority} /></td><td><b>{c.title}</b><div className="ad-muted ad-clip">{c.reason}</div></td><td>{c.team}</td><td>{STATUS[c.status]}</td><td className={c.breached ? 'ad-late' : ''}>{when(c.dueAt)}</td></tr>)} />;
   return (<>
     <Err>{err}</Err>
+    <Wait q={q} label="today's work"><TodaySkeleton /></Wait>
     {t && <>
       <Tiles items={[[t.unassignedUrgent.length, 'Urgent, unassigned', t.unassignedUrgent.length > 0], [t.breached.length, 'Past their target', t.breached.length > 0], [t.mine.length, 'My open cases'], [t.pendingApprovals, 'Waiting for a second person']]} />
       <div className="ad-actions ad-gap"><Button onClick={claimNext}><Icon name="Inbox" size="sm" aria-hidden="true" /> Claim next case</Button></div>
@@ -65,13 +76,13 @@ export function Queues({ me }) {
 
 /* ---------- People and organisations ---------- */
 export function People() {
-  const [q, setQ] = useState(''), [res, setRes] = useState(null), [err, setErr] = useState(''), [org, setOrg] = useState(null);
-  const search = async e => { e?.preventDefault(); setErr(''); setOrg(null); try { setRes(await api('GET', '/api/v1/ops/search?q=' + encodeURIComponent(q))); } catch (x) { setErr(x.message); } };
+  const [q, setQ] = useState(''), [res, setRes] = useState(null), [err, setErr] = useState(''), [org, setOrg] = useState(null), [busy, setBusy] = useState(false);
+  const search = async e => { e?.preventDefault(); if (busy) return; setErr(''); setOrg(null); setBusy(true); try { setRes(await api('GET', '/api/v1/ops/search?q=' + encodeURIComponent(q))); } catch (x) { setErr(x.message); } setBusy(false); };
   const openOrg = async id => { setErr(''); try { setOrg(await api('GET', `/api/v1/ops/orgs/${id}`)); } catch (x) { setErr(x.message); } };
   return (<>
     <form className="ad-search" onSubmit={search}>
       <Input label="Exact email or reference, company, or address" value={q} onChange={e => setQ(e.target.value)} />
-      <Button type="submit"><Icon name="Search" size="sm" aria-hidden="true" /> Search</Button>
+      <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Icon name="Search" size="sm" aria-hidden="true" /> <Pending busy={busy} pending="Searching…">Search</Pending></Button>
     </form>
     <p className="ad-muted">Verify the person's identity before discussing any record.</p>
     <More>Emails are masked unless you searched for the exact address. Records are never merged by email.</More>
@@ -95,12 +106,12 @@ export function People() {
 /* ---------- Properties and rent ---------- */
 export function Rent({ me }) {
   const tid = param('t');
-  const [q, setQ] = useState(''), [res, setRes] = useState(null), [err, setErr] = useState('');
-  const search = async e => { e?.preventDefault(); setErr(''); try { const r = await api('GET', '/api/v1/ops/search?q=' + encodeURIComponent(q)); setRes(r.results.filter(x => x.tenancyId)); } catch (x) { setErr(x.message); } };
+  const [q, setQ] = useState(''), [res, setRes] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const search = async e => { e?.preventDefault(); if (busy) return; setErr(''); setBusy(true); try { const r = await api('GET', '/api/v1/ops/search?q=' + encodeURIComponent(q)); setRes(r.results.filter(x => x.tenancyId)); } catch (x) { setErr(x.message); } setBusy(false); };
   return (<>
     <form className="ad-search" onSubmit={search}>
       <Input label="Tenancy reference, address or postcode" value={q} onChange={e => setQ(e.target.value)} />
-      <Button type="submit"><Icon name="Search" size="sm" aria-hidden="true" /> Find</Button>
+      <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Icon name="Search" size="sm" aria-hidden="true" /> <Pending busy={busy} pending="Finding…">Find</Pending></Button>
     </form>
     <Err>{err}</Err>
     {res && !tid && <Table cols={['Tenancy', 'Details', '']} empty="No tenancy found." rows={res.map(r => <tr key={r.kind + r.id}><td><b>{r.title}</b></td><td>{r.detail}</td><td><a href={`#rent?t=${r.tenancyId}`}>Open</a></td></tr>)} />}
@@ -108,9 +119,16 @@ export function Rent({ me }) {
   </>);
 }
 function TenancyView({ id, me }) {
-  const { data: t, err, load } = useLoad(`/api/v1/ops/tenancies/${id}`);
+  const q = useLoad(`/api/v1/ops/tenancies/${id}`), { data: t, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [open, setOpen] = useState(null);
-  if (!t) return <Err>{err || ''}</Err>;
+  if (!t) return (<>
+    <Err>{err}</Err>
+    <Wait q={q} label="the tenancy">
+      <AdSkSection intro><AdSkTiles n={2} /><dl className="ad-facts ad-facts-wide" aria-hidden="true">{[0, 1].map(i => <div key={i}><dt><Text w="60%" /></dt><dd><Text w="40%" /></dd></div>)}</dl></AdSkSection>
+      <AdSkSection title="Holds" intro><AdSkTable cols={['Type', 'Reason', 'Opened', 'State', '']} rows={1} /></AdSkSection>
+      <AdSkSection title="Ledger" intro><AdSkTable cols={['Date', 'Item', 'Source', 'Amount', 'Balance']} rows={6} /></AdSkSection>
+    </Wait>
+  </>);
   const done = text => { setForm(null); setMsg(text); load(); };
   return (<>
     <Section title={t.address} intro={`${t.postcode || ''} · ref ${t.ref || '—'} · landlord ${t.landlord} · ${t.status}`}
@@ -145,7 +163,7 @@ function TenancyView({ id, me }) {
 
 /* ---------- Developments ---------- */
 export function Developments() {
-  const { data, err, load } = useLoad('/api/v1/ops/developer-requests');
+  const reqs = useLoad('/api/v1/ops/developer-requests'), { data, err, load } = reqs;
   const orgs = useLoad('/api/v1/ops/dev-orgs');
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [support, setSupport] = useState(null);
   const label = { approve: 'Approve', changes: 'Request changes', decline: 'Decline' };
@@ -156,6 +174,7 @@ export function Developments() {
     <More>Approving creates the organisation and sends a single-use invitation that expires in 48 hours. A correction request goes only to the applicant and keeps the application.</More>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
     <Section title="Access requests">
+      <Wait q={reqs} label="access requests"><AdSkTable cols={['Company', 'Applicant', 'Stage', 'Received', 'Status', '']} rows={2} widths={[['70%', '50%'], ['80%', '60%'], '50%', '60%', '4em', '']} /></Wait>
       {data && <Table cols={['Company', 'Applicant', 'Stage', 'Received', 'Status', '']} empty="No applications."
         rows={data.map(d => <tr key={d.id}><td><b>{d.company}</b>{d.companyNumber && <div className="ad-muted">Company no. {d.companyNumber}</div>}</td><td>{d.name} · {d.role}<div className="ad-muted">{d.email}</div></td><td>{d.stage}</td><td>{when(d.createdAt)}</td>
           <td><Tag tone={d.status === 'approved' ? 'success' : d.status === 'declined' ? 'error' : d.status === 'corrections' ? 'warning' : 'info'}>{d.status}</Tag></td>
@@ -167,6 +186,7 @@ export function Developments() {
     </Section>
     <Section title="Developer organisations" intro="Support access needs a reason, a scope, an expiry and a second person's approval." more="Suspending an organisation stops developer access only; nothing else the people hold is touched. Verification staff see no project financials.">
       <Err>{orgs.err}</Err>
+      <Wait q={orgs} label="developer organisations"><AdSkTable cols={['Organisation', 'Status', 'Plan', 'Members', 'Projects', '']} rows={2} /></Wait>
       {orgs.data && <Table cols={['Organisation', 'Status', 'Plan', 'Members', 'Projects', '']} empty="No organisations yet."
         rows={orgs.data.map(o => <tr key={o.id}><td><b>{o.name}</b>{o.companyNumber && <div className="ad-muted">Company no. {o.companyNumber}</div>}{o.pendingInvite && <div className="ad-muted">Invitation not yet accepted</div>}</td>
           <td><Tag tone={o.status === 'active' ? 'success' : 'error'}>{o.status}</Tag></td><td>{o.plan}{o.paidThrough ? ` · to ${date(o.paidThrough)}` : o.trialEnds ? ` · trial to ${date(o.trialEnds)}` : ''}</td><td>{o.members}</td><td>{o.projects}</td>
@@ -193,11 +213,17 @@ export function Developments() {
 
 /* ---------- Investors ---------- */
 export function Investors() {
-  const { data, err, load } = useLoad('/api/v1/ops/investors');
+  const q = useLoad('/api/v1/ops/investors'), { data, err, load } = q;
   const [email, setEmail] = useState(''), [msg, setMsg] = useState(''), [e2, setE2] = useState('');
   const unsub = async e => { e.preventDefault(); setMsg(''); setE2(''); try { await api('POST', '/api/v1/ops/investors/unsubscribe', { email }); setMsg('Unsubscribed. No investor profile was created.'); setEmail(''); load(); } catch (x) { setE2(x.message); } };
   return (<>
     <Err>{err}</Err>
+    <Wait q={q} label="investor figures">
+      <p className="ad-muted" aria-hidden="true"><Text w="90%" /><br /><Text w="50%" /></p>
+      <AdSkTiles n={3} />
+      <AdSkSection title="Unsubscribe a visitor" intro><Bone className="sk-input" w="min(640px, 100%)" /></AdSkSection>
+      <AdSkSection title="Investment switches" intro><AdSkTable cols={['Service', 'State']} rows={5} widths={['60%', '3em']} /></AdSkSection>
+    </Wait>
     {data && <>
       <p className="ad-muted">{data.content} Live offers, commitments, holdings and distributions stay off; they need a documented release decision.</p>
       <Tiles items={[[data.subscribers.confirmed, 'Confirmed subscribers'], [data.subscribers.pending, 'Awaiting confirmation'], [data.subscribers.unsubscribed, 'Unsubscribed']]} />
@@ -215,10 +241,16 @@ export function Investors() {
 
 /* ---------- Finance ---------- */
 export function Finance() {
-  const { data: f, err, load } = useLoad('/api/v1/ops/finance');
+  const q = useLoad('/api/v1/ops/finance'), { data: f, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState('');
   return (<>
     <Err>{err}</Err><Ok>{msg}</Ok>
+    <Wait q={q} label="finance">
+      <p className="ad-muted" aria-hidden="true"><Text w="80%" /></p>
+      <AdSkSection title="Payment reports to match" intro><AdSkTable cols={['Amount', 'Paid on', 'Reported', '']} rows={2} /></AdSkSection>
+      <AdSkSection title="Refund requests" intro><AdSkTable cols={['Amount', 'Reason', 'State', 'Requested']} rows={2} /></AdSkSection>
+      <AdSkSection title="Provider exceptions" intro><AdSkTable cols={['Event', 'Scope', 'State', 'Error', 'Received']} rows={2} /></AdSkSection>
+    </Wait>
     {f && <>
       <p className="ad-muted">{f.note}</p>
       <Section title="Payment reports to match" intro="A tenant says they paid. Match it against independently verified funds (bank feed line or statement reference) before anything is credited.">
@@ -257,6 +289,7 @@ export function Support({ me }) {
     </Section>
     <Section title="Partner applications">
       <Err>{partners.err}</Err>
+      <Wait q={partners} label="partner applications"><AdSkTable cols={['Company', 'Contact', 'Received', 'Status']} rows={2} /></Wait>
       {partners.data && <Table cols={['Company', 'Contact', 'Received', 'Status']} empty="No applications."
         rows={partners.data.map(p => <tr key={p.id}><td><b>{p.company}</b></td><td>{p.contact}<div className="ad-muted">{p.email}</div></td><td>{when(p.createdAt)}</td>
           <td><Select label="" aria-label={`Status for ${p.company}`} value={p.status} onValueChange={async v => { await api('POST', `/api/v1/ops/partner-applications/${p.id}/status`, { status: v }).catch(() => {}); partners.load(); }}>{['new', 'reviewing', 'approved', 'declined'].map(s => <Option key={s} value={s} disabled={s === 'new'} label={s}>{s}</Option>)}</Select></td></tr>)} />}
@@ -275,11 +308,12 @@ export function Controls({ me }) {
   </>);
 }
 function Switches() {
-  const { data, err, load } = useLoad('/api/v1/ops/switches');
+  const q = useLoad('/api/v1/ops/switches'), { data, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState('');
   return (<>
     <p className="ad-muted">Pausing takes effect at once. Switching something on needs a second authorised person.</p>
     <Err>{err}</Err><Ok>{msg}</Ok>
+    <Wait q={q} label="service switches"><AdSkTable cols={['Service', 'State', '']} rows={8} widths={[['60%', '40%'], '3em', '8em']} /></Wait>
     {data && <Table cols={['Service', 'State', '']} rows={data.switches.map(s => <tr key={s.key}><td><b>{s.label}</b><div className="ad-muted">{s.key}</div></td><td><Tag tone={s.enabled ? 'success' : 'neutral'}>{s.enabled ? 'On' : 'Off'}</Tag></td>
       <td>{form?.key === s.key ? <ReasonForm label={s.enabled ? 'Why pause it?' : 'Why switch it on?'} submitLabel={s.enabled ? 'Pause now' : 'Request switch on'} onCancel={() => setForm(null)}
         onSubmit={async v => { await api('POST', `/api/v1/ops/switches/${s.key}/${s.enabled ? 'pause' : 'enable'}`, { reason: v.reason }); setForm(null); setMsg(s.enabled ? 'Paused.' : 'Request sent. A second authorised person approves it under Approvals.'); load(); }} />
@@ -288,7 +322,7 @@ function Switches() {
 }
 const ROLES = ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance'];
 function Staff({ me }) {
-  const { data, err, load } = useLoad('/api/v1/ops/staff');
+  const q = useLoad('/api/v1/ops/staff'), { data, err, load } = q;
   const [form, setForm] = useState(null), [msg, setMsg] = useState(''), [e2, setE2] = useState(''), [created, setCreated] = useState(null);
   const isManager = me.roles.includes('manager');
   const call = async (fn, text) => { setMsg(''); setE2(''); try { await fn(); setMsg(text); setForm(null); load(); } catch (x) { setE2(x.message); } };
@@ -298,6 +332,7 @@ function Staff({ me }) {
     {created && <div className="ad-form"><b>{created.name}'s one-time password: <code>{created.oneTimePassword}</code></b><span className="ad-muted">{created.note}</span><Button size="sm" variant="tertiary" onClick={() => setCreated(null)}>I've passed it on securely</Button></div>}
     {isManager && (form === 'add' ? <StaffForm onCancel={() => setForm(null)} onSubmit={async v => { const r = await api('POST', '/api/v1/ops/staff', v); setCreated(r); setForm(null); load(); }} />
       : <div className="ad-actions ad-gap"><Button size="sm" onClick={() => setForm('add')}>Add staff member</Button></div>)}
+    <Wait q={q} label="staff access"><AdSkTable cols={['Name', 'Roles', 'Two-step', 'Last sign-in', '']} rows={3} widths={[['60%', '80%'], '70%', '50%', '60%', '']} /></Wait>
     {data && <Table cols={['Name', 'Roles', 'Two-step', 'Last sign-in', '']} rows={data.map(s => <tr key={s.id} className={s.active ? '' : 'ad-rev'}><td><b>{s.name}</b>{s.you && ' (you)'}<div className="ad-muted">{s.email}</div></td><td>{s.roles.join(', ')}</td><td>{s.mfa ? 'Set up' : 'Not yet'}</td><td>{when(s.lastSignIn)}</td>
       <td>{isManager && !s.you && (form === 'roles:' + s.id ? <StaffForm roles={s.roles} rolesOnly onCancel={() => setForm(null)} onSubmit={v => call(() => api('POST', `/api/v1/ops/staff/${s.id}`, { roles: v.roles }), 'Roles updated.')} />
         : <div className="ad-row-actions"><Button size="sm" variant="tertiary" onClick={() => setForm('roles:' + s.id)}>Roles</Button>
@@ -319,20 +354,25 @@ function StaffForm({ roles: start = [], rolesOnly, onSubmit, onCancel }) {
 }
 function Audit() {
   const [action, setAction] = useState('');
-  const { data, err } = useLoad('/api/v1/ops/audit' + (action ? '?action=' + encodeURIComponent(action) : ''));
+  const q = useLoad('/api/v1/ops/audit' + (action ? '?action=' + encodeURIComponent(action) : '')), { data, err } = q;
   return (<>
     <div className="ad-filters"><Select label="Show" placeholder="Everything" value={action} onValueChange={setAction}>{[['', 'Everything'], ['staff.', 'Staff access and sign-ins'], ['case.', 'Cases'], ['action.', 'Approvals'], ['switch', 'Switches'], ['console.', 'Record views and searches'], ['hold.', 'Holds'], ['job.', 'Job retries']].map(([k, l]) => <Option key={k || 'all'} value={k} label={l}>{l}</Option>)}</Select></div>
     <Err>{err}</Err>
+    <Wait q={q} label="the audit log"><AdSkTable cols={['When', 'Who', 'Action', 'Record', 'Detail']} rows={10} /></Wait>
     {data && <Table cols={['When', 'Who', 'Action', 'Record', 'Detail']} rows={data.map((a, i) => <tr key={i}><td>{when(a.at)}</td><td>{a.actor}</td><td>{a.action}</td><td className="ad-muted">{a.target || ''}</td><td>{a.detail || ''}</td></tr>)} />}
   </>);
 }
 function Jobs() {
-  const { data, err, load } = useLoad('/api/v1/ops/jobs');
+  const q = useLoad('/api/v1/ops/jobs'), { data, err, load } = q;
   const [msg, setMsg] = useState(''), [e2, setE2] = useState('');
   const retry = async (kind, id) => { setMsg(''); setE2(''); try { await api('POST', `/api/v1/ops/jobs/${kind}/${id}/retry`); setMsg('Queued again.'); load(); } catch (x) { setE2(x.message); } };
   return (<>
     <p className="ad-muted">Retry only safe jobs. Sign-in codes and links are never resent (they would be stale); quarantined provider events need investigation, not a retry.</p>
     <Err>{err || e2}</Err><Ok>{msg}</Ok>
+    <Wait q={q} label="failed jobs">
+      <AdSkSection title="Messages"><AdSkTable cols={['Message', 'Channel', 'State', 'Error', 'Created', '']} rows={2} /></AdSkSection>
+      <AdSkSection title="Stripe events"><AdSkTable cols={['Event', 'Scope', 'State', 'Error', 'Received', '']} rows={2} /></AdSkSection>
+    </Wait>
     {data && <>
       <Section title="Messages"><Table cols={['Message', 'Channel', 'State', 'Error', 'Created', '']} empty="No failed or stuck messages."
         rows={data.messages.map(m => <tr key={m.id}><td>{m.kind}</td><td>{m.channel || '—'}</td><td>{m.status}</td><td className="ad-muted">{m.error}</td><td>{when(m.createdAt)}</td><td>{m.status === 'failed' && <Button size="sm" variant="tertiary" onClick={() => retry('message', m.id)}>Retry</Button>}</td></tr>)} /></Section>

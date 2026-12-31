@@ -14,6 +14,7 @@ import { Icon } from '@nokgridcore/ui/icon';
 import { EXAMPLE, exampleFigures, allocate } from '../../src/shared/develop.js';
 import { OPPORTUNITIES, pct } from '../../src/shared/invest-demo.js';
 import { Cta, Pill, SectionHead, INVEST, PrivacyLink } from './bits.jsx';
+import { Pending, Loading, Text } from '../loading.jsx';
 
 const money = p => (p < 0 ? '−' : '') + '£' + Math.abs(p / 100).toLocaleString('en-GB', { maximumFractionDigits: 0 });
 const LABEL = 'Illustration only. No investment is available.';
@@ -194,7 +195,7 @@ function Updates() {
             <Input label="Email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
             <Checkbox label="I agree to receive occasional service updates from RentWatch by email." checked={consent} onChange={e => setConsent(e.target.checked)} />
             {err && <p className="rs-err" role="alert">{err}</p>}
-            <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Get updates'}</Button>
+            <Button type="submit" disabled={busy} aria-busy={busy || undefined}><Pending busy={busy} pending="Sending…">Get updates</Pending></Button>
           </form>
         )}
       </div>
@@ -214,7 +215,7 @@ function UpdatesLanding({ action, token }) {
   return (
     <section className="wrap section rs-landing" aria-live="polite">
       <div className="rs-card">
-        {state.busy ? <p>One moment…</p> : state.error ? <><h1>That link didn't work</h1><p className="rs-muted">{state.error}</p></>
+        {state.busy ? <Loading label="your subscription"><h1 aria-hidden="true"><Text w="60%" /></h1><p className="rs-muted" aria-hidden="true"><Text w="90%" /><br /><Text w="55%" /></p></Loading> : state.error ? <><h1>That link didn't work</h1><p className="rs-muted">{state.error}</p></>
           : action === 'stop' ? <><h1>Unsubscribed</h1><p className="rs-muted">We won't send you service updates again.</p></>
           : <><h1>You're subscribed</h1><p className="rs-muted">We'll email you when we publish new guides or change this service. Every email has a link to unsubscribe.</p></>}
         <a className="rs-link" href="#for-investors">Back to For investors</a>

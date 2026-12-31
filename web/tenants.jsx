@@ -21,7 +21,7 @@ const VERIFY_NEXT = {
   signed: 'Record the initial rent.',
 };
 import { Btn, Row, Tag, Note, Panel, DataTable, Field, RowMenu } from './ui.jsx';
-import { startAddTenant, deleteTenancyDialog } from './owner.jsx';
+import { startAddTenant, deleteTenancyDialog, completeSeatPayment } from './owner.jsx';
 
 const STATUS = [['active', 'Active'], ['setup', 'Being set up'], ['ended', 'Ended or referred']];
 const MONTH = [['paid', 'Paid'], ['part', 'Part paid'], ['unpaid', 'Not paid']];
@@ -154,7 +154,8 @@ export function Tenants() {
             { label: 'This month', grow: 0.9, min: 96 }, { label: 'Status', grow: 1.6, min: 190 }, { label: 'Account', grow: 1, min: 96 }, { label: 'Next step', grow: 1.8, min: 130 }, { label: 'Action', grow: 0.5, min: 72, sticky: true }]}
           rows={shown.map(t => {
             const draft = t.status === 'draft', ended = statusOf(t) === 'ended', b = t.status === 'active' ? bal(t) : 0, p = propOf(t), m = month[t.id];
-            const st = verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
+            const awaiting = t.seat?.state === 'awaiting'; // charge on activation: the bank asked the landlord to confirm
+            const st = verifyHeld(t) ? [VERIFY_STAGES[t.verify.stage]] : awaiting ? [['Awaiting payment', 't-warn']] : draft ? [['Step ' + (t.setupStep + 1) + ' of 7', 't-warn']] : tags(t).filter(([x]) => x !== 'Paid up and compliant');
             const acc = ACCOUNT[t.inviteStatus?.state || 'none'];
             return {
               key: t.id, cls: draft ? 'row-draft' : '',
@@ -166,11 +167,12 @@ export function Tenants() {
                 draft ? <Tag c="t-warn">Setup</Tag> : m ? <Tag c={MONTH_TAG[m][1]}>{MONTH_TAG[m][0]}</Tag> : '—',
                 st.length ? <span className="an-stack"><Tag c={st[0][1]}>{st[0][0]}</Tag>{st.length > 1 && <span className="note-i">+{st.length - 1} more</span>}</span> : <span className="note-i">Nothing to flag</span>,
                 draft ? '—' : <Tag c={acc[1]}>{acc[0]}</Tag>,
-                verifyHeld(t) && t.verify.stage !== 'setup' ? (VERIFY_NEXT[t.verify.stage] || '—') : draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
+                verifyHeld(t) && t.verify.stage !== 'setup' ? (VERIFY_NEXT[t.verify.stage] || '—') : awaiting ? 'Complete the payment to start this tenancy.' : draft ? 'Resume setup to finish the details.' : nextAction(t) || '—',
                 // Action: a ⋯ menu with View or Resume, and Delete (greyed with the reason on hover where it isn't allowed).
                 (() => {
                   const resume = draft && !(verifyHeld(t) && t.verify.stage !== 'setup'), d = t.deletable;
-                  const items = [{ label: resume ? 'Resume setup' : 'View', icon: resume ? 'Play' : 'Eye', onSelect: () => openTenant(t) }];
+                  const items = awaiting ? [{ label: 'Complete payment', icon: 'CreditCard', onSelect: () => completeSeatPayment(ctx, t) }, { label: 'View', icon: 'Eye', onSelect: () => openTenant(t) }]
+                    : [{ label: resume ? 'Resume setup' : 'View', icon: resume ? 'Play' : 'Eye', onSelect: () => openTenant(t) }];
                   if (d) items.push({ label: 'Delete', icon: 'Trash2', danger: true, disabled: !!d.locked, hint: d.locked ? d.reason : undefined, onSelect: () => deleteTenancyDialog(ctx, t) });
                   return <RowMenu label={`Actions for ${t.tenant.name || t.address || 'this tenancy'}`} items={items} />;
                 })(),

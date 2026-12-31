@@ -16,7 +16,7 @@ const SETUP = unit => [
   { rent: '700', firstDue: '2026-12-01', ref: 'SL-' + unit, deposit: '800' },
   {},
   { channel: 'email', format: 'standard', sendInvite: false },
-  { confirm: true },
+  { confirm: true, pay: true }, // the demo landlord is on Premium: they confirm the charge for the new tenancy (charge on activation)
 ];
 async function setup(o, id, property) {
   const steps = SETUP(property.unit || 'house'); steps[1] = property;

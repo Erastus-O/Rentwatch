@@ -9,7 +9,7 @@ import { Radio } from '@nokgridcore/ui/radio';
 import { Checkbox } from '@nokgridcore/ui/checkbox';
 import { useApp } from './App.jsx';
 import { api, newKey } from './core.js';
-import { Btn, Row, Tag, Gate, Banner, Figs, Panel, Note, Log, Details, DataTable, KeyVals, Draft, Fields, useValues } from './ui.jsx';
+import { Btn, Row, Tag, Gate, Banner, Figs, Panel, Note, Log, Details, DataTable, KeyVals, Draft, Fields, useValues, Loading, Failed, SkTop, SkPanel, SkFigs, SkTable } from './ui.jsx';
 import { gbp, fD, fT, T0, pence } from '../src/shared/domain.js';
 import * as R from '../src/shared/lettings.js';
 
@@ -136,6 +136,8 @@ function SectionForm({ pid, section, saved, act, mode }) {
 }
 const SEC_TAG = { not_started: ['Not started', 't-mute'], draft: ['Draft saved', 't-info'], submitted: ['Submitted', 't-ok'] };
 
+const HOME_COLS = [{ label: 'Home', grow: 3 }, { label: 'Area', grow: 2 }, { label: 'Rent', num: true }, { label: '' }];
+const APP_COLS = [{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }];
 export function TenantLettings() {
   const { toast } = useApp();
   const { L, err, load, act, dialog } = useLettings();
@@ -148,8 +150,13 @@ export function TenantLettings() {
     try { sessionStorage.removeItem('rw_lettings_invite'); } catch { /* private mode */ }
     api('POST', '/api/lettings/invites/claim', { token: t }).then(() => { toast('You joined the application.'); load(); }).catch(e => toast(e.message));
   }, []);
-  if (err) return <Banner>{err}</Banner>;
-  if (!L) return <p className="loading">Loading your applications…</p>;
+  if (!L) return (
+    <>
+      <SkTop title="Applications" />
+      {err ? <Failed onRetry={load}><Banner>{err}</Banner></Failed>
+        : <Loading label="your applications"><SkPanel title="Find a home" intro><SkTable cols={HOME_COLS} rows={5} widths={['70%', '60%', '50%', '']} /></SkPanel></Loading>}
+    </>
+  );
   const apply = async h => {
     const info = await api('GET', `/api/lettings/listings/${h.id}`).catch(e => { toast(e.message); return null; });
     if (!info) return;
@@ -175,7 +182,7 @@ export function TenantLettings() {
       {!L.verified && <Banner tone="wait">Verify your email before you apply. <Btn kind="link" onClick={resend}>Send the link again</Btn></Banner>}
       {L.applications.map(a => <TenantApp key={a.id} a={a} act={act} dialog={dialog} mode={L.mode} nextSteps={L.nextSteps} />)}
       <Panel title="Find a home" intro="Live adverts on RentWatch. Every advert shows one fixed rent; there are no application, referencing or viewing fees.">
-        <DataTable label="Homes to apply for" cols={[{ label: 'Home', grow: 3 }, { label: 'Area', grow: 2 }, { label: 'Rent', num: true }, { label: '' }]} empty="No homes are advertised right now."
+        <DataTable label="Homes to apply for" cols={HOME_COLS} empty="No homes are advertised right now."
           rows={homes.slice(0, 12).map(h => ({ key: h.id, cells: [<b>{h.title}</b>, h.area, gbp(h.rent) + ' pcm', <Btn size="xs" onClick={() => apply(h)} disabled={!L.verified}>Apply</Btn>] }))} />
       </Panel>
     </>
@@ -311,9 +318,14 @@ function nextForTenant(a) {
 // embedded: shown as the Applications tab of Bookings, which gives the page its title and the mode notice.
 export function LandlordLettings({ embedded = false } = {}) {
   const { ui, setUI } = useApp();
-  const { L, err, act, dialog } = useLettings();
-  if (err) return <Banner>{err}</Banner>;
-  if (!L) return <p className="loading">Loading applications…</p>;
+  const { L, err, load, act, dialog } = useLettings();
+  if (!L) return err ? <Failed onRetry={load}><Banner>{err}</Banner></Failed> : (
+    <Loading label="applications">
+      {!embedded && <SkTop title="Lettings" />}
+      <SkFigs n={4} sub={0} />
+      <SkPanel title="Applications"><SkTable cols={APP_COLS} rows={4} widths={['75%', '60%', '55%', '60%']} /></SkPanel>
+    </Loading>
+  );
   const sel = ui.lapp && L.applications.find(a => a.id === ui.lapp);
   if (sel) return L.mode === 'applications' ? <LandlordApplication a={sel} L={L} act={act} back={() => setUI({ lapp: null })} /> : <LandlordApp a={sel} L={L} act={act} dialog={dialog} back={() => setUI({ lapp: null })} />;
   const A = L.applications;
@@ -324,7 +336,7 @@ export function LandlordLettings({ embedded = false } = {}) {
       {!embedded && <div className="top"><div><h1>Lettings</h1><Note>Applications for your live adverts. You decide each one, with written reasons.</Note></div></div>}
       {!A.length ? <Note>Application figures appear once a renter applies to one of your live adverts.</Note> : <Figs items={[[A.filter(a => ['initiated', 'assessment_in_progress'].includes(a.status)).length, 'Being completed'], [A.filter(a => a.status === 'reviewing').length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.status === 'info_required').length, 'Information requested'], [A.filter(a => a.status === 'approved').length, 'Approved']]} />}
       <Panel title="Applications">
-        <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Renters apply from your live adverts after a viewing."
+        <DataTable label="Applications" cols={APP_COLS} empty="No applications yet. Renters apply from your live adverts after a viewing."
           rows={A.map(a => ({ key: a.id, label: 'Open application for ' + a.title, onOpen: () => setUI({ lapp: a.id }), cells: [<b>{a.title}</b>, a.people.find(p => p.role === 'lead')?.name, <StatusTag map={R.APP_STATUS} k={a.status} />, fT(a.updatedAt)] }))} />
       </Panel>
     </>
@@ -335,7 +347,7 @@ export function LandlordLettings({ embedded = false } = {}) {
       {!embedded && <TestMode who="landlord" L={L} />}
       {!A.length ? <Note>Application figures appear once a renter applies to one of your live adverts.</Note> : <Figs items={[[A.filter(a => ['initiated', 'reservation_pending'].includes(a.status)).length, 'New interest'], [A.filter(a => ['submitted', 'reviewing', 'info_required', 'conditional'].includes(a.status)).length, 'To review', A.some(a => a.status === 'reviewing')], [A.filter(a => a.tenancy && !['commenced', 'cancelled'].includes(a.tenancy.stage)).length, 'Agreements in progress'], [A.filter(a => a.tenancy?.stage === 'commenced').length, 'Started']]} />}
       <Panel title="Applications">
-        <DataTable label="Applications" cols={[{ label: 'Home', grow: 3 }, { label: 'Lead applicant', grow: 2 }, { label: 'Status', grow: 2 }, { label: 'Updated' }]} empty="No applications yet. Applicants apply from your live adverts."
+        <DataTable label="Applications" cols={APP_COLS} empty="No applications yet. Applicants apply from your live adverts."
           rows={A.map(a => ({ key: a.id, label: 'Open application for ' + a.title, onOpen: () => setUI({ lapp: a.id }), cells: [<b>{a.title}</b>, a.people.find(p => p.role === 'lead')?.name, <StatusTag map={R.APP_STATUS} k={a.status} />, fT(a.updatedAt)] }))} />
       </Panel>
     </>
