@@ -49,6 +49,10 @@ test('P1-13: every new write route writes ops_audit (actor, action, target)', as
   const cust = await env.client().tenant();
   const conv = (await cust.post('/api/support/conversations', { subject: 'Audit walk (FICTIONAL)', message: 'Hello' })).data.id;
   const act = D.ops.request({ ...db.get(`SELECT * FROM staff WHERE email = 'ops@rentwatch.example'`), roles: ['manager'], mfaOk: true }, 'switch_on', { key: 'refunds' }, 'Walk');
+  // Inventory & repairs: the urgent repair booked in the demo (worked through), and the booked check-in (cancelled).
+  const reqs = (await by.support.get('/api/v1/ops/requests?f.status=all&f.test=shown&limit=100')).data.items;
+  const rep = reqs.find(x => x.kind === 'repair' && x.status === 'new'), inv = reqs.find(x => x.kind === 'inventory' && x.status === 'new');
+  const lconv = (await (await env.client().owner()).post('/api/support/conversations', { subject: 'Walk: the boiler visit (FICTIONAL)', message: 'Hello' })).data;
   const calls = {
     'POST /api/v1/ops/landlords/:id/resend-verification': [by.support, `/api/v1/ops/landlords/${org}/resend-verification`, {}],
     'POST /api/v1/ops/landlords/:id/end-sessions': [by.manager, `/api/v1/ops/landlords/${org}/end-sessions`, { reason: 'Walk' }],
@@ -68,6 +72,14 @@ test('P1-13: every new write route writes ops_audit (actor, action, target)', as
     'POST /api/v1/ops/conversations/:id/tags': [by.support, `/api/v1/ops/conversations/${conv}/tags`, { add: ['walk'] }],
     'POST /api/v1/ops/conversations/:id/escalate': [by.support, `/api/v1/ops/conversations/${conv}/escalate`, { team: 'support', reason: 'Walk' }],
     'POST /api/v1/ops/approvals/:id/decide': [by.manager, `/api/v1/ops/approvals/${act.id}/decide`, { decision: 'rejected', reason: 'Walk' }],
+    'POST /api/v1/ops/requests/:id/acknowledge': [by.support, `/api/v1/ops/requests/${rep.id}/acknowledge`, {}],
+    'POST /api/v1/ops/requests/:id/assign': [by.support, `/api/v1/ops/requests/${rep.id}/assign`, { to: 'me' }],
+    'POST /api/v1/ops/requests/:id/schedule': [by.support, `/api/v1/ops/requests/${rep.id}/schedule`, { date: rep.slot.date, window: rep.slot.window }],
+    'POST /api/v1/ops/requests/:id/start': [by.support, `/api/v1/ops/requests/${rep.id}/start`, {}],
+    'POST /api/v1/ops/requests/:id/complete': [by.support, `/api/v1/ops/requests/${rep.id}/complete`, { visited: '2026-12-18', outcome: 'fixed', work: 'Walk: replaced the pressure sensor.' }],
+    'POST /api/v1/ops/requests/:id/cancel': [by.support, `/api/v1/ops/requests/${inv.id}/cancel`, { reason: 'Walk: clerk unavailable' }],
+    'POST /api/v1/ops/requests/:id/link-conversation': [by.support, `/api/v1/ops/requests/${rep.id}/link-conversation`, { ref: lconv.ref }],
+    'POST /api/v1/ops/requests/:id/conversation': [by.support, `/api/v1/ops/requests/${rep.id}/conversation`, { body: 'Walk: the engineer will call ahead.' }],
   };
   assert.deepEqual(Object.keys(calls).sort(), [...WRITE_ROUTES].sort(), 'the walk covers every new write route');
   for (const [route, [who, path, body]] of Object.entries(calls)) {

@@ -84,7 +84,7 @@ test('readonly: masked lists only (initials, postcode district, no balance), no 
 
 test('owner: every section and capability, but never approves their own request; only an owner gives the owner role', async () => {
   const me = (await by.owner.get('/api/v1/ops/me')).data;
-  assert.deepEqual(me.sections, ['dashboard', 'support', 'landlords', 'tenants', 'developers', 'investors', 'lettings', 'finance', 'system'], 'Lettings runs on this demo server');
+  assert.deepEqual(me.sections, ['dashboard', 'support', 'landlords', 'tenants', 'inventory', 'developers', 'investors', 'lettings', 'finance', 'system'], 'Lettings runs on this demo server');
   assert.deepEqual(new Set(me.can), new Set(Object.keys(CAN)));
   const req = (await by.owner.post('/api/v1/ops/switches/partner_sharing/enable', { reason: 'Owner asks' })).data;
   assert.equal((await by.owner.post(`/api/v1/ops/actions/${req.id}/decide`, { decision: 'approved' })).status, 403, 'not their own');
@@ -105,8 +105,8 @@ test('each role sees only its sections; me lists the held-back areas (P1-15)', a
   const sections = async r => (await by[r].get('/api/v1/ops/me')).data.sections;
   assert.deepEqual(await sections('engineering'), ['dashboard', 'support', 'system']);
   assert.deepEqual(await sections('verification'), ['dashboard', 'support', 'developers', 'lettings'], 'Lettings runs on this demo server');
-  assert.deepEqual(await sections('finance'), ['dashboard', 'support', 'landlords', 'tenants', 'lettings', 'finance']);
-  assert.deepEqual(await sections('support'), ['dashboard', 'support', 'landlords', 'tenants', 'investors']);
+  assert.deepEqual(await sections('finance'), ['dashboard', 'support', 'landlords', 'tenants', 'inventory', 'lettings', 'finance']);
+  assert.deepEqual(await sections('support'), ['dashboard', 'support', 'landlords', 'tenants', 'inventory', 'investors']);
   const prev = process.env.RW_HOLD_BACK;
   process.env.RW_HOLD_BACK = 'lettings,verification';
   try { assert.deepEqual((await by.support.get('/api/v1/ops/me')).data.held.sort(), ['lettings', 'verification']); }

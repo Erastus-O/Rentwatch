@@ -121,7 +121,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // landlord's own rules (a verification email, a tenant invitation) for a staff action.
   // Each scheduled step writes job_runs (src/server/schedule.js, src/server/admin/health.js).
   const jobs = makeJobs(db, { clock: now, log });
-  const admin = makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv, demo, clock: now, sealer, jobs, log,
+  const admin = makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv, demo, clock: now, sealer, jobs, log, repo, commands: C, stripe, documents,
     // Customers read staff replies in the app: the app's address (the website project's own address is not the app).
     appUrl: process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || ''), hooks: {
     sendNow: () => sendNow(),

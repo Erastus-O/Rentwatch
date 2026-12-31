@@ -11,7 +11,7 @@ const gbp = p => (p < 0 ? '−' : '') + '£' + (Math.abs(Number(p) || 0) / 100).
 const KIND = {
   manual_adjustment: 'Manual adjustment', hold_release: 'Release a hold', live_publication: 'Live publication', switch_on: 'Switch a service on', refund: 'Refund',
   support_access: 'Developer support access', verification_access: 'Verification document access', lettings_refund_replacement: 'Replacement refund',
-  lettings_refund_alternate: 'Refund by bank transfer', lettings_retention: 'Keep a holding deposit',
+  lettings_refund_alternate: 'Refund by bank transfer', lettings_retention: 'Keep a holding deposit', booking_refund: 'Refund a cancelled booking',
 };
 const humanKey = k => String(k).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const J = s => { try { return JSON.parse(s); } catch { return {}; } };
@@ -50,6 +50,13 @@ export function makeApprovals(db, { ops, clock = now }) {
         sentence = `Refund ${r ? gbp(r.amount) : 'a payment'} to the payer through Stripe.`;
         facts.push(['What changes', 'Money goes back to the payer once the refunds switch is on. It can’t be undone after Stripe accepts it.'], ['Amount', r ? gbp(r.amount) : '—'], ['Refund reason', r?.reason || '—'], ['Evidence', r?.evidence || 'None given']);
         records.push({ label: 'Finance → Refund requests', href: '#finance' });
+        break;
+      }
+      case 'booking_refund': {
+        sentence = `Refund ${gbp(p.amount)} to ${p.landlord || 'the landlord'} for the ${p.what || 'booking'} RentWatch cancelled at ${String(p.address || 'a tenancy').split(',')[0]}.`;
+        facts.push(['What changes', p.provider === 'stripe' ? 'The full amount goes back to the landlord’s card or bank through Stripe (test mode) once the refunds switch is on; until then it is recorded as approved, not sent. It can’t be undone after Stripe accepts it.' : 'This booking was simulated (no money was taken), so approving records it as refunded and nothing is sent.'],
+          ['Amount', gbp(p.amount)], ['Booking', p.ref || '—'], ['Paid through', p.provider === 'stripe' ? 'Stripe, test mode' : 'Simulated (demo)']);
+        records.push({ label: `${p.ref || 'Booking'} in Inventory & repairs`, href: `#inventory/${encodeURIComponent(p.requestId || '')}` });
         break;
       }
       case 'support_access': {
@@ -93,6 +100,7 @@ export function makeApprovals(db, { ops, clock = now }) {
     }
     // Anything in the payload not already said, as labelled facts (ids shortened; never a JSON dump).
     const said = new Set(['key', 'holdId', 'tenancyId', 'refundRequest', 'orgId', 'projectId', 'scope', 'hours', 'staffId', 'resolutionId', 'payeeId', 'actionId', 'amount', 'reason']);
+    if (a.kind === 'booking_refund') for (const k of ['requestId', 'itemId', 'kind', 'part', 'ref', 'what', 'address', 'landlord', 'provider']) said.add(k);
     for (const [k, v] of Object.entries(p)) if (!said.has(k) && v !== null && v !== undefined && typeof v !== 'object') facts.push([humanKey(k), String(v).slice(0, 120)]);
     if (p.orgId && a.kind !== 'support_access') { const n = orgName(p.orgId); if (n) records.push({ label: n, href: `#landlords/${encodeURIComponent(p.orgId)}/overview` }); }
     return {

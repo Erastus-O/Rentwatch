@@ -46,6 +46,14 @@ export const CAN = {
   'system.health': ['engineering', 'manager', 'compliance'],
   // Global search (the same masking rules as Landlords and Tenants).
   'search.global': DETAIL,
+  // Inventory and repairs (Founder request, 31 Dec 2026): bookings and repair requests from every landlord, worked by
+  // the operations roles. D1 maps the Founder's "ops" to rent + support, so those two read, act and see the landlord's
+  // contact details (behind a purpose window prefilled with "an inventory or repair booking"); managers too, because the
+  // Founder named them. Finance reads the list for payment states and refund approvals but sees no contact details and
+  // changes nothing. Readonly, verification, engineering, compliance and reviewers have no reason to see bookings.
+  'inventory.read': ['support', 'rent', 'finance', 'manager'],
+  'inventory.manage': ['support', 'rent', 'manager'], // acknowledge, assign, schedule, start, complete, cancel, link a conversation
+  'inventory.contact': ['support', 'rent', 'manager'], // the landlord's contact details; the tenant's only when the tenant gives access
 };
 
 const rolesOf = s => (Array.isArray(s?.roles) ? s.roles : String(s?.roles || '').split(',')).filter(Boolean);
@@ -65,6 +73,7 @@ const WHAT = {
   'notes.read': 'staff notes', 'notes.write': 'adding notes', 'notes.delete_any': "deleting colleagues' notes", 'dashboard.read': 'the dashboard',
   'support.read': 'support conversations', 'support.reply': 'replying to customers', 'support.log_email': 'logging emails', 'tenancies.list': 'the tenancies list',
   'system.health': 'service health', 'search.global': 'search',
+  'inventory.read': 'inventory and repair requests', 'inventory.manage': 'handling inventory and repair requests', 'inventory.contact': 'contact details for bookings',
 };
 // Throws 401/403 like ops.requireStaff, then 403 when the role lacks the capability.
 export function need(ops, s, cap) {

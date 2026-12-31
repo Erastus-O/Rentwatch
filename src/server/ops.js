@@ -382,10 +382,11 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   const switches = () => Object.entries(switchDefs).map(([key, d]) => ({ key, label: d.label, enabled: isOn(key) }));
 
   /* ---------- two-person actions ---------- */
-  const handlers = {}, prechecks = {};
+  const handlers = {}, prechecks = {}, rejections = {};
   // precheck (optional) runs before an approval is recorded; if it throws, the action stays pending and the approver
   // gets the error (for example "the refund is no longer in a state that allows a replacement").
-  const onApproved = (kind, fn, { precheck } = {}) => { handlers[kind] = fn; if (precheck) prechecks[kind] = precheck; };
+  // onRejected (optional) runs after a refusal is recorded, so the record it was about can leave its waiting state.
+  const onApproved = (kind, fn, { precheck, onRejected } = {}) => { handlers[kind] = fn; if (precheck) prechecks[kind] = precheck; if (onRejected) rejections[kind] = onRejected; };
   const insertAction = (by, kind, payload, reason) => {
     if (!twoPerson[kind]) throw bad('Unknown action.');
     if (!reason) throw bad('Give a reason.');
@@ -416,7 +417,7 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (!has(s, ...twoPerson[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${twoPerson[a.kind].join(', ')}.`);
     if (decision !== 'rejected' && prechecks[a.kind]) await prechecks[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id });
     const why = String(note || '').trim().slice(0, 500);
-    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ?, result = ? WHERE id = ?`, s.id, clock(), why ? JSON.stringify({ reason: why }) : null, id); audit(s.id, 'action.reject', id, `${a.kind}${why ? ` · ${why}` : ''}`); return { id, status: 'rejected' }; }
+    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ?, result = ? WHERE id = ?`, s.id, clock(), why ? JSON.stringify({ reason: why }) : null, id); audit(s.id, 'action.reject', id, `${a.kind}${why ? ` · ${why}` : ''}`); if (rejections[a.kind]) { try { await rejections[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, rejectedBy: s.id, reason: why }); } catch { /* the refusal stands */ } } return { id, status: 'rejected' }; }
     db.run(`UPDATE ops_actions SET status = 'approved', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id);
     audit(s.id, 'action.approve', id, `${a.kind}${why ? ` · ${why}` : ''}`);
     if (a.kind === 'switch_on') { const p = JSON.parse(a.payload); writeSwitch(p.key, true, s.id, a.reason); }

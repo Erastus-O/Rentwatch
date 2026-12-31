@@ -17,11 +17,14 @@ import { makeApprovals } from './approvals.js';
 import { makeDashboard } from './dashboard.js';
 import { makeTenancies } from './tenancies.js';
 import { makeSearch } from './search.js';
+import { makeRequests } from './requests.js';
+import { FULFIL } from './privacy.js';
 import { need, capabilities } from './policy.js';
 export { SCHEMA as PRIVACY_SCHEMA } from './privacy.js';
 export { SCHEMA as NOTES_SCHEMA } from './notes.js';
 export { SCHEMA as SUPPORT_SCHEMA } from './support.js';
 export { SCHEMA as JOBS_SCHEMA, makeJobs } from './health.js';
+export { SCHEMA as REQUESTS_SCHEMA } from './requests.js';
 
 // Sections of the console's navigation and who sees each (the server checks again on every route).
 export function sections(s, { workspaces = [], lettings = false } = {}) {
@@ -33,6 +36,7 @@ export function sections(s, { workspaces = [], lettings = false } = {}) {
     !onlyReadonly && 'support',
     caps.has('landlords.list') && 'landlords',
     caps.has('tenants.list') && 'tenants',
+    caps.has('inventory.read') && 'inventory',
     ws.has('developments') && 'developers',
     ws.has('investors') && 'investors',
     lettings && 'lettings',
@@ -41,11 +45,11 @@ export function sections(s, { workspaces = [], lettings = false } = {}) {
   ].filter(Boolean);
 }
 
-export function makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv = 'test', demo = false, clock, hooks = {}, sealer, appUrl = '', jobs = null, log = () => {} }) {
+export function makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv = 'test', demo = false, clock, hooks = {}, sealer, appUrl = '', jobs = null, log = () => {}, repo = null, commands = null, stripe = null, documents = null }) {
   const data = makeData(db, { env: paymentEnv, clock });
-  let landlords, tenants;
-  const exists = (kind, id) => (kind === 'landlord' ? landlords.exists(id) : kind === 'tenant' ? tenants.exists(id) : false);
-  const privacy = makePrivacy(db, { ops, exists, clock });
+  let landlords, tenants, requests = null;
+  const exists = (kind, id) => (kind === 'landlord' ? landlords.exists(id) : kind === 'tenant' ? tenants.exists(id) : kind === 'request' ? !!requests?.exists(id) : false);
+  const privacy = makePrivacy(db, { ops, exists, clock, fulfilRef: (...a) => !!requests?.fulfilRef(...a) });
   const notes = makeNotes(db, { ops, exists, clock });
   const support = makeSupport(db, { ops, outbox, sealer, appUrl, clock, hooks });
   landlords = makeLandlords(db, { ops, data, privacy, billing, outbox, hooks, demo, inbox: support });
@@ -53,18 +57,22 @@ export function makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv =
   const J = jobs || makeJobs(db, { clock, log });
   const health = makeHealth(db, { ops, jobs: J, mailer: outbox?.mailer, clock });
   const approvals = makeApprovals(db, { ops, clock });
-  const dashboard = makeDashboard(db, { ops, data, support, health, approvals, demo, clock });
+  const dashboard = makeDashboard(db, { ops, data, support, health, approvals, demo, clock, requests: () => requests });
   const tenancies = makeTenancies(db, { ops, data, demo });
   const search = makeSearch(db, { ops, data, support });
+  // Inventory & repairs (needs the tenancy store and the landlord's own commands, which the app passes in).
+  if (repo && commands) requests = makeRequests(db, { ops, privacy, repo, commands, stripe, documents, outbox, support, viewLog, paymentEnv, demo, clock, appUrl, sendNow: hooks.sendNow });
 
   function openAccess(s, body) {
+    // Fulfilling a booking: the inventory.contact holders, with the booking's reference (privacy.open checks it).
+    if (body?.purpose === FULFIL) { need(ops, s, 'inventory.contact'); return privacy.open(s, body); }
     need(ops, s, 'access.open');
     // Opening a window needs the capability that the window unlocks for that kind of record.
     if (body?.subjectKind === 'tenant') need(ops, s, 'tenants.detail');
     if (body?.subjectKind === 'landlord') need(ops, s, 'landlords.detail');
     return privacy.open(s, body || {});
   }
-  return { data, privacy, notes, landlords, tenants, support, health, jobs: J, approvals, dashboard, tenancies, search, openAccess, purposes: PURPOSES };
+  return { data, privacy, notes, landlords, tenants, support, health, jobs: J, approvals, dashboard, tenancies, search, requests, openAccess, purposes: PURPOSES };
 }
 
 // Routes. `sroute` is app.js's staff route helper (admin host only, staff session attached).
@@ -112,6 +120,22 @@ export function mountAdmin({ sroute, A }) {
   sroute('GET', '/api/v1/ops/health', ({ staff: s }) => A.health.view(s));
   sroute('GET', '/api/v1/ops/tenancies', ({ staff: s, url }) => A.tenancies.list(s, url.searchParams));
   sroute('GET', '/api/v1/ops/find', ({ staff: s, url }) => A.search.find(s, url.searchParams.get('q')));
+  // Inventory & repairs (Founder request, 31 Dec 2026).
+  const R = A.requests;
+  if (!R) return;
+  sroute('GET', '/api/v1/ops/requests', ({ staff: s, url }) => R.list(s, url.searchParams));
+  sroute('GET', '/api/v1/ops/requests/:id', ({ staff: s, params }) => R.detail(s, params.id));
+  sroute('GET', '/api/v1/ops/requests/:id/landlord-contact', ({ staff: s, params }) => R.landlordContact(s, params.id));
+  sroute('GET', '/api/v1/ops/requests/:id/tenant-contact', ({ staff: s, params }) => R.tenantContact(s, params.id));
+  sroute('GET', '/api/v1/ops/requests/:id/files/:doc', ({ staff: s, params }) => R.file(s, params.id, params.doc));
+  sroute('POST', '/api/v1/ops/requests/:id/acknowledge', ({ staff: s, params, body }) => R.acknowledge(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/assign', ({ staff: s, params, body }) => R.assign(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/schedule', ({ staff: s, params, body }) => R.schedule(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/start', ({ staff: s, params, body }) => R.start(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/complete', ({ staff: s, params, body }) => R.complete(s, params.id, body), { bodyLimit: 7 * 1024 * 1024 });
+  sroute('POST', '/api/v1/ops/requests/:id/cancel', ({ staff: s, params, body }) => R.cancel(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/link-conversation', ({ staff: s, params, body }) => R.link(s, params.id, body));
+  sroute('POST', '/api/v1/ops/requests/:id/conversation', ({ staff: s, params, body }) => R.converse(s, params.id, body), { bodyLimit: 16 * 1024 });
 }
 
 // The customer's side of support, on the app host (landlord and tenant sessions): Help → Contact RentWatch.
@@ -131,4 +155,6 @@ export const WRITE_ROUTES = [
   'POST /api/v1/ops/conversations', 'POST /api/v1/ops/conversations/:id/reply', 'POST /api/v1/ops/conversations/:id/note', 'POST /api/v1/ops/conversations/:id/assign',
   'POST /api/v1/ops/conversations/:id/status', 'POST /api/v1/ops/conversations/:id/priority', 'POST /api/v1/ops/conversations/:id/tags', 'POST /api/v1/ops/conversations/:id/escalate',
   'POST /api/v1/ops/approvals/:id/decide',
+  'POST /api/v1/ops/requests/:id/acknowledge', 'POST /api/v1/ops/requests/:id/assign', 'POST /api/v1/ops/requests/:id/schedule', 'POST /api/v1/ops/requests/:id/start',
+  'POST /api/v1/ops/requests/:id/complete', 'POST /api/v1/ops/requests/:id/cancel', 'POST /api/v1/ops/requests/:id/link-conversation', 'POST /api/v1/ops/requests/:id/conversation',
 ];

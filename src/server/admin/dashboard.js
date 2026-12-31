@@ -23,9 +23,10 @@ export const DEFINITIONS = {
   urgentCases: 'P0 and P1 cases with no owner, in the queues you work.',
   approvals: 'Two-person actions waiting for a second person.',
   system: 'The worst status of the System → Health components. “No data” means nothing to measure yet.',
+  newRequests: 'Inventory bookings and repair requests that are paid for and not yet acknowledged (Inventory & repairs). Small print: how many are past their acknowledge target (urgent repairs 4 staffed hours, others 1 staffed day).',
 };
 
-export function makeDashboard(db, { ops, data, support, health, approvals, demo = false, clock }) {
+export function makeDashboard(db, { ops, data, support, health, approvals, demo = false, clock, requests = () => null }) {
   const t = () => clock();
   const n = (sql, ...a) => Number(db.get(sql, ...a)?.n || 0);
   // Each tile in its own try: an error shows on that tile only.
@@ -67,7 +68,7 @@ export function makeDashboard(db, { ops, data, support, health, approvals, demo 
     return { tiles, testAccounts: testCount, includeTest };
   }
 
-  function service(s, sup) {
+  function service(s, sup, req) {
     const tiles = [];
     const readonly = (Array.isArray(s.roles) ? s.roles : String(s.roles).split(',')).every(r => r === 'readonly');
     if (sup) {
@@ -78,13 +79,14 @@ export function makeDashboard(db, { ops, data, support, health, approvals, demo 
     let q = null;
     try { q = readonly ? null : ops.queue(s, {}); } catch { q = null; }
     if (q?.cases) tiles.push(tile('urgentCases', 'Urgent cases, unassigned', () => ({ value: q.cases.filter(c => !c.owner && ['P0', 'P1'].includes(c.priority)).length, bad: true })));
+    if (req) tiles.push(tile('newRequests', 'Bookings waiting to be acknowledged', () => ({ value: req.any ? req.new : null, note: req.any ? `${req.late} past target` : null, bad: req.late > 0 })));
     if (!readonly) tiles.push(tile('approvals', 'Waiting for a second person', () => ({ value: n(`SELECT COUNT(*) AS n FROM ops_actions WHERE status = 'pending'`) })));
     tiles.push(tile('system', 'System status', () => ({ value: health.overall(), word: true })));
     return { tiles, queue: q };
   }
 
   // One list, each record once. Order: errors first (late, failed, down), then warnings, oldest first.
-  function attention(s, { includeTest, sup, queue }) {
+  function attention(s, { includeTest, sup, queue, req }) {
     const now = t(), items = [], seen = new Set();
     const add = (key, it) => { if (seen.has(key)) return; seen.add(key); items.push({ key, ...it }); };
     // Support conversations: late, due within 2 hours, or new and unassigned.
@@ -100,6 +102,8 @@ export function makeDashboard(db, { ops, data, support, health, approvals, demo 
       add(`case:${c.id}`, { kind: 'case', caseId: c.id, tone: late || c.priority === 'P0' ? 'error' : 'warning', at: c.dueAt, atKind: 'due', title: c.title,
         why: late ? 'Case past its target' : urgent ? `${c.priority} case with no owner` : 'Case due within 2 hours', detail: `${c.team} · ${c.priority}`, href: '#support' });
     }
+    // Inventory and repair bookings: new and not acknowledged (late after the target), or past their visit date.
+    for (const r of req?.items || []) add(r.key, r);
     // Approvals this person can decide.
     if (approvals) for (const a of approvals.list(s).items.filter(x => x.canDecide)) add(`action:${a.id}`, { kind: 'approval', tone: 'warning', at: a.requestedAt, title: a.sentence, why: 'Waiting for your approval', detail: `Asked by ${a.requestedBy}`, href: '#support/approvals' });
     // Seat payments (charge on activation): every one waiting for the bank, and failed ones on tenancies still in draft.
@@ -146,11 +150,13 @@ export function makeDashboard(db, { ops, data, support, health, approvals, demo 
     need(ops, s, 'dashboard.read');
     const includeTest = query.test === 'include';
     const sup = support.attention(s);
-    const svc = service(s, sup);
+    let req = null;
+    try { req = requests()?.attention(s, { includeTest }) || null; } catch { req = null; }
+    const svc = service(s, sup, req);
     const out = {
       business: can(s, 'landlords.list') ? business(s, { includeTest }) : null,
       service: { tiles: svc.tiles },
-      attention: attention(s, { includeTest, sup, queue: svc.queue }),
+      attention: attention(s, { includeTest, sup, queue: svc.queue, req }),
       queue: !!svc.queue?.cases,
       mine: (svc.queue?.cases || []).filter(c => c.owner === s.id),
       demo,

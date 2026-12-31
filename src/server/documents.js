@@ -34,7 +34,9 @@ export function makeDocuments(db, repo, { outbox } = {}) {
   const list = (tid, { tenant = false } = {}) =>
     db.all(`SELECT id, kind, name, mime, size, status, uploaded_by, created_at, notified_at FROM documents WHERE tenancy_id = ? ${tenant ? `AND status = 'current' AND (kind IN (${TENANT_KINDS.map(k => `'${k}'`).join(',')}) OR kind LIKE 'repairphoto-%')` : ''} ORDER BY created_at DESC`, tid).map(meta);
 
-  function upload(user, tid, body) {
+  // `byRentWatch`: RentWatch staff attach the report of an inventory RentWatch carried out (admin Inventory & repairs);
+  // the tenant's notice then says RentWatch added it, not their landlord.
+  function upload(user, tid, body, { byRentWatch = false } = {}) {
     const kind = String(body.kind || '');
     if (!docLabel(kind)) throw bad('Choose which document this is.');
     const raw = String(body.data || '').replace(/^data:[^,]*,/, '');
@@ -59,9 +61,10 @@ export function makeDocuments(db, repo, { outbox } = {}) {
       // notifications, and by email unless contact is paused or restricted.
       if (forTenant && t.status === 'active') {
         const title = `${label} ${replaced ? 'updated' : 'added'}`;
+        const who = byRentWatch ? 'RentWatch has' : 'Your landlord has';
         const body = replaced
-          ? `Your landlord has replaced the ${label.toLowerCase()} with a new version (${name}). Open it in RentWatch under Your documents. Tell your landlord if anything in it is wrong.`
-          : `Your landlord has added the ${label.toLowerCase()} (${name}). Open it in RentWatch under Your documents. Tell your landlord if anything in it is wrong.`;
+          ? `${who} replaced the ${label.toLowerCase()} with a new version (${name}). Open it in RentWatch under Your documents. Tell your landlord if anything in it is wrong.`
+          : `${who} added the ${label.toLowerCase()} (${name}). Open it in RentWatch under Your documents. Tell your landlord if anything in it is wrong.`;
         (t.notices = t.notices || []).push({ id: uid(), kind: 'document', title, body, t: now(), read: false, doc: id });
         if (t.tenant.email && !contactRestricted(t)) outbox?.enqueue({ orgId: t.orgId, tid, kind: 'document', channel: 'email', recipient: t.tenant.email, subject: title, body, dedupe: 'doc:' + id });
         db.run(`UPDATE documents SET notified_at = ? WHERE id = ?`, now(), id);

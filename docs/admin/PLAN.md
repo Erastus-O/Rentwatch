@@ -989,3 +989,55 @@ conversations (D5) is recorded as proposed and its sweep does nothing until the 
   Analytics page, Finance tabs, account status (D3), exports (D4), Developers and Investors on the list contract.
 - Legal: support conversations are new processing. The privacy notice lines the CLO needs to add are listed in the CTO's
   Session B report (company records); no legal text was edited.
+
+**Inventory & repairs: built on the staging branch, 31 December 2026 (CTO).** Founder request (31 Dec 2026): "an
+Inventory section where I can receive inventory and repair requests, including the landlord contact details". Not
+deployed. Nothing about what landlords are promised changes: the clerk and tradespeople stay FICTIONAL panel names and the
+terms (B7) still say nobody visits during the pilot; every booking page says so.
+
+- Navigation: **Inventory & repairs** after Tenants (`#inventory`, `#inventory/<inv_|rep_ id>`), for `inventory.read`.
+- Capabilities (D1: "ops" is rent + support): `inventory.read` support, rent, finance, manager; `inventory.manage`
+  support, rent, manager; `inventory.contact` support, rent, manager (owner holds all). Finance reads payment states and
+  approves refunds but sees no contact details and changes nothing; reviewer, verification, engineering, compliance and
+  readonly have no access.
+- Data: bookings stay in the tenancy document (`t.inventories`, `t.repairs`); RentWatch's own handling is in the new
+  table `service_requests` (stage new → acknowledged → scheduled → in progress, assignee, acknowledged/scheduled/started
+  times, linked conversation, rev). Completed, cancelled, closed and payment come from the tenancy document.
+  Statuses shown: New, Acknowledged, Scheduled, In progress, Completed, Cancelled, Closed by landlord, Awaiting payment,
+  With the landlord (a tenant's report not yet booked, or a quote awaiting the landlord's decision).
+- Server: `src/server/admin/requests.js`. Routes: `GET requests` (list contract; filters status (default open), kind,
+  type, urgency, payment, assignee, sla, when, from, to, landlord, test; search reference, address, postcode, landlord;
+  sorts visit (default), received, ack_due, landlord, status; plus `summary` counts), `GET requests/:id`,
+  `GET requests/:id/{landlord-contact,tenant-contact}`, `GET requests/:id/files/:doc`,
+  `POST requests/:id/{acknowledge,assign,schedule,start,complete,cancel,link-conversation,conversation}` (writes take
+  `rev`; stale gives 409). Every read and change writes `ops_audit`.
+- Acknowledge target (proposed, staffed hours as the support inbox): urgent repairs 4 staffed hours, everything else
+  1 staffed day, from when the booking is paid. Needs attention: new and not acknowledged (warning; error once late) and
+  open bookings whose visit date has passed. Service tile: "Bookings waiting to be acknowledged" (small print: past target).
+  Staff notification is the Dashboard only: there is no staff email mechanism to reuse, so none was invented.
+- Privacy: rows carry no email or phone. The landlord's name, business, email and phone open with a purpose window; a new
+  purpose `service_fulfilment` ("inventory or repair booking") is prefilled with the booking's reference, so it's one
+  click. It needs `inventory.contact`, its reference must be a booking of that record, and its window unlocks only the
+  booking's contact routes (never Landlords → contact or a tenant's rent account). Managers can open it although they
+  lack `access.open`. The tenant's contact is offered only where the tenant lets the visitor in and while the booking is
+  open, behind the same prompt, and writes the tenant's audit log ("Opened your details (inventory or repair booking)");
+  so does opening a tenant's repair photo. The `sensitive_access` CHECK is widened on start (Postgres: constraint
+  replaced once; SQLite: table rebuilt) and in `db/postgres-schema.sql`.
+- Actions: confirm the landlord's slot (landlord emailed) or move it with a reason (landlord emailed; tenant told as the
+  booking flow does; history kept in the booking); mark in progress; complete (inventory: `completeInventory` plus an
+  optional report file through the documents module, the tenant's notice says "RentWatch has added"; repair:
+  `recordRepairVisit`, fixed or a quote); cancel with a reason (`cancelInventory` / `cancelRepair` with `byStaff`: a paid
+  booking becomes `refund_requested`, whatever the day, and a two-person `booking_refund` action is raised for the
+  `refund` approvers, finance or reviewer). On approval: no payment intent (simulated) → recorded refunded; Stripe
+  payment with the `refunds` switch off or not test mode → "approved, not sent"; switch on in test mode → the same
+  `stripe.refund(intent, amount, { key })` the landlord's cancel uses. A refusal marks it `refund_refused` (new
+  `onRejected` hook in `ops.onApproved`). Landlord emails go through the outbox (kind `serviceRequest`, transactional).
+  Notes use `staff_notes` with subject `request:<id>`; a conversation can be linked by reference (same landlord only) or
+  started from the booking (`support.startWith`: a staff message in the landlord's Help and by email).
+- Console: `web/admin/sections/inventory.jsx` (figure tiles, views, list, booking page with the landlord panel first on
+  narrow screens, purpose prompt prefilled, tenant access panel, files, history, notes, conversation, forms).
+  The landlord's app shows the new payment states (`web/inventory.jsx`, `web/repairs.jsx`).
+- Tests: `test/admin-inventory.test.js` (9 tests); the P1-13 audit walk covers the 8 new write routes; nav and role
+  expectations updated. `npm test` and `npm run test:pg`: 544 tests, 540 pass, 4 skipped.
+- Legal: staff handling bookings, seeing the landlord's contact details for them and the new purpose are not in the
+  privacy notice yet; lines for the CLO are in the CTO's report (company records). No legal text was edited.

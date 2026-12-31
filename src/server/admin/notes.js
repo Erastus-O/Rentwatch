@@ -13,13 +13,13 @@ CREATE INDEX IF NOT EXISTS staff_notes_subject ON staff_notes(subject_kind, subj
 `;
 export const NOTE_MAX = 2000;
 // Who may read the notes of each kind of record: the same people who may open the record.
-const DETAIL_CAP = { landlord: 'landlords.detail', tenant: 'tenants.detail' };
+const DETAIL_CAP = { landlord: 'landlords.detail', tenant: 'tenants.detail', request: 'inventory.read' };
 
 export function makeNotes(db, { ops, exists, clock = now }) {
   db.exec(SCHEMA);
   const parse = subject => {
     const [kind, ...rest] = String(subject || '').split(':'), id = rest.join(':');
-    if (!DETAIL_CAP[kind] || !id) throw bad('Name the record as landlord:<id> or tenant:<id>.');
+    if (!DETAIL_CAP[kind] || !id) throw bad('Name the record as landlord:<id>, tenant:<id> or request:<id>.');
     return { kind, id };
   };
   const names = () => Object.fromEntries(db.all('SELECT id, name FROM staff').map(x => [x.id, x.name]));
