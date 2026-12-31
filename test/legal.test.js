@@ -9,10 +9,10 @@ import { TERMS_VERSION } from '../src/shared/domain.js';
 import { parse, render, headings, slug } from '../web/site/markdown.js';
 
 const DOCS = ['terms', 'privacy', 'cookies'];
-// Terms and privacy are 0.7 (release v0.7, admin platform Phase 1: Help and the support inbox, staff purpose-bound
-// access, staff notes, last seen); the cookies notice stays 0.5 (no new cookies or storage for customers). Dated 31 December 2026, the planned release day:
+// Terms and privacy are 0.8 (release v0.8, admin Inventory & repairs: staff handle inventory and repair bookings, the
+// fulfilment purpose, full refund when RentWatch cancels; v0.7 was admin Phase 1); the cookies notice stays 0.5 (no new cookies or storage for customers). Dated 31 December 2026, the planned release day:
 // if the release moves, change every date together (web/site/legal/*.md, web/access.jsx and DATE below).
-const VERSION = { terms: '0.7', privacy: '0.7', cookies: '0.5' };
+const VERSION = { terms: '0.8', privacy: '0.8', cookies: '0.5' };
 const DATE = '31 December 2026';
 const text = name => readFileSync(new URL(`../web/site/legal/${name}.md`, import.meta.url), 'utf8');
 const html = (src, prefix) => renderToStaticMarkup(render(parse(src, prefix)));
@@ -21,11 +21,11 @@ let env;
 before(async () => { env = await start(); });
 after(() => env.close());
 
-test('sign-up records acceptance of terms version 0.7', async () => {
-  assert.equal(TERMS_VERSION, '0.7');
+test('sign-up records acceptance of terms version 0.8', async () => {
+  assert.equal(TERMS_VERSION, '0.8');
   const c = env.client();
   assert.equal((await c.post('/api/auth/signup', { name: 'Lee Terms', email: 'lee.terms@example.com', password: 'long-password-1', terms: true, privacy: true })).status, 200);
-  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.7');
+  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.8');
 });
 
 test('the published documents carry their version, say they are a pilot, and carry only public text', () => {
@@ -84,4 +84,16 @@ test('the privacy notice names every staff purpose the tenant can see in their a
   assert.ok(t.includes('That access ends after 30 minutes'));
   assert.ok(t.includes(`"${STAFF_LABEL}", with the reason, for example "Opened your details (${PURPOSES.customer_request})"`));
   assert.match(t, /Support conversations with us[^\n]*not yet automatic/, 'support retention is stated as not yet automatic while the sweep is off');
+});
+
+test('the privacy notice and terms cover admin Inventory & repairs (fulfilment purpose, tenant view-log lines, refunds; CLO, 31 Dec 2026)', async () => {
+  const { FULFIL_LABEL } = await import('../src/server/admin/privacy.js');
+  const t = text('privacy'), terms = text('terms');
+  assert.ok(t.includes(`or an ${FULFIL_LABEL} (with its reference)`), 'the fulfilment purpose is named among the staff purposes');
+  assert.ok(t.includes(`"Opened your details (${FULFIL_LABEL})"`), 'the tenant view-log line for contact details');
+  assert.ok(t.includes(`"Opened your repair photo (${FULFIL_LABEL})"`), 'the tenant view-log line for a repair photo');
+  assert.match(t, /the tenant's only when the tenant is the one who lets the visitor in/);
+  assert.match(terms, /No one will visit, and no real payment is taken\./, 'B7 still says nobody visits during the pilot');
+  assert.match(terms, /If we cancel a booking, we refund what you paid for it in full, whatever the day\./);
+  assert.match(terms, /If you cancel on the day of the visit, the fee for that visit is kept\./);
 });

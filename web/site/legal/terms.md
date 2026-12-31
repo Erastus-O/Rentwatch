@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.7 · Last updated 31 December 2026
+Version 0.8 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -14,7 +14,7 @@ RentWatch is run by [LEGAL ENTITY NAME], a company registered in England and Wal
 
 You can contact us at support@rentwatch.org.uk. Emails we send come from noreply@rentwatch.org.uk; that address does not receive replies.
 
-Landlords and tenants can also write to us from Help in the app. We reply there and by email. To keep support working for everyone, we limit how many conversations and messages each account can send in a day or an hour, and the app tells you if you reach a limit. RentWatch support is not an emergency service: if you or someone else is in danger, call 999.
+Landlords and tenants can also write to us from Help in the app. We reply there and by email. We may also write to you there first, for example about a booking, and email you a copy. To keep support working for everyone, we limit how many conversations and messages each account can send in a day or an hour, and the app tells you if you reach a limit. RentWatch support is not an emergency service: if you or someone else is in danger, call 999.
 
 ### 2. What these terms cover
 
@@ -234,6 +234,16 @@ Your current tenants can also see your live adverts in the app, in their Marketp
 ### B7. Inventories and repairs (Premium): try only during the pilot
 
 During the pilot, booking an inventory or a repair in RentWatch is for trying the feature only. The clerks and contractors shown are examples, not real businesses. No one will visit, and no real payment is taken. Arrange real inventories and repairs yourself.
+
+Our staff see the inventories and repair visits you book, and may contact you about them by email or under Help. We may confirm a booking, move its date or time, or cancel it. If we move or cancel it, we tell you why, and we tell your tenant where it affects them.
+
+**Cancelling a booking.**
+
+- If you cancel before the day of the visit, we refund what you paid for it in full.
+- If you cancel on the day of the visit, the fee for that visit is kept.
+- If we cancel a booking, we refund what you paid for it in full, whatever the day.
+
+During the pilot, no real payment is taken, so no real money is refunded. This does not affect your rights as a consumer.
 
 ### B8. Rent payments
 
