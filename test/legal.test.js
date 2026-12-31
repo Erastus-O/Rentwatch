@@ -9,10 +9,10 @@ import { TERMS_VERSION } from '../src/shared/domain.js';
 import { parse, render, headings, slug } from '../web/site/markdown.js';
 
 const DOCS = ['terms', 'privacy', 'cookies'];
-// Terms and privacy are 0.6 (release v0.6: charge on activation, processing fees by plan and method, the tenant's
-// Marketplace); the cookies notice is 0.5 (the loading-shell storage). Dated 31 December 2026, the planned release day:
+// Terms and privacy are 0.7 (release v0.7, admin platform Phase 1: Help and the support inbox, staff purpose-bound
+// access, staff notes, last seen); the cookies notice stays 0.5 (no new cookies or storage for customers). Dated 31 December 2026, the planned release day:
 // if the release moves, change every date together (web/site/legal/*.md, web/access.jsx and DATE below).
-const VERSION = { terms: '0.6', privacy: '0.6', cookies: '0.5' };
+const VERSION = { terms: '0.7', privacy: '0.7', cookies: '0.5' };
 const DATE = '31 December 2026';
 const text = name => readFileSync(new URL(`../web/site/legal/${name}.md`, import.meta.url), 'utf8');
 const html = (src, prefix) => renderToStaticMarkup(render(parse(src, prefix)));
@@ -21,11 +21,11 @@ let env;
 before(async () => { env = await start(); });
 after(() => env.close());
 
-test('sign-up records acceptance of terms version 0.6', async () => {
-  assert.equal(TERMS_VERSION, '0.6');
+test('sign-up records acceptance of terms version 0.7', async () => {
+  assert.equal(TERMS_VERSION, '0.7');
   const c = env.client();
   assert.equal((await c.post('/api/auth/signup', { name: 'Lee Terms', email: 'lee.terms@example.com', password: 'long-password-1', terms: true, privacy: true })).status, 200);
-  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.6');
+  assert.equal(env.app.deps.db.get('SELECT terms_version FROM users WHERE email = ?', 'lee.terms@example.com').terms_version, '0.7');
 });
 
 test('the published documents carry their version, say they are a pilot, and carry only public text', () => {
@@ -73,4 +73,15 @@ test('the tenant\'s "Is this you?" acceptance line confirms 18 or over (terms A4
   const src = readFileSync(new URL('../web/access.jsx', import.meta.url), 'utf8');
   const isThisYou = src.slice(src.indexOf('title="Is this you?"'), src.indexOf('title="Is this you?"') + 1500);
   assert.match(isThisYou, /you confirm you are 18 or over, accept the/);
+});
+
+test('the privacy notice names every staff purpose the tenant can see in their audit log (admin Phase 1; CLO, 31 Dec 2026)', async () => {
+  const { PURPOSES, WINDOW_MS } = await import('../src/server/admin/privacy.js');
+  const { STAFF_LABEL } = await import('../src/server/views.js');
+  const t = text('privacy');
+  for (const label of Object.values(PURPOSES)) assert.ok(t.includes(label), `privacy notice names the purpose "${label}"`);
+  assert.equal(WINDOW_MS, 30 * 60e3);
+  assert.ok(t.includes('That access ends after 30 minutes'));
+  assert.ok(t.includes(`"${STAFF_LABEL}", with the reason, for example "Opened your details (${PURPOSES.customer_request})"`));
+  assert.match(t, /Support conversations with us[^\n]*not yet automatic/, 'support retention is stated as not yet automatic while the sweep is off');
 });

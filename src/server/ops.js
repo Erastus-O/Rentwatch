@@ -55,11 +55,17 @@ CREATE TABLE IF NOT EXISTS ops_actions (
   result TEXT, created_at INTEGER NOT NULL, decided_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS ops_audit (
-  id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT
+  id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT,
+  purpose TEXT, subject_kind TEXT
 );
+CREATE INDEX IF NOT EXISTS ops_audit_target ON ops_audit(target, at);
+CREATE INDEX IF NOT EXISTS ops_audit_actor ON ops_audit(actor, at);
 `;
 
-export const STAFF_ROLES = ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance'];
+// The eight working roles, plus (Founder decision D1, 31 Dec 2026, docs/admin/PLAN.md) `owner`, who holds every capability
+// but still can't approve their own two-person request, and `readonly`, who sees counts and masked lists only and can
+// never act. Capabilities per role: src/server/admin/policy.js.
+export const STAFF_ROLES = ['support', 'rent', 'verification', 'finance', 'reviewer', 'engineering', 'manager', 'compliance', 'owner', 'readonly'];
 export const CASE_STATUSES = ['new', 'assigned', 'in_review', 'waiting', 'resolved', 'closed'];
 export const TEAMS = ['support', 'rent', 'payments', 'finance', 'developers', 'investors', 'controls'];
 // Which staff roles work which team's queue. Managers see workload summaries, not case contents, by default.
@@ -114,12 +120,15 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   // Authenticator columns, for staff tables made before they existed (SQLite files, the first Supabase schema).
   for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) { try { db.exec(`ALTER TABLE staff ADD COLUMN ${c}`); } catch { /* already there */ } }
   try { db.exec('ALTER TABLE staff_sessions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0'); } catch { /* already there */ }
-  const audit = (actor, action, target, detail, correlation) => db.run('INSERT INTO ops_audit (id, at, actor, action, target, detail, correlation) VALUES (?,?,?,?,?,?,?)', uid(), clock(), actor, action, target || null, detail ? String(detail).slice(0, 500) : null, correlation || null);
+  // The purpose of a sensitive read and the kind of record it touched (admin plan, section 3.7).
+  for (const c of ['purpose TEXT', 'subject_kind TEXT']) { try { db.exec(`ALTER TABLE ops_audit ADD COLUMN ${c}`); } catch { /* already there */ } }
+  const audit = (actor, action, target, detail, correlation, { purpose = null, subjectKind = null } = {}) => db.run('INSERT INTO ops_audit (id, at, actor, action, target, detail, correlation, purpose, subject_kind) VALUES (?,?,?,?,?,?,?,?,?)', uid(), clock(), actor, action, target || null, detail ? String(detail).slice(0, 500) : null, correlation || null, purpose, subjectKind);
   const event = (caseId, actor, kind, text, vis = 'internal') => db.run('INSERT INTO case_events (id, case_id, at, actor, kind, text, vis) VALUES (?,?,?,?,?,?,?)', uid(), caseId, clock(), actor, kind, String(text).slice(0, 2000), vis);
 
   /* ---------- staff ---------- */
   const rolesOf = s => String(s.roles).split(',').filter(Boolean);
-  const has = (s, ...roles) => rolesOf(s).some(r => roles.includes(r));
+  // `owner` holds every working role; `readonly` holds none of them.
+  const has = (s, ...roles) => rolesOf(s).includes('owner') || rolesOf(s).some(r => roles.includes(r));
   async function addStaff({ name, email, password, roles }, by = 'system') {
     const rs = [...new Set(roles)].filter(r => STAFF_ROLES.includes(r));
     if (!rs.length) throw bad(`Give at least one role: ${STAFF_ROLES.join(', ')}.`);
@@ -397,7 +406,8 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   }
   // The approver must hold an approving role and must not be the requester. If nobody else is available the item
   // simply stays pending.
-  async function approve(s, id, decision = 'approved') {
+  // `note`: the approver's reason (required for a refusal from the console; kept with the decision and in the audit).
+  async function approve(s, id, decision = 'approved', note = '') {
     requireStaff(s);
     const a = db.get('SELECT * FROM ops_actions WHERE id = ?', id);
     if (!a) throw notFound();
@@ -405,9 +415,10 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
     if (a.requested_by === s.id) { audit(s.id, 'action.self_approval.denied', id); throw new HttpError(403, 'You can not approve your own request. A second authorised person must approve it.'); }
     if (!has(s, ...twoPerson[a.kind])) throw new HttpError(403, `Approving ${a.kind.replace('_', ' ')} needs one of: ${twoPerson[a.kind].join(', ')}.`);
     if (decision !== 'rejected' && prechecks[a.kind]) await prechecks[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id });
-    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id); audit(s.id, 'action.reject', id); return { id, status: 'rejected' }; }
+    const why = String(note || '').trim().slice(0, 500);
+    if (decision === 'rejected') { db.run(`UPDATE ops_actions SET status = 'rejected', approved_by = ?, decided_at = ?, result = ? WHERE id = ?`, s.id, clock(), why ? JSON.stringify({ reason: why }) : null, id); audit(s.id, 'action.reject', id, `${a.kind}${why ? ` · ${why}` : ''}`); return { id, status: 'rejected' }; }
     db.run(`UPDATE ops_actions SET status = 'approved', approved_by = ?, decided_at = ? WHERE id = ?`, s.id, clock(), id);
-    audit(s.id, 'action.approve', id, a.kind);
+    audit(s.id, 'action.approve', id, `${a.kind}${why ? ` · ${why}` : ''}`);
     if (a.kind === 'switch_on') { const p = JSON.parse(a.payload); writeSwitch(p.key, true, s.id, a.reason); }
     let result = null, status = 'done';
     try { if (handlers[a.kind]) result = await handlers[a.kind](JSON.parse(a.payload), { requestedBy: a.requested_by, approvedBy: s.id }); }
@@ -432,5 +443,5 @@ export function makeOps(db, { clock = now, demo = false, sealer = { seal: x => x
   }
 
   return { demo, extend, canSeeTeam, addStaff, signIn, confirmMfa, session, signOut, changePassword, requestReset, resetInfo, resetPassword, requireStaff, has, openCase, viewCase, queue, claim, review, handoff, acceptHandoff, wait, note, resolve, close, reopen,
-    setProviderPending, isOn, pause, switches, request, requestFor, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)) };
+    setProviderPending, isOn, pause, switches, request, requestFor, approve, onApproved, actions, scorecard, audit, event, getCase: id => caseRow(getCase(id)), approvers: twoPerson };
 }

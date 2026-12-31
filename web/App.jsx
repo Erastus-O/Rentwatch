@@ -21,6 +21,7 @@ import { Settings } from './settings.jsx';
 import { Dashboard } from './dashboard.jsx';
 import { Tenants } from './tenants.jsx';
 import { Bookings } from './bookings.jsx';
+import { Help } from './help.jsx';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -28,7 +29,7 @@ export const useApp = () => useContext(Ctx);
 // The tenant's Applications page exists only when the server has Lettings on ('full' in demo mode, or 'applications'
 // where released); otherwise its hash falls back. The landlord's old #lettings links open Bookings (Founder, 29 Dec 2026),
 // on its Applications tab where Lettings runs.
-const NAV = [...PAGES, ...TENANT_PAGES, ['applications'], ['homes'], ['checks'], ['account']];
+const NAV = [...PAGES, ...TENANT_PAGES, ['applications'], ['homes'], ['checks'], ['account'], ['help']];
 const OLD_LETTINGS = { view: 'bookings', btab: 'applications', lapp: null };
 const ACCESS = ['signin', 'tenant', 'signup', 'invite'];
 // An invitation code from a link, waiting to be used (only then is the landlord told the link is for a tenant).
@@ -172,6 +173,8 @@ export function App() {
   else if (!S || joining) body = <Access />;
   // A tenant waiting for verification sees their Dashboard (tasks and the tenancy in brief) and the checks journey; the
   // server refuses everything else. Invited when the landlord's set-up finished, before the landlord confirmed the tenancy: nothing to show yet.
+  // Help → Contact RentWatch is open to every signed-in landlord and tenant, waiting ones included.
+  else if (ui.view === 'help') body = <Help />;
   else if (S.user.role === 'tenant' && S.tenancy?.setupWaiting) body = <><div className="top"><div><h1>Your tenancy at {S.tenancy.address}</h1><p className="sub">{S.tenancy.orgName}</p></div></div><Banner tone="info" title="Your landlord is finishing the set-up">Your rent account opens here once your landlord has confirmed the details of your tenancy. We’ll email you. There is nothing you need to do now.</Banner></>;
   else if (S.user.role === 'tenant') body = <TenantApp />;
   else {

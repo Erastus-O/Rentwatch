@@ -53,6 +53,8 @@ export function makeAuth(db) {
   function userForSession(token) {
     if (!token) return null;
     const r = db.get(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.revoked_at IS NULL`, sha256(token), now());
+    // "Last active" for staff (admin Landlords and Tenants): written at most once an hour per person.
+    if (r && !(r.last_seen_at > now() - 36e5)) { db.run('UPDATE users SET last_seen_at = ? WHERE id = ?', now(), r.id); r.last_seen_at = now(); }
     return r || null;
   }
   const endSession = token => token && db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(token));

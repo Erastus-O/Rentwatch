@@ -80,12 +80,13 @@ test('documents, the statement and receipts the landlord opens are logged by nam
 test('staff opening the tenancy or a case about it show as "RentWatch staff", never by name', async () => {
   D.db.run('DELETE FROM tenant_views');
   const morgan = await staffClient(DEMO_STAFF[0].email, DEMO_STAFF[0].password), jordan = await env.client().tenant();
+  assert.equal((await morgan.post('/api/v1/ops/access', { subjectKind: 'tenant', subjectId: tid, purpose: 'payment_investigation' })).status, 200);
   assert.equal((await morgan.get(`/api/v1/ops/tenancies/${tid}`)).status, 200);
   const c = D.ops.openCase({ key: 'viewlog:' + randomUUID(), type: 'support', team: 'support', priority: 'P3', title: 'Question about a receipt', reason: 'Synthetic test case', tenancyId: tid, actor: 'test' });
   assert.equal((await morgan.get(`/api/v1/cases/${c.id || c}`)).status, 200);
   const v = await viewsOf(jordan);
   assert.deepEqual(v.map(x => x.who), ['RentWatch staff', 'RentWatch staff']);
-  assert.deepEqual(v.map(x => x.what).sort(), ['Opened a case about your tenancy', 'Opened your tenancy details']);
+  assert.deepEqual(v.map(x => x.what).sort(), ['Opened a case about your tenancy', 'Opened your details (payment investigation)']);
   const all = JSON.stringify((await jordan.get('/api/state')).data);
   assert.ok(!all.includes(DEMO_STAFF[0].name), 'the staff member’s name never reaches the tenant');
   assert.ok(rows(tid).every(r => r.actor_name === 'RentWatch staff'));

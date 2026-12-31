@@ -6,7 +6,7 @@ SET search_path TO rentwatch, extensions, public;
 -- core
 CREATE TABLE IF NOT EXISTS orgs (
   _rid BIGSERIAL,
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at BIGINT NOT NULL
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at BIGINT NOT NULL, is_test BIGINT NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS users (
   _rid BIGSERIAL,
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   terms_version TEXT, privacy_ack_at BIGINT,
   revoked_at BIGINT,
   created_at BIGINT NOT NULL,
-  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT
+  totp_secret TEXT, totp_pending TEXT, totp_step BIGINT, last_seen_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   _rid BIGSERIAL,
@@ -322,8 +322,11 @@ CREATE TABLE IF NOT EXISTS ops_actions (
 );
 CREATE TABLE IF NOT EXISTS ops_audit (
   _rid BIGSERIAL,
-  id TEXT PRIMARY KEY, at BIGINT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT
+  id TEXT PRIMARY KEY, at BIGINT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT, detail TEXT, correlation TEXT,
+  purpose TEXT, subject_kind TEXT
 );
+CREATE INDEX IF NOT EXISTS ops_audit_target ON ops_audit(target, at);
+CREATE INDEX IF NOT EXISTS ops_audit_actor ON ops_audit(actor, at);
 
 -- collections
 CREATE TABLE IF NOT EXISTS receiving_accounts (
@@ -778,6 +781,58 @@ CREATE TABLE IF NOT EXISTS tv_deliveries (
 );
 CREATE INDEX IF NOT EXISTS tv_deliveries_tenancy ON tv_deliveries(tenancy_id, at);
 
+-- adminAccess
+CREATE TABLE IF NOT EXISTS sensitive_access (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('customer_request','payment_investigation','safeguarding','legal_request','fraud_check','quality_check')),
+  ref TEXT, note TEXT, at BIGINT NOT NULL, expires_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sensitive_access_live ON sensitive_access(staff_id, subject_kind, subject_id, expires_at);
+
+-- adminNotes
+CREATE TABLE IF NOT EXISTS staff_notes (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, text TEXT NOT NULL,
+  pinned BIGINT NOT NULL DEFAULT 0, author TEXT NOT NULL, created_at BIGINT NOT NULL, deleted_at BIGINT, deleted_by TEXT
+);
+CREATE INDEX IF NOT EXISTS staff_notes_subject ON staff_notes(subject_kind, subject_id, created_at);
+
+-- adminSupport
+CREATE TABLE IF NOT EXISTS support_conversations (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE,
+  channel TEXT NOT NULL CHECK (channel IN ('in_app','email','staff_logged')),
+  customer_kind TEXT NOT NULL CHECK (customer_kind IN ('landlord','tenant','developer','investor','visitor')),
+  user_id TEXT, org_id TEXT, tenancy_id TEXT, contact TEXT, contact_name TEXT, topic TEXT,
+  subject TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open','waiting_customer','waiting_us','solved','closed')),
+  priority TEXT NOT NULL DEFAULT 'P3', team TEXT NOT NULL DEFAULT 'support', assignee TEXT,
+  first_reply_due BIGINT, next_reply_due BIGINT, first_replied_at BIGINT, breached_at BIGINT,
+  solved_reason TEXT, case_id TEXT, previous_id TEXT, spam BIGINT NOT NULL DEFAULT 0,
+  rev BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, solved_at BIGINT, redacted_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS support_conv_queue ON support_conversations(status, team, next_reply_due);
+CREATE INDEX IF NOT EXISTS support_conv_user ON support_conversations(user_id, created_at);
+CREATE INDEX IF NOT EXISTS support_conv_org ON support_conversations(org_id, created_at);
+CREATE TABLE IF NOT EXISTS support_messages (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES support_conversations(id),
+  author_kind TEXT NOT NULL CHECK (author_kind IN ('customer','staff','system')), author_id TEXT,
+  vis TEXT NOT NULL CHECK (vis IN ('public','internal')), body TEXT NOT NULL, outbox_id TEXT, created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_messages_conv ON support_messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS support_tags (
+  _rid BIGSERIAL,conversation_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (conversation_id, tag));
+
+-- adminJobs
+CREATE TABLE IF NOT EXISTS job_runs (
+  _rid BIGSERIAL,
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, job TEXT NOT NULL, step TEXT NOT NULL, started_at BIGINT NOT NULL, finished_at BIGINT,
+  outcome TEXT CHECK (outcome IN ('ok','failed')), detail TEXT
+);
+CREATE INDEX IF NOT EXISTS job_runs_recent ON job_runs(job, started_at);
+CREATE INDEX IF NOT EXISTS job_runs_run ON job_runs(run_id);
+
 -- googleUsers
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
@@ -792,3 +847,9 @@ ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS method TEXT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee BIGINT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS app_fee BIGINT;
 ALTER TABLE collection_attempts ADD COLUMN IF NOT EXISTS fee_covered BIGINT;
+
+-- adminColumns (admin platform, Session A, 31 Dec 2026; the app also adds them on start)
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS is_test BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at BIGINT;
+ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS purpose TEXT;
+ALTER TABLE ops_audit ADD COLUMN IF NOT EXISTS subject_kind TEXT;

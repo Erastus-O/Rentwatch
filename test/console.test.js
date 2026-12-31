@@ -43,6 +43,9 @@ test('search: an exact email shows the record; a text search masks emails; nothi
 });
 
 test('a tenancy shows ledger, holds and delivery history with masked contact; a hold needs a second person to release', async () => {
+  // The rent account needs a purpose window first (admin plan 3.7): 428 without one.
+  assert.equal((await morgan.get(`/api/v1/ops/tenancies/${tid}`)).status, 428);
+  assert.equal((await morgan.post('/api/v1/ops/access', { subjectKind: 'tenant', subjectId: tid, purpose: 'payment_investigation' })).status, 200);
   const v = (await morgan.get(`/api/v1/ops/tenancies/${tid}`)).data;
   assert.ok(v.ledger.length && 'balance' in v && Array.isArray(v.deliveries));
   assert.match(v.tenant.email, /•••@/);

@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 0.6 · Last updated 31 December 2026
+Version 0.7 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details and some items in these terms are still being finalised, and we will update this page when they are.
 
@@ -13,6 +13,8 @@ RentWatch is a service for small private landlords in England and their tenants.
 RentWatch is run by [LEGAL ENTITY NAME], a company registered in England and Wales with company number [COMPANY NUMBER]. Our registered office is [REGISTERED OFFICE ADDRESS]. In these terms, "we", "us" and "our" mean that company. "You" means the person using RentWatch.
 
 You can contact us at support@rentwatch.org.uk. Emails we send come from noreply@rentwatch.org.uk; that address does not receive replies.
+
+Landlords and tenants can also write to us from Help in the app. We reply there and by email. To keep support working for everyone, we limit how many conversations and messages each account can send in a day or an hour, and the app tells you if you reach a limit. RentWatch support is not an emergency service: if you or someone else is in danger, call 999.
 
 ### 2. What these terms cover
 
@@ -67,7 +69,8 @@ You must not:
 - upload anything harmful, such as viruses, or anything you do not have the right to share;
 - try to get into accounts, data or parts of RentWatch you are not allowed to use;
 - test, probe or overload our systems, or copy RentWatch's data automatically (for example by scraping);
-- copy, sell or rebuild RentWatch or any part of it.
+- copy, sell or rebuild RentWatch or any part of it;
+- send abusive or threatening messages to our staff, or deliberately flood our support with messages.
 
 ### 7. What RentWatch is and is not
 
@@ -134,7 +137,7 @@ We may update these terms, for example when a pilot feature goes live or the law
 
 ### 13. Complaints
 
-If something goes wrong, email support@rentwatch.org.uk with "Complaint" in the subject line. Tell us what happened and what you would like us to do. We will acknowledge your complaint and aim to reply in full within 14 days. If we need longer, we will tell you why.
+If something goes wrong, email support@rentwatch.org.uk with "Complaint" in the subject line, or write to us from Help in the app and say it is a complaint. Tell us what happened and what you would like us to do. We will acknowledge your complaint and aim to reply in full within 14 days. If we need longer, we will tell you why.
 
 Complaints about how we use personal information are covered in our privacy notice.
 

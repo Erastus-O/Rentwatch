@@ -6,7 +6,7 @@ import { dirname } from 'node:path';
 export const SCHEMA = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS orgs (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at INTEGER NOT NULL
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT, created_at INTEGER NOT NULL, is_test INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   terms_version TEXT, privacy_ack_at INTEGER,
   revoked_at INTEGER,
   created_at INTEGER NOT NULL,
-  totp_secret TEXT, totp_pending TEXT, totp_step INTEGER
+  totp_secret TEXT, totp_pending TEXT, totp_step INTEGER, last_seen_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -258,7 +258,9 @@ export function openDb(file = ':memory:', { driver = null, url = null } = {}) {
     db.exec(SCHEMA);
     // Columns added after the first Supabase schema.
     db.exec('ALTER TABLE outbox ADD COLUMN IF NOT EXISTS provider_id TEXT');
-    for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT']) db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${c}`);
+    for (const c of ['totp_secret TEXT', 'totp_pending TEXT', 'totp_step BIGINT', 'last_seen_at BIGINT']) db.exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ${c}`);
+    // Admin platform (Session A, 31 Dec 2026): test accounts are left out of analytics.
+    db.exec('ALTER TABLE orgs ADD COLUMN IF NOT EXISTS is_test BIGINT NOT NULL DEFAULT 0');
     return db;
   }
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -295,6 +297,10 @@ function migrate(db) {
   const subCols = db.prepare(`PRAGMA table_info(subscriptions)`).all().map(c => c.name);
   const userCols = db.prepare(`PRAGMA table_info(users)`).all().map(c => c.name);
   for (const c of ['totp_secret', 'totp_pending', 'totp_step']) if (!userCols.includes(c)) db.exec(`ALTER TABLE users ADD COLUMN ${c} ${c === 'totp_step' ? 'INTEGER' : 'TEXT'}`);
+  // Admin platform (Session A, 31 Dec 2026): when a person was last seen (at most hourly), and test accounts.
+  if (!userCols.includes('last_seen_at')) db.exec('ALTER TABLE users ADD COLUMN last_seen_at INTEGER');
+  const orgCols = db.prepare(`PRAGMA table_info(orgs)`).all().map(c => c.name);
+  if (!orgCols.includes('is_test')) db.exec('ALTER TABLE orgs ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0');
   const obCols = db.prepare(`PRAGMA table_info(outbox)`).all().map(c => c.name);
   if (!obCols.includes('provider_id')) db.exec('ALTER TABLE outbox ADD COLUMN provider_id TEXT');
   if (!subCols.includes('plan')) db.exec('ALTER TABLE subscriptions ADD COLUMN plan TEXT');

@@ -24,6 +24,8 @@ import { makeSettings, notifyOwner } from './settings.js';
 import { makeStripe } from './stripe.js';
 import { makePayments } from './payments.js';
 import { makeOps } from './ops.js';
+import { makeAdmin, mountAdmin, mountSupportCustomer, makeJobs, sections as adminSections } from './admin/index.js';
+import { capabilities as staffCapabilities, can as staffCan } from './admin/policy.js';
 import { makeInvestments } from './investments.js';
 import { makeCollections, realAdapter, fakeAdapter } from './collections.js';
 import { makeWallet } from './wallet.js';
@@ -69,7 +71,8 @@ const STAFF_API = /^\/api\/v1\/(ops|cases)(\/|$)/;
 const ADMIN_FILES = new Set(['/admin', '/build/admin.js', '/build/admin.css']);
 const WEBHOOKS = ['/api/billing/webhook', '/api/payments/webhook', '/api/stripe/webhook', '/api/v1/webhooks/stripe/platform', '/api/v1/webhooks/stripe/connect', '/api/lettings/webhooks/sandbox'];
 // (Full journey: finishing or cancelling the tenant's own first-rent payment, which they start under /api/verification/.)
-const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/(password|contact)$|verification\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
+// Help → Contact RentWatch stays open too: someone waiting can always reach support.
+const TENANT_WHILE_VERIFYING = /^\/api\/(state|session|auth\/|account\/(password|contact)$|verification\/|support\/|payments\/[^/]+\/(cancel|demo-complete)$)/;
 // A tenant invited when the landlord's set-up finished (website /start, phase 2), whose tenancy the landlord hasn't
 // confirmed yet (no verification): they see only that their landlord is finishing the set-up.
 const setupWaiting = t => !!(t && t.status === 'draft' && t.fromOnboarding && !t.lettings && !t.verify?.required);
@@ -114,6 +117,26 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   const collections = makeCollections(db, repo, { adapter: collectionsAdapter || (stripe.enabled ? realAdapter(stripe, { publicUrl, secrets: stripeWebhookSecrets }) : fakeAdapter()), ops, outbox, env: paymentEnv, liveKey: /^(sk|rk)_live_/.test(stripeOpts?.secretKey || ''), feeCovered: orgId => feeCovered(billing.get(orgId)) });
   const investments = makeInvestments(db, { ops, outbox, publicUrl });
   const con = makeConsole(db, { ops, repo, collections, investments, outbox, viewLog });
+  // Admin platform sections (docs/admin/PLAN.md): Landlords, Tenants, notes and purpose windows. The hooks run the
+  // landlord's own rules (a verification email, a tenant invitation) for a staff action.
+  // Each scheduled step writes job_runs (src/server/schedule.js, src/server/admin/health.js).
+  const jobs = makeJobs(db, { clock: now, log });
+  const admin = makeAdmin(db, { ops, con, billing, outbox, viewLog, paymentEnv, demo, clock: now, sealer, jobs, log,
+    // Customers read staff replies in the app: the app's address (the website project's own address is not the app).
+    appUrl: process.env.APP_PUBLIC_URL || (/\/\/(app\.)?rentwatch\.org\.uk/.test(publicUrl) ? 'https://app.rentwatch.org.uk' : publicUrl || ''), hooks: {
+    sendNow: () => sendNow(),
+    resendVerification: user => {
+      const token = auth.issueToken('verify', user.id, 864e5);
+      outbox.enqueue({ orgId: user.org_id, kind: 'verify', channel: 'email', recipient: user.email, subject: 'Verify your RentWatch email', body: `RentWatch support sent you a new verification link:\n${appLink('verify=' + token)}\n\nEarlier links no longer work. This one expires in 24 hours.`, dedupe: 'verify:' + sha256(token) });
+      return sendNow();
+    },
+    resendInvite: tid => {
+      const t0 = repo.load(tid), owner = t0 && db.get(`SELECT * FROM users WHERE org_id = ? AND role = 'owner' AND revoked_at IS NULL ORDER BY created_at LIMIT 1`, t0.orgId);
+      if (!owner) throw bad('This landlord has no owner account to send the invitation from.');
+      if (billing.blocked(t0.orgId)) throw new HttpError(402, "The landlord's subscription is inactive, so new invitations are paused.");
+      return repo.mutate(tid, t => { const r = C.issueInvite(t, ctxFor(owner, t, { audit: text => repo.audit({ orgId: t.orgId, tid: t.id, actor: 'RentWatch support', text, vis: 'internal', rev: t.rev }) })); return { expires: r.expires, channel: t.tenant.channel }; });
+    },
+  } });
   const dev = makeDevspace(db, { ops, outbox, stripe, sealer, publicUrl, demo, log });
   const inv = makeInvestorPortal(db, { sealer, outbox, publicUrl, demo });
   // Website onboarding runs on rentwatch.org.uk; its links back to the app use the app's own address.
@@ -187,7 +210,7 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
     const res = repo.mutate(tid, t => C.setupStep(t, { step: 6, data: { confirm: true } }, ctxFor(user, t)));
     if (res?.activated) { billing.seatUsed(orgId, tid); seatReceipt(orgId, tid, paid); }
   });
-  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification, viewLog, onboarding };
+  const deps = { db, repo, auth, outbox, alerts, billing, market, properties, settings, payments, documents, insurance, wallet, receipts, stripe, ops, collections, investments, lettings, verification, viewLog, onboarding, admin, jobs };
   // Stripe events that aren't rent: payouts, inventory bookings and the subscription.
   payments.setHooks({
     payout: (ev, po) => wallet.payoutEvent(ev, po),
@@ -804,7 +827,9 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   // with that endpoint's own secret; the event is stored for the collections worker and, when Stripe is configured,
   // also given to the card/subscription/inventory handlers. Each acts only on payments it knows (and skips repeats).
   async function stripeHook(scope, rawBody, sig) {
-    const r = collections.receive(scope, rawBody, sig);
+    let r;
+    // A failed signature check is recorded for System → Health (at most one row a minute per endpoint).
+    try { r = collections.receive(scope, rawBody, sig); } catch (e) { if (e instanceof HttpError && [400, 401].includes(e.status)) jobs.webhookFailure(scope, e.message); throw e; }
     if (stripe.enabled) await payments.stripeEvent(JSON.parse(rawBody)); // a failure answers 500 so Stripe retries
     return r;
   }
@@ -904,9 +929,16 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/mfa', ({ req, body }) => ops.confirmMfa(cookies(req).rw_staff, body.code));
   sroute('POST', '/api/v1/ops/signout', ({ req, res }) => { ops.signOut(cookies(req).rw_staff); res.setHeader('Set-Cookie', `rw_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookies ? '; Secure' : ''}`); return { ok: true }; });
   sroute('POST', '/api/v1/ops/password', ({ req, staff: s, body }) => ops.changePassword(s, cookies(req).rw_staff, body.current, body.password));
-  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => { ops.requireStaff(s); return { id: s.id, name: s.name, roles: s.roles, workspaces: [...con.workspaces(s), ...(lettings && ops.canSeeTeam(s, 'lettings') ? ['lettings'] : [])], decisionCodes: DECISION_CODES }; });
+  sroute('GET', '/api/v1/ops/me', ({ staff: s }) => {
+    ops.requireStaff(s);
+    const lettingsSeen = !!(lettings && ops.canSeeTeam(s, 'lettings'));
+    return { id: s.id, name: s.name, roles: s.roles, workspaces: [...con.workspaces(s), ...(lettingsSeen ? ['lettings'] : [])], decisionCodes: DECISION_CODES,
+      // The admin platform's navigation, the person's capabilities and the areas held back on this server (RW_HOLD_BACK).
+      sections: adminSections(s, { workspaces: con.workspaces(s), lettings: lettingsSeen }), can: staffCapabilities(s),
+      held: [...heldBack(process.env.RW_HOLD_BACK)], purposes: admin.purposes };
+  });
   // Console workspaces (see console.js). Every route is staff-only, on the admin host only.
-  sroute('GET', '/api/v1/ops/today', ({ staff: s }) => con.today(s));
+  sroute('GET', '/api/v1/ops/today', ({ staff: s }) => { ops.requireStaff(s); return con.today(s, { counts: staffCan(s, 'landlords.list') ? admin.landlords.counts() : null }); });
   sroute('GET', '/api/v1/ops/colleagues', ({ staff: s }) => con.colleagues(s));
   sroute('POST', '/api/v1/ops/claim-next', ({ staff: s }) => con.claimNext(s));
   sroute('GET', '/api/v1/ops/search', ({ staff: s, url }) => con.search(s, url.searchParams.get('q')));
@@ -918,7 +950,13 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/dev-orgs/:id/support', ({ staff: s, params, body }) => { devStaff(s); return ops.request(s, 'support_access', { orgId: params.id, projectId: body.projectId || null, reason: body.reason, scope: 'read', hours: Number(body.hours) || 24 }, body.reason); });
   sroute('GET', '/api/v1/ops/dev-projects/:id', ({ staff: s, params }) => { devStaff(s); return dev.supportView(s.id, params.id); });
   sroute('GET', '/api/v1/ops/orgs/:id', ({ staff: s, params }) => con.organisation(s, params.id));
-  sroute('GET', '/api/v1/ops/tenancies/:id', ({ staff: s, params }) => con.tenancy(s, params.id));
+  // The rent account needs a purpose window (admin plan 3.7), on this older route as on Tenants → Tenancy.
+  sroute('GET', '/api/v1/ops/tenancies/:id', ({ staff: s, params }) => {
+    ops.requireStaff(s);
+    if (!con.workspaces(s).includes('rent')) throw new HttpError(403, 'Your role does not include rent.');
+    const w = admin.privacy.requireWindow(s, 'tenant', params.id);
+    return con.tenancy(s, params.id, { purpose: w.purpose, label: w.label });
+  });
   sroute('POST', '/api/v1/ops/tenancies/:id/holds', ({ staff: s, params, body }) => con.applyHold(s, params.id, body.reason));
   sroute('POST', '/api/v1/ops/tenancies/:id/review', ({ staff: s, params, body }) => con.requestReview(s, params.id, body));
   sroute('POST', '/api/v1/ops/holds/:id/release', ({ staff: s, params, body }) => con.releaseHold(s, params.id, body.reason));
@@ -948,6 +986,8 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
       c.related = t ? { kind: 'tenancy', id: t.id, title: t.address, detail: `ref ${t.ref || '—'} · ${t.status} · landlord ${t.orgName}` } : null;
       c.holds = db.all('SELECT id, type, reason, opened_at FROM holds WHERE tenancy_id = ? AND cleared IS NULL', c.tenancyId).map(h => ({ id: h.id, type: h.type, reason: h.reason, openedAt: h.opened_at }));
     } else c.holds = [];
+    // A case escalated from a support conversation links back to it (Support → Inbox).
+    if (c.subject?.type === 'conversation') { const v = db.get('SELECT id, ref, subject FROM support_conversations WHERE id = ?', c.subject.id); c.conversation = v ? { id: v.id, ref: v.ref, subject: v.subject } : null; }
     return c;
   });
   sroute('POST', '/api/v1/cases/:id/claim', ({ staff: s, params }) => ops.claim(s, params.id));
@@ -962,10 +1002,12 @@ export function createApp({ database = process.env.DATABASE_URL ? { driver: 'pg'
   sroute('POST', '/api/v1/ops/switches/:key/pause', ({ staff: s, params, body }) => ops.pause(s, params.key, body.reason));
   sroute('POST', '/api/v1/ops/switches/:key/enable', ({ staff: s, params, body }) => ops.request(s, 'switch_on', { key: params.key }, body.reason));
   sroute('GET', '/api/v1/ops/actions', ({ staff: s, url }) => ({ actions: ops.actions(s, { status: url.searchParams.get('status') || 'pending' }) }));
-  sroute('POST', '/api/v1/ops/actions/:id/decide', ({ staff: s, params, body }) => ops.approve(s, params.id, body.decision));
+  sroute('POST', '/api/v1/ops/actions/:id/decide', ({ staff: s, params, body }) => ops.approve(s, params.id, body.decision, body.reason));
   sroute('POST', '/api/v1/ops/refunds', ({ staff: s, body }) => collections.requestRefund(s, body.attemptId, body));
   sroute('POST', '/api/v1/ops/payment-reports/:id/match', ({ staff: s, params, body }) => collections.matchReport(s, params.id, body));
 
+  mountAdmin({ sroute, A: admin });
+  mountSupportCustomer({ route, A: admin });
   if (lettings) mountLettings({ route, sroute, L: lettings, ops, demo, sendNow, mode: lettings.mode });
   if (verification) mountVerification({ route, sroute, Vf: verification, sendNow, viewLog });
 

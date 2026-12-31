@@ -1,10 +1,10 @@
 # Privacy notice
 
-Version 0.6 · Last updated 31 December 2026
+Version 0.7 · Last updated 31 December 2026
 
 **Pilot notice:** RentWatch is in a pilot. Our company details, our registration with the Information Commissioner's Office and some items in this notice are still being finalised, and we will update this page when they are.
 
-This notice explains what personal information RentWatch collects, why, who we share it with, how long we keep it, and your rights. It covers the website (rentwatch.org.uk, including the landlord set-up page at rentwatch.org.uk/start), the landlord and tenant app (app.rentwatch.org.uk), the developer workspace (rentwatch.org.uk/develop) and the investor area (rentwatch.org.uk/invest).
+This notice explains what personal information RentWatch collects, why, who we share it with, how long we keep it, and your rights. It covers the website (rentwatch.org.uk, including the landlord set-up page at rentwatch.org.uk/start), the landlord and tenant app (app.rentwatch.org.uk), the developer workspace (rentwatch.org.uk/develop), the investor area (rentwatch.org.uk/invest), and the support we give you, through Help in the app or by email.
 
 ## 1. Who we are
 
@@ -71,7 +71,9 @@ We also keep a record of each time your landlord, someone in their team or our s
 - **Signing in with Google.** Landlords and tenants can choose to sign in using their Google account instead of their email and password. If you do, Google tells us your Google account ID (a code that identifies your Google account), your email address, whether Google has checked that the email address is yours, and your name and profile picture if you have them on your Google account. We use the email address to find your existing RentWatch account. We keep only your Google account ID, on your RentWatch account, so that we recognise the same Google account next time. We do not keep the name or picture Google sends, and we never see your Google password.
 - **Signing up with Google (landlords).** Landlords can also create their account with Google ("Sign up with Google" on our set-up page). Google tells us the same details as above. We accept only an email address that Google has verified, and only if no RentWatch account already uses that email address or that Google account. By choosing Sign up with Google, you confirm you are 18 or over, accept our terms and have read this notice, as the line under the button says. We then create your account straight away with your first and last name and email address from Google, and link your Google account ID to it. Google's check of your email address takes the place of the code we would otherwise email you. We hold what Google sent, sealed, for up to 5 minutes, until our set-up page collects it, and then delete that copy. We do not keep the picture or Google's sign-in tokens, and we never see your Google password. You can change your name, and add your business name, phone number and registration number, in Settings.
 - **Emails.** We keep a record of the emails we send you (for example sign-in, reset and notice emails) and whether they were delivered.
-- **Contact with us.** If you email us, we keep your message and our reply.
+- **Contact with us.** Landlords and tenants can write to us from Help in the app. We keep the subject, the topic you choose, your messages and our replies, and the conversation's reference, dates and status. We also keep how we handled it: which of our teams it went to, its priority, our reply targets, any labels (tags) we add, and whether we passed it to a specialist team. We email you a copy of each reply, signed "RentWatch support". Our staff can add notes to a conversation for other staff, which you do not see in RentWatch. If you email support@rentwatch.org.uk, a member of our staff may add your email to our support inbox as a conversation, with your email address and name. If the email address exactly matches a RentWatch account, we link the conversation to that account. To keep support working for everyone, we limit how many conversations and messages each account can send.
+- **When you last used RentWatch.** We record when you were last signed in and using the app (updated at most once an hour), so our staff can see whether an account is in use when they help you or look into a problem.
+- **Notes our staff keep.** Our staff can add notes for other staff to a landlord's account or a tenancy, for example about a support request or a payment problem. You do not see them in RentWatch, but they are part of the information we hold about you and you can ask for a copy (see section 9).
 
 We do not use advertising or analytics tracking.
 
@@ -83,7 +85,7 @@ Our staff use a separate admin platform. We hold their names, work emails, roles
 
 A landlord decides to use RentWatch to keep their rent accounts and to add their tenants' details. The landlord is responsible, as a controller, for the records they keep about their tenants and for how they use them, including a decision to delete a tenancy. A landlord who advertises a home is also responsible for how they use the details of people who enquire or book a viewing.
 
-RentWatch is responsible for running the service, for accounts, sign-up and sign-in, for security, for the emails we send (including tenant invitations and viewing emails), for features tenants use directly (such as asking for help or pausing contact), for the record of who has opened a tenant's information, and for the other purposes in section 4.
+RentWatch is responsible for running the service, for accounts, sign-up and sign-in, for security, for the emails we send (including tenant invitations and viewing emails), for features tenants use directly (such as asking for help or pausing contact), for the record of who has opened a tenant's information, for the support conversations you have with us and the notes our staff keep, and for the other purposes in section 4.
 
 If you are a tenant and have a question about why your landlord holds or uses your information, you can ask your landlord. You can also ask us, and we will help.
 
@@ -111,15 +113,18 @@ Data protection law says we must have a lawful basis for each use. Ours are:
 | Send home alerts and investor updates | Consent, which you give and confirm by email. You can withdraw it at any time with the link in every email |
 | Review developer access requests and inventory company applications | Steps you ask us to take before an agreement, and legitimate interests in checking who we work with |
 | Record investor interest in fictional opportunities | Contract (the investor area's terms) |
+| Answer your messages through Help or by email, keep a record of the conversation, send it to the right team, measure our reply times, limit how many messages each account can send, and link an email to your account when the email address exactly matches | Contract, where you have an account with us (helping you use the service). Legitimate interests where you do not (for example if you email us without an account): answering you and keeping a record of what was said |
+| Make our staff record why they need to see a person's full contact details or a tenant's rent account, limit that access to 30 minutes, record every time staff open or change your information, and show a tenant in their audit log that our staff opened their details and why | Legitimate interests: keeping your information safe, letting staff see only what they need, and making them accountable |
+| Keep internal staff notes on an account or tenancy, and record when you last used RentWatch | Legitimate interests: helping you consistently when you contact us, and spotting accounts that need attention or may have been misused |
 | Handle complaints, requests and legal claims | Legal obligation, and legitimate interests |
 
 Where we rely on legitimate interests, we have considered your interests and rights. You can object (see section 9).
 
-If a tenant writes about their health in a message, that is a special category of information. We use it only to provide the shared rent account and to respond to the request it is part of. We do not use it for anything else.
+If you write about your health or other sensitive matters, for example in a message to your landlord or tenant or in a message to us through Help, that can be a special category of information. We use it only for the reason you gave it to us: to provide the shared rent account, or to deal with your request. Messages to your landlord or tenant are part of your rent account, and they can see them. Messages you send us through Help are not shown to your landlord or tenant. Only our staff who handle your conversation see them. We do not use this information for anything else. Please tell us only what we need to help you.
 
 ## 5. Where your information comes from
 
-Mostly from you. A tenant's first details, including the email address their invitation goes to, come from their landlord. A developer member's name, email and role come from their organisation's administrator when they are invited. Stripe tells us whether a payment succeeded and, if a landlord sets up rent payments, the status of their Stripe account and their bank's name, account holder's name and last digits. If you sign in or create your account using Google, your Google account ID, email address, whether Google has verified it, and (when you create an account) your name come from Google.
+Mostly from you. A tenant's first details, including the email address their invitation goes to, come from their landlord. A developer member's name, email and role come from their organisation's administrator when they are invited. Stripe tells us whether a payment succeeded and, if a landlord sets up rent payments, the status of their Stripe account and their bank's name, account holder's name and last digits. If you sign in or create your account using Google, your Google account ID, email address, whether Google has verified it, and (when you create an account) your name come from Google. Staff notes on your account, tenancy or support conversation are written by our staff.
 
 ## 6. Who we share it with
 
@@ -134,7 +139,9 @@ We do not sell personal information. We share it only as follows.
 - A landlord receives the enquiries and viewing bookings people send about their adverts. Their Bookings page shows each renter's name, email address, phone number (if given), message and viewing time.
 - A landlord's current tenants see the landlord's live adverts in the app. If a tenant books a viewing there, the landlord sees the tenant's name and email address from their account, the phone number and note they add, and the time. If the tenant cancels, the landlord is emailed, with the reason if one is given, and the cancellation appears in the landlord's activity log with the tenant's name.
 - Members of a developer organisation see that organisation's workspace, according to their role.
-- Our staff see information only when they need it for their job. Staff can see a developer workspace only with a second person's approval, for a recorded reason and a limited time.
+- Our staff see information only when they need it for their job, and each member of staff sees only what their role allows. Lists in our admin platform show email addresses partly hidden. To see a landlord's or tenant's full contact details, or a tenant's rent account, a member of staff must first record why: a support request (with its reference), a payment investigation, safeguarding, a legal request, a fraud check or a quality check. That access ends after 30 minutes. We record who opened what, when and why. Staff can see a developer workspace only with a second person's approval, for a recorded reason and a limited time.
+- When our staff open a tenant's details, the tenant's audit log shows it as "RentWatch staff", with the reason, for example "Opened your details (support request)". It does not show which member of staff.
+- Your support conversations with us are seen by our support staff and, if a conversation needs it, by the team that deals with rent, payments or billing, and by staff who check the quality of our support. Every time a member of staff reads or changes a conversation, we record it. A landlord does not see their tenant's conversations with us, and a tenant does not see their landlord's. Our replies are signed "RentWatch support", not with the name of the member of staff.
 
 **Service providers who work for us:**
 
@@ -192,6 +199,10 @@ These periods are what we propose during the pilot. Some deletion is not yet aut
 | Records that check a Google sign-in started and finished in the same browser | They expire after 10 minutes and we delete them shortly afterwards |
 | Our security record of Google sign-ins and refused attempts (it never includes Google's sign-in tokens) | 12 months |
 | Password reset and invitation links | 1 hour for reset links (30 minutes for staff), 48 hours for tenant and developer invitations |
+| Support conversations with us (through Help, or emails we add to our support inbox) | 2 years after the conversation is solved, we delete its subject, the messages (yours and ours), our staff notes on it and any email address and name we added. We then keep a record without them (the reference, topic, dates, status and team) until 6 years after it was solved. A conversation that becomes a complaint or a privacy request is kept as the row on complaints says. This deletion is not yet automatic: until it is, we keep conversations in full |
+| Staff notes on your account or tenancy | While your account is open, then 2 years after it closes. Notes on a tenancy are deleted with the tenancy's records at the latest. This deletion is not yet automatic |
+| When you last used RentWatch | While your account is open. We replace it each time it is updated |
+| Our record of what our staff opened or changed, and the reasons they gave | 6 years after the record is made |
 | Complaints and privacy requests | 3 years after they are closed |
 
 We may keep information longer if the law requires it or there is a legal claim.
@@ -210,7 +221,7 @@ You have the right to:
 
 To use any of these rights, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account if you have one. We may ask you to confirm who you are. We will reply within one month. If a request is complex, we may extend this by up to two more months and will tell you why. There is normally no charge.
 
-Some things you can do yourself: landlords can download rent statements and exports in the app and change their name, phone number, business name and registration number in Settings; tenants can change their name, phone number and how they want to be contacted in Settings, and see who has opened their information under Audit log; and anyone can unsubscribe from alerts and updates using the link in each email.
+Some things you can do yourself: landlords can download rent statements and exports in the app and change their name, phone number, business name and registration number in Settings; tenants can change their name, phone number and how they want to be contacted in Settings, and see who has opened their information under Audit log; landlords and tenants can read their conversations with us under Help; and anyone can unsubscribe from alerts and updates using the link in each email.
 
 **Google sign-in.** You can stop using Google to sign in at any time and use your email and password instead. If you created your account with Google and have no password, set one first using "Forgot password" on the sign-in page. To unlink your Google account from RentWatch, email support@rentwatch.org.uk with "Privacy" in the subject line, from the address on your account, and we will remove your Google account ID within 5 working days. You can also remove RentWatch from your Google account's settings (Security, then your connections to third-party apps and services). That stops Google sharing your details with us in future, but it does not delete the Google account ID we hold, so ask us to unlink it too.
 
@@ -222,6 +233,8 @@ We do not make decisions about you by automated means that have legal or similar
 
 The app sorts a landlord's tenancies by arrears risk using simple rules: how much rent is owed, for how long, and whether a repayment plan is on track. This helps the landlord decide what to look at first. It does not decide anything: the landlord does.
 
+When you write to us through Help, the topic you choose and words such as "urgent", "unsafe" or "locked out" can put your conversation higher in our queue automatically. A person reads every conversation and decides what to do.
+
 ## 11. How we protect your information
 
 - Passwords are stored scrambled (hashed), never as plain text.
@@ -230,7 +243,7 @@ The app sorts a landlord's tenancies by arrears risk using simple rules: how muc
 - Authenticator secrets, and codes and links in waiting emails, are sealed (encrypted) in our database. The codes we email when you sign up are stored scrambled, expire after 15 minutes and stop working after 5 wrong tries.
 - If you sign in using Google, our server checks Google's signed confirmation of who you are. We accept only an email address Google has verified, and only the Google account first linked to your RentWatch account can sign in to it. Sign up with Google never joins an existing account, and only the browser tab that started a Google sign-up can finish it. We do not keep Google's sign-in tokens.
 - Our database tables are in a private area that is not exposed to the internet through our database provider's public interface.
-- Staff use a separate admin platform. Sensitive staff actions need a second person's approval, and staff actions are recorded.
+- Staff use a separate admin platform, and each role sees only what it needs. To see a person's full contact details or a tenant's rent account, staff must record why, and that access ends after 30 minutes. Sensitive staff actions need a second person's approval. What staff open and change is recorded.
 - Each time a landlord, their team or our staff open a tenant's information, we record it, and the tenant can see the record.
 - Landlords give their identity and bank details for rent payments to Stripe on Stripe's own pages. We keep only the last digits of the bank account.
 
